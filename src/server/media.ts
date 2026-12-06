@@ -41,7 +41,6 @@ const PROBES = 3
 const missed = new Map<string, number>()
 const MISS_MS = 10 * 60 * 1000
 const probing = new Map<string, Promise<MediaInfo | null>>()
-let resuming: Promise<void> | null = null
 
 /// What is known of each of [keys], probing images never seen before.
 /// Never throws: a key with nothing known is left out, and its post shows
@@ -49,8 +48,9 @@ let resuming: Promise<void> | null = null
 export async function mediaInfo(keys: string[], wait = PROBE_WAIT_MS): Promise<Map<string, MediaInfo>> {
   const found = new Map<string, MediaInfo>()
   const wanted = [...new Set(keys)]
-  // A restart may have cut a video's conversion short.
-  if (!resuming) resuming = import('#/server/video').then((video) => video.resumeVideos())
+  // A restart may have cut a video's conversion short. resumeVideos looks
+  // once, and again only if looking failed.
+  void import('#/server/video').then((video) => video.resumeVideos())
   if (!wanted.length) return found
   try {
     for (const row of await db.media.findMany({ where: { key: { in: wanted } } })) found.set(row.key, info(row))

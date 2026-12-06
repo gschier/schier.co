@@ -18,7 +18,7 @@
 import { EditorSelection, EditorState, Facet, MapMode, Prec, StateEffect, StateField, type ChangeSet, type ChangeSpec, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, highlightActiveLine, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands'
-import { isVideoFile, isVideoKey, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
+import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
 import { findFences, type Fence } from '#/lib/widgets'
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -287,7 +287,11 @@ function storedImage(view: EditorView, url: string, key: string, alt: string, si
 /// done.
 function storedVideo(view: EditorView, wrap: HTMLElement, url: string, size: HTMLElement) {
   const box = el('span', 'cm-image__thumb cm-image__thumb--video')
+  let was: string | undefined
   const show = (found: MediaInfo | null) => {
+    // Done converting since it was first shown: the preview is out of date.
+    if (was === 'processing' && found?.status !== 'processing') view.dom.dispatchEvent(new CustomEvent(MEDIA_CHANGED, { bubbles: true }))
+    was = found?.status
     box.replaceChildren()
     box.classList.remove('cm-image__thumb--pending')
     if (found?.status === 'ready' && found.poster) {

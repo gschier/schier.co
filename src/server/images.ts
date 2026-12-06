@@ -115,7 +115,9 @@ export async function cleanUpload(bytes: Uint8Array, ext: string): Promise<Clean
   if (kind === 'heic') return queued(() => fromHeic(bytes))
 
   const facts = await imageFacts(bytes)
-  if (facts.animated || kind === 'gif') return { bytes, contentType: `image/${kind}`, ext: kind === 'gif' ? '.gif' : '.webp', facts }
+  // Only a GIF and a moving WebP are kept as they came; a TIFF of several
+  // pages is made a JPEG of its first, below.
+  if (kind === 'gif' || (kind === 'webp' && facts.animated)) return { bytes, contentType: `image/${kind}`, ext: kind === 'gif' ? '.gif' : '.webp', facts }
 
   return queued(async () => {
     const image = sharp(bytes, { limitInputPixels: MAX_UPLOAD_PIXELS, failOn: 'truncated' })
@@ -144,6 +146,12 @@ export async function cleanUpload(bytes: Uint8Array, ext: string): Promise<Clean
 /// container's rotation is applied by libheif; nothing else of its metadata
 /// is carried over.
 async function fromHeic(bytes: Uint8Array): Promise<Cleaned> {
+  // The size is read from the file's header first, so a small file that
+  // decodes to something enormous is refused before it takes the memory.
+  const header = await sharp(bytes).metadata().catch(() => null)
+  if (header?.width && header.height && header.width * header.height > MAX_UPLOAD_PIXELS) {
+    throw new Error(`the photo is ${header.width} × ${header.height}, larger than the ${MAX_UPLOAD_PIXELS / 1e6} megapixels taken`)
+  }
   const { default: decode } = await import('heic-decode')
   let image: { width: number; height: number; data: Uint8ClampedArray | ArrayBuffer }
   try {

@@ -434,7 +434,8 @@ sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
   273 from the Space) is probed the first time a post shows it: the first
   256 KB, or the whole file for a GIF or WebP or when that is not enough,
   read once and the answer kept, an undecodable one as `unreadable`. A
-  render waits 1.5 seconds for probes at most; the rest finish in the
+  page waits 1.5 seconds for probes at most (making a variant waits for
+  its source's probe); the rest finish in the
   background and the post shows those images plainly until then. A missing
   image, or storage failing, is not recorded and is tried again after ten
   minutes.
@@ -450,7 +451,8 @@ sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
   post page's captions (`src/lib/captions.ts`, shared with the editor's
   preview) move a `<picture>` whole into its figure.
 - The feed gets one copy 960 wide in the image's own format, with no
-  `srcset`, made absolute as before. The newsletter's email carries no
+  `srcset`, made absolute as before; it does not wait for probes, so an
+  old image never seen goes out plain once. The newsletter's email carries no
   post images (only the summary), so it is unchanged. The social card
   (`og:image`) is the copy 1280 wide (or the image's own width when
   smaller) in its own format, and is now absolute.
@@ -462,9 +464,11 @@ sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
   HEVC, so they are decoded by `heic-decode` (libheif compiled to
   WebAssembly, needing nothing installed) and encoded by sharp; so do TIFF
   and AVIF. A GIF, an animated WebP and an SVG are kept as they came; a
-  file no image reader knows is kept as it came with no size. A photo that
-  cannot be decoded is refused (422). Uploads of 120 megapixels at most are
-  decoded. Images stay at 25 MB.
+  file no image reader knows is kept as it came with no size; a TIFF of
+  several pages becomes a JPEG of its first. A photo that cannot be
+  decoded is refused (422). Uploads of 120 megapixels at most are decoded,
+  a HEIC's size read from its header before it is. With the image queue
+  full, an upload is a 503 to try again. Images stay at 25 MB.
 - Keys are never reused now: variants are kept by the original's key and
   served immutable, so a second upload in the same second gets
   `images/a/{unix}-2{ext}` rather than replacing the first. (Changes the

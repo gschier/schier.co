@@ -17,6 +17,7 @@ import {
   updatePost,
   type PostFields,
 } from '#/server/postActions'
+import { BusyError } from '#/server/images'
 import { uploadImage, UploadRefusal } from '#/server/uploads'
 import { fenceText, latest } from '#/lib/widgets'
 import { catalog } from '#/server/widgets'
@@ -220,6 +221,7 @@ export function createAdminServer(): McpServer {
         path = await uploadImage(new Uint8Array(bytes), type, fileName)
       } catch (error) {
         if (error instanceof UploadRefusal) throw new PostActionError(error.message)
+        if (error instanceof BusyError) throw new PostActionError('The server is busy with other images; try again in a moment')
         throw error
       }
       return text({ path, bytes: bytes.byteLength, contentType: type })

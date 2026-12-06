@@ -260,7 +260,6 @@ describe('the renderer', () => {
   test('an image hosted elsewhere, or one never read, stays as it was; a moving GIF keeps its size', async () => {
     const html = await renderMarkdown('![Far](https://example.com/a.jpg)\n\n![Unknown](/media/images/a/9.jpg)\n\n![Moving](/media/images/a/3.gif)', { media: lookup })
     assert.match(html, /<p><img src="https:\/\/example\.com\/a\.jpg" alt="Far" \/><\/p>/)
-    assert.match(html, /<p><img src="https:\/\/example\.com\/a\.jpg" alt="Far" \/><\/p>/)
     assert.match(html, /<p><img src="\/media\/images\/a\/9\.jpg" alt="Unknown" loading="lazy" \/><\/p>/, 'the first image was the far one')
     assert.match(html, /<p><img src="\/media\/images\/a\/3\.gif" alt="Moving" width="200" height="100" class="sized" style="--ar:2\.0000" loading="lazy" \/><\/p>/)
   })
@@ -335,6 +334,25 @@ describe('uploads', () => {
     assert.equal(stored.contentType, 'image/jpeg')
     const meta = await sharp(Buffer.from(await new Response(stored.body).arrayBuffer())).metadata()
     assert.deepEqual([meta.format, meta.width, meta.height, meta.exif], ['jpeg', 64, 48, undefined])
+  })
+
+  test('a HEIC too large to decode is refused from its header, before it is decoded', async () => {
+    // 12000 × 11000 of one grey: 64 KB on disk, 528 MB decoded.
+    const heic = readFileSync(new URL('./fixtures/huge.heic', import.meta.url))
+    const started = Date.now()
+    await assert.rejects(uploads.uploadImage(heic, 'image/heic', 'huge.heic'), (error: Error) => error instanceof uploads.UploadRefusal && /12000 × 11000, larger than the 120 megapixels/.test(error.message))
+    assert.ok(Date.now() - started < 2000, 'refused without decoding')
+  })
+
+  test('a TIFF of several pages becomes a JPEG of its first, not kept as it came', async () => {
+    const tiff = await sharp(Buffer.alloc(20 * 20 * 3, 90), { raw: { width: 20, height: 20, channels: 3, pageHeight: 10 } })
+      .tiff()
+      .toBuffer()
+    assert.equal((await sharp(tiff).metadata()).pages, 2)
+    const path = await uploads.uploadImage(tiff, 'image/tiff', 'scan.tiff')
+    assert.match(path, /\.jpg$/)
+    const stored = await store.storage().get(path.slice('/media/'.length))
+    assert.equal(stored?.contentType, 'image/jpeg')
   })
 
   test('the upload route takes a HEIC from the editor', async () => {

@@ -49,7 +49,9 @@ export async function rssFeed(posts: BlogPost[], baseUrl: string): Promise<strin
     `    </image>`,
   ]
   for (const post of posts) {
-    const html = (await renderMarkdown(post.content, { url: `${baseUrl}/blog/${post.slug}`, media: mediaInfo, target: 'feed' })).replace(/(<(?:img|a|source|video)\b[^>]*\s(?:src|href)=")\/media\//g, `$1${baseUrl}/media/`)
+    // Twenty posts at once do not wait for images never seen before to be
+    // probed: those go out as they are this time, and sized the next.
+    const html = (await renderMarkdown(post.content, { url: `${baseUrl}/blog/${post.slug}`, media: (keys) => mediaInfo(keys, 0), target: 'feed' })).replace(/(<(?:img|a|source|video)\b[^>]*\s(?:src|href)=")\/media\//g, `$1${baseUrl}/media/`)
     lines.push(
       `    <item>`,
       `      <title>${xmlText(post.title.replaceAll('–', '&ndash;'))}</title>`,

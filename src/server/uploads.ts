@@ -1,4 +1,4 @@
-import { cleanUpload } from '#/server/images'
+import { BusyError, cleanUpload } from '#/server/images'
 import { recordImage } from '#/server/media'
 import { storage } from '#/server/storage'
 
@@ -54,6 +54,8 @@ export async function uploadImage(bytes: Uint8Array, contentType: string, origin
   try {
     cleaned = await cleanUpload(bytes, extension(originalName))
   } catch (error) {
+    // Too busy is not a bad image: the caller says to try again.
+    if (error instanceof BusyError) throw error
     throw new UploadRefusal(`${originalName || 'The image'} could not be read (${error instanceof Error ? error.message : error})`)
   }
   return freshKey('images/a/', cleaned.ext, async (key) => {

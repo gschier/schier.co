@@ -23,6 +23,10 @@ export const MAX_SOURCE_PIXELS = 50_000_000
 /// The storage key prefix of variants.
 export const VARIANTS = 'variants/'
 
+/// The event the editor's body sends up when a video it shows has finished
+/// converting (or failed), so the preview is drawn again.
+export const MEDIA_CHANGED = 'media-changed'
+
 /// The storage key prefix of converted videos and their posters.
 export const VIDEOS = 'video/'
 

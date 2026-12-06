@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { isAdminRequest } from '#/server/admin'
 import { error, json } from '#/server/http'
 import { sameOrigin, textError } from '#/server/pages'
+import { BusyError } from '#/server/images'
 import { uploadImage, UploadRefusal } from '#/server/uploads'
 
 // The editor's upload (Go's PUT /api/blog/assets), answering
@@ -41,6 +42,7 @@ export const Route = createFileRoute('/api/admin/upload')({
           return json({ url: await uploadImage(new Uint8Array(await file.arrayBuffer()), fileType, file.name) })
         } catch (e) {
           if (e instanceof UploadRefusal) return error(422, e.message)
+          if (e instanceof BusyError) return json({ error: 'The server is busy with other images; try again in a moment' }, { status: 503, headers: { 'retry-after': '5' } })
           throw e
         }
       },

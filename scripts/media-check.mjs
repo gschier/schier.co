@@ -253,6 +253,10 @@ try {
   // The video is processing, then shows its poster.
   await page.locator('.cm-image__thumb--pending', { hasText: 'Processing' }).waitFor({ timeout: 30000 }).catch(() => {})
   await page.locator('.cm-image__thumb--video img').waitFor({ timeout: 240000 })
+  // The preview draws the player in place of the processing line.
+  await page.locator('article.blog-post video').waitFor({ timeout: 30000 })
+  assert.equal(await page.locator('article.blog-post .video-pending').count(), 0)
+  step('the video showed as processing, then its poster in the body and its player in the preview')
   await page.waitForFunction(() => [...document.querySelectorAll('.cm-image__thumb img')].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 60000 })
   const thumbs = await page.evaluate(() =>
     [...document.querySelectorAll('.cm-image')].map((el) => ({

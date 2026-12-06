@@ -47,7 +47,7 @@ import {
 } from '#/lib/adminFns'
 import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
-import { isVideoFile, isVideoKey, mediaKey, variantPath } from '#/lib/media'
+import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath } from '#/lib/media'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
 import { findFences, type Catalog } from '#/lib/widgets'
@@ -400,14 +400,22 @@ export function Editor({ data }: { data: EditorData }) {
     setKept(null)
   }
 
-  // The live preview, half a second after the body or date last changed.
-  const previewed = useRef({ content: fields.content, date: fields.date })
+  // The live preview, half a second after the body or date last changed,
+  // or a video in it finished converting (the body's thumbnail says so).
+  const [mediaChanges, setMediaChanges] = useState(0)
+  useEffect(() => {
+    const on = () => setMediaChanges((n) => n + 1)
+    const at = host.current
+    at?.addEventListener(MEDIA_CHANGED, on)
+    return () => at?.removeEventListener(MEDIA_CHANGED, on)
+  }, [])
+  const previewed = useRef({ content: fields.content, date: fields.date, media: mediaChanges })
   const asked = useRef(0)
   useEffect(() => {
-    if (previewed.current.content === fields.content && previewed.current.date === fields.date) return
+    if (previewed.current.content === fields.content && previewed.current.date === fields.date && previewed.current.media === mediaChanges) return
     const timer = setTimeout(async () => {
       const ask = ++asked.current
-      previewed.current = { content: fields.content, date: fields.date }
+      previewed.current = { content: fields.content, date: fields.date, media: mediaChanges }
       try {
         const shown = await previewFn({ data: { markdown: fields.content, date: fields.date ? fromInput(fields.date) : undefined } })
         if (ask === asked.current) setPreview(shown)
@@ -416,7 +424,7 @@ export function Editor({ data }: { data: EditorData }) {
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [fields.content, fields.date])
+  }, [fields.content, fields.date, mediaChanges])
 
   // The post as its page draws it (src/lib/html.ts), as the Go editor's
   // preview showed it: dated, with the word count, and never a draft.

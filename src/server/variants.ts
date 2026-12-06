@@ -18,6 +18,9 @@ export type Made =
 
 const making = new Map<string, Promise<Made>>()
 
+/// How long making a variant waits for its source to be probed.
+const PROBE_WAIT_MS = 60_000
+
 /// Makes the variant at storage key [key] and keeps it, unless it is not
 /// one the site makes. Two requests for the same variant at once share the
 /// work.
@@ -33,7 +36,8 @@ export function makeStoredVariant(key: string): Promise<Made> {
 async function make(key: string): Promise<Made> {
   const wanted = parseVariantKey(key)
   if (!wanted) return { kind: 'missing' }
-  const info = (await mediaInfo([wanted.source])).get(wanted.source)
+  // A page may not wait long for a probe; a variant waits for it.
+  const info = (await mediaInfo([wanted.source], PROBE_WAIT_MS)).get(wanted.source)
   if (!info || info.kind !== 'image') return { kind: 'missing' }
   if (!resizable(info)) return { kind: 'redirect', location: mediaPath(wanted.source), permanent: false }
   if (wanted.format !== 'webp' && wanted.format !== fallbackFormat(info.format)) return { kind: 'missing' }
