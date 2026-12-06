@@ -32,8 +32,10 @@ import { Route as NewsletterThanksRouteImport } from './routes/newsletter/thanks
 import { Route as PostSlugRouteImport } from './routes/post/$slug'
 import { Route as TagsTagRouteImport } from './routes/tags/$tag'
 import { Route as AdminEditIdRouteImport } from './routes/admin/edit/$id'
+import { Route as ApiAdminMediaRouteImport } from './routes/api/admin/media'
 import { Route as ApiAdminUploadRouteImport } from './routes/api/admin/upload'
 import { Route as ApiBlogVoteRouteImport } from './routes/api/blog/vote'
+import { Route as ApiUploadVideoRouteImport } from './routes/api/upload/video'
 import { Route as BlogDonateSlugRouteImport } from './routes/blog/donate/$slug'
 import { Route as BlogPagePageRouteImport } from './routes/blog/page/$page'
 import { Route as BlogTagsIndexRouteImport } from './routes/blog/tags/index'
@@ -158,6 +160,11 @@ const AdminEditIdRoute = AdminEditIdRouteImport.update({
   path: '/admin/edit/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminMediaRoute = ApiAdminMediaRouteImport.update({
+  id: '/api/admin/media',
+  path: '/api/admin/media',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminUploadRoute = ApiAdminUploadRouteImport.update({
   id: '/api/admin/upload',
   path: '/api/admin/upload',
@@ -166,6 +173,11 @@ const ApiAdminUploadRoute = ApiAdminUploadRouteImport.update({
 const ApiBlogVoteRoute = ApiBlogVoteRouteImport.update({
   id: '/api/blog/vote',
   path: '/api/blog/vote',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUploadVideoRoute = ApiUploadVideoRouteImport.update({
+  id: '/api/upload/video',
+  path: '/api/upload/video',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogDonateSlugRoute = BlogDonateSlugRouteImport.update({
@@ -234,8 +246,10 @@ export interface FileRoutesByFullPath {
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/video': typeof ApiUploadVideoRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
@@ -269,8 +283,10 @@ export interface FileRoutesByTo {
   '/blog': typeof BlogIndexRoute
   '/newsletter': typeof NewsletterIndexRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/video': typeof ApiUploadVideoRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
@@ -305,8 +321,10 @@ export interface FileRoutesById {
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/video': typeof ApiUploadVideoRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
@@ -342,8 +360,10 @@ export interface FileRouteTypes {
     | '/blog/'
     | '/newsletter/'
     | '/admin/edit/$id'
+    | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/video'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
@@ -377,8 +397,10 @@ export interface FileRouteTypes {
     | '/blog'
     | '/newsletter'
     | '/admin/edit/$id'
+    | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/video'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
@@ -412,8 +434,10 @@ export interface FileRouteTypes {
     | '/blog/'
     | '/newsletter/'
     | '/admin/edit/$id'
+    | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/video'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
@@ -448,8 +472,10 @@ export interface RootRouteChildren {
   BlogIndexRoute: typeof BlogIndexRoute
   NewsletterIndexRoute: typeof NewsletterIndexRoute
   AdminEditIdRoute: typeof AdminEditIdRoute
+  ApiAdminMediaRoute: typeof ApiAdminMediaRoute
   ApiAdminUploadRoute: typeof ApiAdminUploadRoute
   ApiBlogVoteRoute: typeof ApiBlogVoteRoute
+  ApiUploadVideoRoute: typeof ApiUploadVideoRoute
   BlogDonateSlugRoute: typeof BlogDonateSlugRoute
   BlogPagePageRoute: typeof BlogPagePageRoute
   BlogTagsTagRoute: typeof BlogTagsTagRoute
@@ -623,6 +649,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminEditIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin/media': {
+      id: '/api/admin/media'
+      path: '/api/admin/media'
+      fullPath: '/api/admin/media'
+      preLoaderRoute: typeof ApiAdminMediaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/admin/upload': {
       id: '/api/admin/upload'
       path: '/api/admin/upload'
@@ -635,6 +668,13 @@ declare module '@tanstack/react-router' {
       path: '/api/blog/vote'
       fullPath: '/api/blog/vote'
       preLoaderRoute: typeof ApiBlogVoteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/upload/video': {
+      id: '/api/upload/video'
+      path: '/api/upload/video'
+      fullPath: '/api/upload/video'
+      preLoaderRoute: typeof ApiUploadVideoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog/donate/$slug': {
@@ -720,8 +760,10 @@ const rootRouteChildren: RootRouteChildren = {
   BlogIndexRoute: BlogIndexRoute,
   NewsletterIndexRoute: NewsletterIndexRoute,
   AdminEditIdRoute: AdminEditIdRoute,
+  ApiAdminMediaRoute: ApiAdminMediaRoute,
   ApiAdminUploadRoute: ApiAdminUploadRoute,
   ApiBlogVoteRoute: ApiBlogVoteRoute,
+  ApiUploadVideoRoute: ApiUploadVideoRoute,
   BlogDonateSlugRoute: BlogDonateSlugRoute,
   BlogPagePageRoute: BlogPagePageRoute,
   BlogTagsTagRoute: BlogTagsTagRoute,

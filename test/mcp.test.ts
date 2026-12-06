@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { handler, scratch, site, type Handler } from './help.ts'
+import { handler, scratch, site, TINY_PNG, type Handler } from './help.ts'
 
 type Mail = typeof import('../src/server/mail.ts')
 type Newsletter = typeof import('../src/server/newsletter.ts')
@@ -111,6 +111,8 @@ test('every tool is listed with a title, a description and a schema', async () =
     'unpublish_post',
     'update_post',
     'upload_image',
+    'upload_video',
+    'video_status',
   ])
   for (const t of tools) {
     assert.ok(t.title, `${t.name} has a title`)
@@ -268,7 +270,7 @@ test('render_preview returns the HTML and the summary, saving nothing', async ()
 })
 
 test('upload_image stores the image and returns its /media/ path', async () => {
-  const png = Buffer.from('\x89PNG\r\n\x1a\nnot really a png, but bytes all the same', 'latin1')
+  const png = TINY_PNG
   const from = Math.floor(Date.now() / 1000)
   const uploaded = await call('upload_image', { data: png.toString('base64'), contentType: 'image/png', fileName: 'Screen Shot.png' })
   const match = /^\/media\/(images\/a\/(\d+)\.png)$/.exec(uploaded.path)
@@ -279,11 +281,16 @@ test('upload_image stores the image and returns its /media/ path', async () => {
   const stored = await store.storage().get(match[1]!)
   assert.ok(stored, 'stored')
   assert.equal(stored.contentType, 'image/png')
-  assert.deepEqual(Buffer.from(await new Response(stored.body).arrayBuffer()), png)
+  // Cleaned, so not the same bytes, but the same picture.
+  const kept = Buffer.from(await new Response(stored.body).arrayBuffer())
+  assert.deepEqual(kept.subarray(0, 8), png.subarray(0, 8))
+  assert.match(kept.subarray(12, 24).toString('latin1'), /IHDR\0\0\0\x04\0\0\0\x03/)
   assert.ok(store.storage() instanceof store.DirectoryStorage)
 
   assert.match(await refused('upload_image', { data: png.toString('base64'), contentType: 'text/html', fileName: 'x.html' }), /not an image type/)
   assert.match(await refused('upload_image', { data: 'not base64!', contentType: 'image/png', fileName: 'x.png' }), /not base64/)
+  const fake = Buffer.from('\x89PNG\r\n\x1a\nnot really a png, but bytes all the same', 'latin1')
+  assert.match(await refused('upload_image', { data: fake.toString('base64'), contentType: 'image/png', fileName: 'x.png' }), /x\.png could not be read/)
 })
 
 describe('the newsletter', () => {

@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { fromCrossJSON, toJSONAsync } from 'seroval'
-import { handler, root, scratch, signedIn, site, type Handler } from './help.ts'
+import { handler, root, scratch, signedIn, site, TINY_PNG, type Handler } from './help.ts'
 
 type Editor = typeof import('../src/server/editor.ts')
 type Mail = typeof import('../src/server/mail.ts')
@@ -250,7 +250,7 @@ describe("the editor's functions", () => {
       body.append('file', file)
       return body
     }
-    const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])], 'shot.png', { type: 'image/png' })
+    const png = new File([TINY_PNG], 'shot.png', { type: 'image/png' })
     const call = (body: FormData, cookie?: string) =>
       upload({ request: new Request('http://localhost/api/admin/upload', { method: 'POST', body, headers: cookie ? { cookie } : {} }), params: {} })
 
@@ -263,6 +263,9 @@ describe("the editor's functions", () => {
     const refused = await call(form(new File(['hello'], 'notes.txt', { type: 'text/plain' })), COOKIE)
     assert.equal(refused.status, 415)
     assert.match(((await refused.json()) as { error: string }).error, /notes.txt is not an image/)
+    const broken = await call(form(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])], 'broken.png', { type: 'image/png' })), COOKIE)
+    assert.equal(broken.status, 422)
+    assert.match(((await broken.json()) as { error: string }).error, /broken.png could not be read/)
     assert.equal((await call(new FormData(), COOKIE)).status, 400)
   })
 })

@@ -304,18 +304,20 @@ try {
   await page.locator('.cm-image--uploading').scrollIntoViewIfNeeded()
   await shot(page, 'editor-1280-light-uploading')
   release()
-  await page.waitForFunction(() => /!\[stripes\.png\]\(\/media\/images\/a\/\d+\.png\)/.test(document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()))
+  await page.waitForFunction(() => /!\[stripes\.png\]\(\/media\/images\/a\/\d+(?:-\d+)?\.png\)/.test(document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()))
   await page.unroute('**/api/admin/upload')
-  const first = /\/media\/(images\/a\/\d+\.png)/.exec(await bodyText(page))[1]
+  const first = /\/media\/(images\/a\/\d+(?:-\d+)?\.png)/.exec(await bodyText(page))[1]
   uploads.push(first)
   await page.waitForFunction(() => {
-    const img = document.querySelector('.cm-image:not(.cm-image--uploading) img[src^="/media/images/a/"]')
+    const img = document.querySelector('.cm-image:not(.cm-image--uploading) img[src^="/media/variants/images/a/"]')
     return img && img.complete && img.naturalWidth === 240
   })
   await page.waitForSelector('.cm-image .cm-image__size >> text=240 × 120')
+  // A responsive image (srcset by width) reports the slot it was chosen
+  // for as its naturalWidth, so the size it is drawn at is what counts.
   await page.waitForFunction(() => {
-    const img = document.querySelector('article.blog-post img[src^="/media/images/a/"]')
-    return img && img.complete && img.naturalWidth === 240
+    const img = document.querySelector('article.blog-post img[src^="/media/variants/images/a/"]')
+    return img && img.complete && img.naturalWidth > 0 && Math.round(img.getBoundingClientRect().width) === 240
   })
   step(`pasted a PNG: drawn dimmed with a running bar while it uploaded, then /media/${first} inserted at the cursor, its thumbnail under the line, and drawn in the preview`)
 
@@ -342,7 +344,7 @@ try {
   await page.waitForFunction(() => /pair-2\.png\]\(\/media\//.test(document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()), null, { timeout: 15000 })
   await page.unroute('**/api/admin/upload')
   const pairText = await bodyText(page)
-  const pairKeys = [...pairText.matchAll(/!\[pair-\d\.png\]\(\/media\/(images\/a\/\d+\.png)\)/g)].map((m) => m[1])
+  const pairKeys = [...pairText.matchAll(/!\[pair-\d\.png\]\(\/media\/(images\/a\/\d+(?:-\d+)?\.png)\)/g)].map((m) => m[1])
   uploads.push(...pairKeys)
   assert.ok(pairText.indexOf('pair-1.png') < pairText.indexOf('pair-2.png'), 'the pair keeps its order')
   assert.match(pairText, /The end\.\n!\[pair-1\.png\]\([^)]+\)\n!\[pair-2\.png\]\([^)]+\)\n/)
@@ -361,9 +363,9 @@ try {
   await chooser.setFiles({ name: 'other.png', mimeType: 'image/png', buffer: png(180, 90, [72, 187, 120], [45, 55, 72]) })
   await page.waitForFunction((first) => {
     const text = document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()
-    return !text.includes(first) && /!\[stripes\.png\]\(\/media\/images\/a\/\d+\.png\)/.test(text)
+    return !text.includes(first) && /!\[stripes\.png\]\(\/media\/images\/a\/\d+(?:-\d+)?\.png\)/.test(text)
   }, first)
-  const second = /\/media\/(images\/a\/\d+\.png)/.exec(await bodyText(page))[1]
+  const second = /\/media\/(images\/a\/\d+(?:-\d+)?\.png)/.exec(await bodyText(page))[1]
   uploads.push(second)
   assert.notEqual(second, first)
   await page.waitForFunction(() => document.querySelector('.cm-image img[src^="/media/"]')?.naturalWidth === 180)
@@ -394,7 +396,7 @@ try {
   }, `/media/${second}`)
   const answered = page.waitForResponse('**/api/admin/upload')
   let_go()
-  const late = /\/media\/(images\/a\/\d+\.png)/.exec((await (await answered).json()).url)[1]
+  const late = /\/media\/(images\/a\/\d+(?:-\d+)?\.png)/.exec((await (await answered).json()).url)[1]
   uploads.push(late)
   await page.unroute('**/api/admin/upload')
   await page.waitForTimeout(300)
@@ -416,7 +418,7 @@ try {
     data.items.add(new File([new Uint8Array(bytes)], 'social.png', { type: 'image/png' }))
     document.querySelector('#i-image').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
   }, bytes)
-  await page.waitForFunction(() => /^\/media\/images\/a\/\d+\.png$/.test(document.querySelector('#i-image').value))
+  await page.waitForFunction(() => /^\/media\/images\/a\/\d+(?:-\d+)?\.png$/.test(document.querySelector('#i-image').value))
   const social = (await page.inputValue('#i-image')).slice('/media/'.length)
   uploads.push(social)
   assert.ok(!uploads.slice(0, -1).includes(social))
@@ -601,8 +603,8 @@ try {
   const post = await reader.newPage()
   assert.equal((await post.goto(`${BASE}/blog/${slug}`)).status(), 200)
   await post.waitForFunction(() => {
-    const img = document.querySelector('article.blog-post img[src^="/media/images/a/"]')
-    return img && img.complete && img.naturalWidth === 180
+    const img = document.querySelector('article.blog-post img[src^="/media/variants/images/a/"]')
+    return img && img.complete && img.naturalWidth > 0 && Math.round(img.getBoundingClientRect().width) === 180
   })
   assert.equal(await post.textContent('article.blog-post h1'), title)
   await post.waitForSelector('article.blog-post figure figcaption >> text=stripes.png')
@@ -651,7 +653,11 @@ try {
   for (const key of uploads) {
     rmSync(join(dir, key), { force: true })
     rmSync(join(dir, '.meta', `${key}.json`), { force: true })
+    // Its smaller copies, and what the site recorded of it.
+    rmSync(join(dir, 'variants', key), { recursive: true, force: true })
+    rmSync(join(dir, '.meta', 'variants', key), { recursive: true, force: true })
   }
+  if (uploads.length) await database.query('DELETE FROM media WHERE key = ANY($1)', [uploads]).catch((error) => console.error(`left behind: media rows (${error.message})`))
   await browser.close().catch(() => {})
   await database.query('DELETE FROM users WHERE id = $1', [CHECKER.id]).catch((error) => console.error(`left behind: user ${CHECKER.email} (${error.message})`))
   await database.end().catch(() => {})

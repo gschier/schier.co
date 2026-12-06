@@ -2,13 +2,17 @@ import { createFileRoute } from '@tanstack/react-router'
 import { isAdminRequest } from '#/server/admin'
 import { error, json } from '#/server/http'
 import { sameOrigin, textError } from '#/server/pages'
-import { uploadImage } from '#/server/uploads'
+import { uploadImage, UploadRefusal } from '#/server/uploads'
 
-// The editor's image upload (Go's PUT /api/blog/assets): a multipart form
-// with the image as `file`, kept in storage as images/a/{unix}{ext}; answers
-// { url: "/media/images/a/..." } for the post's markdown or social image.
-// Images only, up to 25 MB, as the MCP's upload_image takes them. Without
-// a signed-in session this is a 404, like every admin page.
+// The editor's upload (Go's PUT /api/blog/assets), answering
+// { url: "/media/..." } for the post's markdown or social image:
+// - an image as a multipart form, in a field named `file`, up to 25 MB,
+//   cleaned and kept as images/a/{unix}{ext} (src/server/uploads.ts);
+// - a video (MP4, MOV or WebM) as the request's body itself, with its type
+//   as Content-Type and its file name in `?name=`, up to 500 MB, streamed to
+//   disk rather than read into memory, and converted in the background
+//   (src/server/video.ts); its url is /media/video/{id}.mp4.
+// Without a signed-in session this is a 404, like every admin page.
 
 /// The largest image taken.
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
@@ -19,6 +23,8 @@ export const Route = createFileRoute('/api/admin/upload')({
       POST: async ({ request }) => {
         if (!(await isAdminRequest(request))) return textError(404, 'Not Found')
         if (!sameOrigin(request)) return textError(403, 'Forbidden')
+        const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
+        if (type !== 'multipart/form-data') return video(request, type)
         let form: FormData
         try {
           form = await request.formData()
@@ -27,13 +33,33 @@ export const Route = createFileRoute('/api/admin/upload')({
         }
         const file = form.get('file')
         if (!(file instanceof File)) return error(400, 'Send the image in a field named file')
-        const type = file.type.trim().toLowerCase()
-        if (!/^image\/[a-z0-9.+-]+$/.test(type)) return error(415, `${file.name || 'The file'} is not an image`)
+        const fileType = file.type.trim().toLowerCase()
+        if (!/^image\/[a-z0-9.+-]+$/.test(fileType)) return error(415, `${file.name || 'The file'} is not an image; send a video as the request's body`)
         if (!file.size) return error(400, `${file.name || 'The image'} is empty`)
         if (file.size > MAX_IMAGE_BYTES) return error(413, `${file.name || 'The image'} is ${file.size} bytes; at most ${MAX_IMAGE_BYTES} are taken`)
-        const url = await uploadImage(new Uint8Array(await file.arrayBuffer()), type, file.name)
-        return json({ url })
+        try {
+          return json({ url: await uploadImage(new Uint8Array(await file.arrayBuffer()), fileType, file.name) })
+        } catch (e) {
+          if (e instanceof UploadRefusal) return error(422, e.message)
+          throw e
+        }
       },
     },
   },
 })
+
+async function video(request: Request, type: string): Promise<Response> {
+  const { isVideoUpload, MAX_VIDEO_BYTES, uploadVideo, VideoRefusal } = await import('#/server/video')
+  const name = new URL(request.url).searchParams.get('name') ?? ''
+  if (!isVideoUpload(type, name)) return error(415, `${name || 'The file'} is not a video the site takes (MP4, MOV or WebM); send an image as multipart form data`)
+  const length = Number(request.headers.get('content-length') ?? '')
+  if (length > MAX_VIDEO_BYTES) return error(413, `${name || 'The video'} is ${length} bytes; at most ${MAX_VIDEO_BYTES} are taken`)
+  if (!request.body) return error(400, `${name || 'The video'} is empty`)
+  try {
+    const { path } = await uploadVideo(request.body, name)
+    return json({ url: path })
+  } catch (e) {
+    if (e instanceof VideoRefusal) return error(e.message.includes('larger') ? 413 : 415, e.message)
+    throw e
+  }
+}

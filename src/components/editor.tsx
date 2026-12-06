@@ -6,10 +6,11 @@
 // - a markdown body with the keys CodeMirror gave it (Tab, Shift-Tab, Enter
 //   keeping the indent), spelling checked, styled as markdown with every
 //   mark left in;
-// - an image pasted or dropped on the body, or picked with Upload image, is
-//   uploaded and its markdown put at the cursor, and one pasted or dropped on
-//   the social image field fills it in; an image on a line of its own shows
-//   its thumbnail under the line, with Replace;
+// - an image or video pasted or dropped on the body, or picked with Upload
+//   image, is uploaded and its markdown put at the cursor, and an image
+//   pasted or dropped on the social image field fills it in; an image or
+//   video on a line of its own shows its thumbnail (a small copy, or the
+//   video's poster) under the line, with Replace;
 // - a live preview of the post as its page draws it, with the word count,
 //   half a second after typing stops, scrolled to the heading the cursor is
 //   under, its widgets running;
@@ -44,7 +45,9 @@ import {
   setListedFn,
   unpublishFn,
 } from '#/lib/adminFns'
+import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
+import { isVideoFile, isVideoKey, mediaKey, variantPath } from '#/lib/media'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
 import { findFences, type Catalog } from '#/lib/widgets'
@@ -121,28 +124,48 @@ type Body = typeof import('#/components/editor/codemirror')
 
 const imagesIn = (files: FileList | null | undefined) => [...(files ?? [])].filter((file) => file.type.startsWith('image/'))
 
-/// Uploads [file] (src/routes/api/admin/upload.ts) and returns its /media/ path.
-async function upload(file: File, signal?: AbortSignal): Promise<string> {
-  const body = new FormData()
-  body.append('file', file)
-  const res = await fetch('/api/admin/upload', { method: 'POST', body, signal })
-  const answer = (await res.json().catch(() => null)) as { url?: string; error?: string } | null
-  if (!res.ok || !answer?.url) throw new Error(answer?.error ?? `The upload failed (${res.status})`)
-  return answer.url
+/// What the body takes: images, and videos (MP4, MOV, WebM).
+const mediaIn = (files: FileList | null | undefined) => [...(files ?? [])].filter((file) => file.type.startsWith('image/') || isVideoFile(file))
+
+/// What the file pickers offer.
+const ACCEPT_MEDIA = 'image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm'
+
+/// Uploads [file] (src/routes/api/admin/upload.ts) and returns its /media/
+/// path: an image as a form, a video as the request's body, so the server
+/// can stream it to disk. [progress] hears how much has gone.
+function upload(file: File, signal?: AbortSignal, progress?: (fraction: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const image = file.type.startsWith('image/')
+    xhr.open('POST', image ? '/api/admin/upload' : `/api/admin/upload?name=${encodeURIComponent(file.name)}`)
+    xhr.responseType = 'json'
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total) progress?.(e.loaded / e.total)
+    }
+    xhr.onload = () => {
+      const answer = xhr.response as { url?: string; error?: string } | null
+      if (xhr.status >= 200 && xhr.status < 300 && answer?.url) resolve(answer.url)
+      else reject(new Error(answer?.error ?? `The upload failed (${xhr.status})`))
+    }
+    xhr.onerror = () => reject(new Error('The upload failed: the connection was lost'))
+    xhr.onabort = () => reject(new DOMException('The upload was stopped', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    if (image) {
+      const body = new FormData()
+      body.append('file', file)
+      xhr.send(body)
+    } else {
+      xhr.setRequestHeader('content-type', file.type || 'application/octet-stream')
+      xhr.send(file)
+    }
+  })
 }
 
-/// What the post page's script does to a post: an image's alt text as a
-/// caption below it.
-function caption(article: HTMLElement) {
-  article.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
-    if (!img.alt || img.parentElement?.tagName === 'FIGURE') return
-    const figure = document.createElement('figure')
-    const text = document.createElement('figcaption')
-    text.innerHTML = img.alt
-    img.parentNode!.appendChild(figure)
-    figure.appendChild(img)
-    figure.appendChild(text)
-  })
+/// A small copy of a stored image, for a thumbnail (src/lib/media.ts); any
+/// other address as it is.
+const thumbnail = (url: string) => {
+  const key = mediaKey(url)
+  return key && !isVideoKey(key) ? variantPath(key, 320, 'webp') : url
 }
 
 /// The preview's headings from the post's markdown, in order (not the
@@ -436,7 +459,7 @@ export function Editor({ data }: { data: EditorData }) {
       page.innerHTML = articleHtml
       shownHtml.current = articleHtml
     }
-    caption(page)
+    captions(page)
     if (running.current || page.querySelector('div.widget')) (running.current ??= new Widgets({ admin: true })).sync(page)
     // A heading typed before the preview had drawn it is gone to now.
     if (unaligned.current) showHeading(false)
@@ -696,9 +719,9 @@ export function Editor({ data }: { data: EditorData }) {
     }
   }
 
-  const imageEvents = (to: (files: File[]) => void) => ({
+  const imageEvents = (to: (files: File[]) => void, pick = imagesIn) => ({
     onPaste: (e: ClipboardEvent) => {
-      const files = imagesIn(e.clipboardData?.files)
+      const files = pick(e.clipboardData?.files)
       if (!files.length) return
       e.preventDefault()
       to(files)
@@ -710,7 +733,7 @@ export function Editor({ data }: { data: EditorData }) {
     },
     onDrop: (e: DragEvent) => {
       if (!e.dataTransfer.types.includes('Files')) return
-      const files = imagesIn(e.dataTransfer.files)
+      const files = pick(e.dataTransfer.files)
       e.preventDefault()
       to(files)
     },
@@ -739,7 +762,7 @@ export function Editor({ data }: { data: EditorData }) {
   const clean = !!saved && !dirty
 
   const pickImages = (e: React.ChangeEvent<HTMLInputElement>, to: (files: File[]) => void) => {
-    const files = imagesIn(e.target.files)
+    const files = mediaIn(e.target.files)
     e.target.value = ''
     to(files)
   }
@@ -897,7 +920,7 @@ export function Editor({ data }: { data: EditorData }) {
               <div className="form-row f-image">
                 <label htmlFor="i-image">Social Image</label>
                 <div className="editor__image-field">
-                  {fields.image && <img className="editor__image-thumb" src={fields.image} alt="" />}
+                  {fields.image && <img className="editor__image-thumb" src={thumbnail(fields.image)} alt="" />}
                   <input
                     id="i-image"
                     name="image"
@@ -969,10 +992,10 @@ export function Editor({ data }: { data: EditorData }) {
                 <Ico name="widget" />
                 <span className="editor__btn-label">Insert widget</span>
               </button>
-              <label className="btn btn--sm btn--gray editor__upload" title="Upload image">
+              <label className="btn btn--sm btn--gray editor__upload" title="Upload an image or video">
                 <Ico name="image" />
                 <span className="editor__btn-label">Upload image</span>
-                <input type="file" accept="image/*" multiple aria-label="Upload image" onChange={(e) => pickImages(e, uploadToBody)} />
+                <input type="file" accept={ACCEPT_MEDIA} multiple aria-label="Upload image or video" onChange={(e) => pickImages(e, uploadToBody)} />
               </label>
               <button type="button" className="btn btn--sm btn--gray editor__full" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'} onClick={() => setFull(!full)}>
                 <Ico name={full ? 'shrink' : 'expand'} />
@@ -983,7 +1006,7 @@ export function Editor({ data }: { data: EditorData }) {
               <div ref={host} className="editor__cm" />
               {!ready && <pre className="editor__loading">{fields.content}</pre>}
             </div>
-            <input ref={replacer} type="file" accept="image/*" hidden onChange={(e) => pickImages(e, replaceWith)} />
+            <input ref={replacer} type="file" accept={ACCEPT_MEDIA} hidden onChange={(e) => pickImages(e, replaceWith)} />
 
             <div className="editor__foot">
               {message && (
@@ -1032,10 +1055,10 @@ export function Editor({ data }: { data: EditorData }) {
               <Ico name="plus" />
               <span className="editor__sr">Insert widget</span>
             </button>
-            <label className="editor__icon-btn" title="Upload image">
+            <label className="editor__icon-btn" title="Upload an image or video">
               <Ico name="image" />
               <span className="editor__sr">Upload image</span>
-              <input type="file" accept="image/*" multiple onChange={(e) => pickImages(e, uploadToBody)} />
+              <input type="file" accept={ACCEPT_MEDIA} multiple onChange={(e) => pickImages(e, uploadToBody)} />
             </label>
             <span className="editor__spacer" />
             {publishButton}

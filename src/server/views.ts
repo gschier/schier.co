@@ -6,6 +6,8 @@ import type { BlogPost } from '#/generated/prisma/client'
 import type { CardView, MetaView, PostView, PreviewView } from '#/lib/views'
 import { isKnownAdmin } from '#/server/admin'
 import { renderMarkdown, summarize } from '#/server/markdown'
+import { mediaInfo } from '#/server/media'
+import { fallbackFormat, mediaKey, resizable, sizedPath } from '#/lib/media'
 import { readTime, wordCount } from '#/server/posts'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -95,6 +97,20 @@ export const preview = (post: BlogPost): PreviewView => ({
   tags: post.tags,
 })
 
+/// The width a social card's image is asked for at: near the 1200 that
+/// Open Graph cards want.
+const SOCIAL_WIDTH = 1280
+
+/// A post's image for its social card: a copy of the stored image near 1200
+/// wide (src/lib/media.ts) in its own format, which every card reader
+/// takes; any other image as it is.
+export async function socialImage(image: string): Promise<string> {
+  const key = mediaKey(image)
+  if (!key) return image
+  const info = (await mediaInfo([key])).get(key)
+  return resizable(info) ? sizedPath(key, info, SOCIAL_WIDTH, fallbackFormat(info.format)) : image
+}
+
 export async function postView(post: BlogPost, notified: number | null): Promise<PostView> {
   const edited = post.editedAt ?? post.date
   return {
@@ -102,7 +118,7 @@ export async function postView(post: BlogPost, notified: number | null): Promise
     slug: post.slug,
     title: post.title,
     meta: meta(post),
-    html: await renderMarkdown(post.content, { url: `/blog/${post.slug}` }),
+    html: await renderMarkdown(post.content, { url: `/blog/${post.slug}`, media: mediaInfo, admin: admin() }),
     tags: post.tags,
     published: post.published,
     votesTotal: post.votesTotal,

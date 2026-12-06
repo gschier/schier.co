@@ -88,3 +88,36 @@ model NewsletterSend {
 
   @@map("newsletter_sends")
 }
+
+/// What the site knows about a stored image or video, by its storage key
+/// (BRIEF.md, Responsive images and video): an image's size, recorded at
+/// upload or probed once from storage, so a post can be rendered with
+/// responsive variants and no layout shift; a video's conversion and its
+/// poster frame.
+model Media {
+  /// The original's key: images/a/{unix}.jpg, video/{id}.mp4.
+  key       String   @id
+  /// image or video.
+  kind      String
+  /// jpeg, png, gif, webp, svg, tiff, heif, avif; mp4 for a video.
+  format    String   @default("")
+  width     Int?
+  height    Int?
+  animated  Boolean  @default(false)
+  /// ready; processing or failed (a video's conversion); unreadable (an
+  /// image that could not be decoded, so it is served as it is).
+  status    String   @default("ready")
+  /// A video's poster frame, an image's key.
+  poster    String?
+  /// A video's uploaded file, kept privately (video-sources/), never served.
+  source    String?
+  /// A video's length in seconds.
+  duration  Float?
+  bytes     Int?
+  /// Why a conversion failed.
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("media")
+}

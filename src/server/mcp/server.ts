@@ -17,7 +17,7 @@ import {
   updatePost,
   type PostFields,
 } from '#/server/postActions'
-import { uploadImage } from '#/server/uploads'
+import { uploadImage, UploadRefusal } from '#/server/uploads'
 import { fenceText, latest } from '#/lib/widgets'
 import { catalog } from '#/server/widgets'
 
@@ -200,7 +200,7 @@ export function createAdminServer(): McpServer {
     {
       title: 'Upload an image',
       description:
-        'Store an image for posts and return its path, /media/images/a/{unix}{ext}, to use in markdown (![alt](/media/...)) or as a post\'s image. The extension comes from fileName. Two uploads in the same second with the same extension share a path, and the second replaces the first.',
+        'Store an image for posts and return its path, /media/images/a/{unix}{ext}, to use in markdown (![alt](/media/...)) or as a post\'s image. A photo is cleaned first: its metadata (GPS location included) is removed, its EXIF rotation applied, and it is cut to 4000 pixels on its longest side; HEIC, HEIF, TIFF and AVIF become JPEG (.jpg). Posts show it in sizes to fit the reader\'s screen. The extension comes from fileName otherwise. A path is never reused: a second upload in the same second gets {unix}-2{ext}. For a video, use upload_video.',
       inputSchema: {
         data: z.string().min(1).max(Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 4).describe('The image\'s bytes, base64'),
         contentType: z.string().max(100).describe('Its type: image/png, image/jpeg, image/gif, image/webp, image/svg+xml...'),
@@ -215,8 +215,53 @@ export function createAdminServer(): McpServer {
       const bytes = Buffer.from(base64, 'base64')
       if (!bytes.byteLength) throw new PostActionError('data is empty')
       if (bytes.byteLength > MAX_IMAGE_BYTES) throw new PostActionError(`The image is ${bytes.byteLength} bytes; at most ${MAX_IMAGE_BYTES} are taken`)
-      const path = await uploadImage(new Uint8Array(bytes), type, fileName)
+      let path: string
+      try {
+        path = await uploadImage(new Uint8Array(bytes), type, fileName)
+      } catch (error) {
+        if (error instanceof UploadRefusal) throw new PostActionError(error.message)
+        throw error
+      }
       return text({ path, bytes: bytes.byteLength, contentType: type })
+    },
+  )
+
+  server.registerTool(
+    'upload_video',
+    {
+      title: 'Upload a video',
+      description:
+        'Get an address to upload a video (MP4, MOV or WebM, up to 500 MB) to, good for an hour: PUT the file there as the request body, as in curl -T clip.mov \'<uploadUrl>\'. The answer is JSON with its path, /media/video/{id}.mp4, to write in markdown as an image: ![caption](/media/video/{id}.mp4), or ![caption](/media/video/{id}.mp4 "loop") for a short clip that plays muted on a loop. It is then converted in the background to a 1080p MP4 with no metadata (location removed) and a poster frame; until that is done the post shows it to the admin as processing and to readers not at all. video_status says how it is going.',
+      inputSchema: {
+        fileName: z.string().min(1).max(300).describe('Its file name, as in clip.mov'),
+      },
+    },
+    async ({ fileName }) => {
+      const { isVideoUpload, videoUploadUrl, MAX_VIDEO_BYTES } = await import('#/server/video')
+      if (!isVideoUpload('', fileName)) throw new PostActionError(`${fileName} is not a video the site takes: name an .mp4, .mov or .webm file`)
+      const base = process.env.BASE_URL?.trim()
+      if (!base) throw new Error('BASE_URL is not set, so there is no address to upload to')
+      const upload = videoUploadUrl(base, fileName)
+      if (!upload) throw new Error('MCP_TOKEN is not set')
+      return text({ uploadUrl: upload.url, method: 'PUT', expires: upload.expires.toISOString(), maxBytes: MAX_VIDEO_BYTES, example: `curl -T '${fileName.replace(/'/g, '')}' '${upload.url}'` })
+    },
+  )
+
+  server.registerTool(
+    'video_status',
+    {
+      title: 'How an uploaded video is doing',
+      description:
+        'Whether a video from upload_video plays yet: status processing, ready or failed (with error), its poster image path, its size in pixels, its length in seconds and its bytes.',
+      inputSchema: {
+        path: z.string().min(1).max(300).describe('Its path, /media/video/{id}.mp4'),
+      },
+    },
+    async ({ path }) => {
+      const { videoStatus } = await import('#/server/video')
+      const status = await videoStatus(path.replace(/^https?:\/\/[^/]+/, '').replace(/^\/media\//, ''))
+      if (!status) throw new PostActionError(`${path} is not an uploaded video`)
+      return text(status)
     },
   )
 

@@ -403,6 +403,121 @@ contract for whoever writes one.
   shared between widgets, self-hosted fonts, the content architecture,
   widget analytics.
 
+## Responsive images and video (2026-12-06)
+
+For the woodworking posts written from phone photos and videos: images in
+sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
+(`src/lib/media.ts`, `src/server/images.ts`, `media.ts`, `variants.ts`,
+`video.ts`, `uploads.ts`, the media route, `src/routes/api/admin/media.ts`,
+`src/routes/api/upload/video.ts`, the `media` table, `test/media.test.ts`,
+`scripts/media-check.mjs`).
+
+- Variants: `/media/variants/{key}/{width}.{format}`, the storage key
+  itself, made from the stored image `{key}` on its first request, kept
+  under the new `variants/` prefix (wipe it and they are made again) and
+  served immutable. Widths 320, 640, 960, 1280, 1920, 2560; any other is a
+  404, never made. Formats WebP and the original's own as the fallback
+  (JPEG `.jpg`, PNG `.png`; a still GIF falls back to PNG, a WebP has WebP
+  only); any other format is a 404. Nothing is made larger: a width over
+  the image's is made at the image's own width when it is the smallest
+  listed width that holds it, and a wider ask is a 301 to that one, so no
+  copy is kept twice. An animated GIF or WebP, an SVG, an image that cannot
+  be decoded and one over 50 megapixels are a 302 to the original.
+- The server is protected: sharp runs one job at a time (a queue shared by
+  variants and uploads, 200 waiting at most, then a 503 with Retry-After),
+  two threads, no libvips cache; two asks for one variant share the work;
+  a source over 50 megapixels is not decoded.
+- What is known of each file is the `media` table (a migration: the
+  pre-deploy `npm run migrate` makes it): key, kind, format, width, height,
+  animated, status, and for a video its poster, its private upload, length
+  and why it failed. An upload is recorded when stored. An old image (the
+  273 from the Space) is probed the first time a post shows it: the first
+  256 KB, or the whole file for a GIF or WebP or when that is not enough,
+  read once and the answer kept, an undecodable one as `unreadable`. A
+  render waits 1.5 seconds for probes at most; the rest finish in the
+  background and the post shows those images plainly until then. A missing
+  image, or storage failing, is not recorded and is tried again after ten
+  minutes.
+- In a post (`src/server/markdown.ts`, given the table as `media`): an image
+  the site keeps is a `<picture>` with a WebP `srcset` and an `<img>` in its
+  own format with its `srcset`, `sizes` for the column (the window less the
+  container's padding, at most 684px), `width` and `height`, and
+  `loading="lazy"` on every image after the first. The stylesheet keeps the
+  ratio while fitting it to the column and 60% of the window's height, so
+  nothing moves as images load. An image hosted elsewhere is as it was; one
+  never read is the plain `<img>`. Without `media`, the renderer draws what
+  the Go site drew, which is what `test/markdown.test.ts` compares. The
+  post page's captions (`src/lib/captions.ts`, shared with the editor's
+  preview) move a `<picture>` whole into its figure.
+- The feed gets one copy 960 wide in the image's own format, with no
+  `srcset`, made absolute as before. The newsletter's email carries no
+  post images (only the summary), so it is unchanged. The social card
+  (`og:image`) is the copy 1280 wide (or the image's own width when
+  smaller) in its own format, and is now absolute.
+- Uploads (the editor, and the MCP's `upload_image`): a JPEG, PNG, still
+  WebP, TIFF, AVIF, HEIC or HEIF is decoded and written again with no
+  metadata at all (GPS, camera, everything), its EXIF rotation baked in,
+  converted to sRGB, and at most 4000 pixels on its long side (JPEG quality
+  90). HEIC and HEIF become JPEG: sharp's prebuilt libvips cannot decode
+  HEVC, so they are decoded by `heic-decode` (libheif compiled to
+  WebAssembly, needing nothing installed) and encoded by sharp; so do TIFF
+  and AVIF. A GIF, an animated WebP and an SVG are kept as they came; a
+  file no image reader knows is kept as it came with no size. A photo that
+  cannot be decoded is refused (422). Uploads of 120 megapixels at most are
+  decoded. Images stay at 25 MB.
+- Keys are never reused now: variants are kept by the original's key and
+  served immutable, so a second upload in the same second gets
+  `images/a/{unix}-2{ext}` rather than replacing the first. (Changes the
+  2026-10-13 decision that the second replaced the first.)
+- Video: the editor's Upload control, paste and drop take MP4, MOV and
+  WebM up to 500 MB, sent as the request's body (not a form) with a real
+  progress bar; the server streams it to a scratch file, never into memory,
+  and keeps it privately, location and all, as
+  `video-sources/{unix}-{hex}{ext}`, a prefix `/media/` refuses. In the
+  background, one at a time, at the lowest priority (`setPriority` 19, four
+  threads), ffmpeg makes `video/{id}.mp4`: the first video and audio
+  streams, rotated upright, fitting 1920 by 1080 (1080 by 1920 upright),
+  never enlarged, H.264 High 8-bit 4:2:0 at CRF 23 with AAC 128k stereo,
+  `+faststart`, every bit of metadata and every other stream dropped; an
+  HDR source (an iPhone's HLG, or PQ) is tone-mapped to SDR, and if that
+  filter fails, converted plainly. The poster is ffmpeg's most
+  representative of the first 30 frames, cleaned as a photo, at
+  `video/{id}.jpg`, recorded as an image so it has variants. A conversion
+  a restart cut short is picked up the first time the site looks at media
+  after it starts; one taking an hour is stopped. The upload is kept after
+  conversion so it can be converted again; nothing deletes it yet.
+- ffmpeg is `ffmpeg-static`'s binary (ffmpeg 7.0.2 for Linux x64, with x264
+  and zimg), fetched by its install script during `npm ci`, so Railway
+  needs no change; `FFMPEG_PATH` overrides it. Checked in a `node:24`
+  Debian container for linux/amd64 with nothing installed: sharp, HEIC
+  decoding, and a tone-mapped H.264 transcode all work.
+- In markdown a video is an image: `![caption](/media/video/{id}.mp4)` is a
+  `<video controls playsinline preload="metadata">` with its poster (1280
+  wide), `width`, `height` and the caption under it;
+  `![caption](/media/video/{id}.mp4 "loop")` is a muted clip that plays
+  itself on a loop with no controls. Until it is converted a reader sees
+  nothing where it goes and the admin a dashed line saying it is
+  processing. Decided: a video whose conversion failed is also nothing to
+  a reader (no broken player, no still), and the admin's line says why and
+  to upload it again. A `/media/` video the table does not know is a plain
+  player. The feed shows its poster linked to the post. Range requests
+  serve seeking; checked playing and seeking in Chromium and WebKit.
+- The editor: an image line's thumbnail is its 320-wide WebP copy, with
+  its real size from `/api/admin/media`; a video line shows its first
+  frame while uploading, then "Processing…" (asked again every five
+  seconds), then its poster with a play mark and its size and length, or
+  "Conversion failed" with the reason. The social image field's thumbnail
+  is the small copy too.
+- The MCP: `upload_video` gives an address, signed with `MCP_TOKEN` and good
+  for an hour, to PUT the file to (`curl -T`), since a tool call cannot
+  carry 500 MB; `video_status` says whether it plays yet. `upload_image`
+  cleans as the editor's upload does.
+- Old originals in the bucket are not rewritten. Whether they carry GPS
+  is not known: only 6 of the 273 are on the Mac (PNG screenshots, no
+  EXIF); six posts use JPEGs from the Space.
+- Not in this round: widget posters, self-hosted fonts, a gallery or
+  lightbox, AVIF.
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy

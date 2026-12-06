@@ -23,13 +23,13 @@ after(async () => {
   await s?.drop()
 })
 
-test('the migrations make the five tables, and Prisma sees nothing to change', async () => {
+test('the migrations make the six tables, and Prisma sees nothing to change', async () => {
   const tables = await s.rows<{ table_name: string }>(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> '_prisma_migrations' ORDER BY table_name`,
   )
   assert.deepEqual(
     tables.map((t) => t.table_name),
-    ['blog_posts', 'newsletter_sends', 'newsletter_subscribers', 'sessions', 'users'],
+    ['blog_posts', 'media', 'newsletter_sends', 'newsletter_subscribers', 'sessions', 'users'],
   )
   const [tags] = await s.rows<{ data_type: string; column_default: string }>(
     `SELECT data_type, column_default FROM information_schema.columns WHERE table_name = 'blog_posts' AND column_name = 'tags'`,

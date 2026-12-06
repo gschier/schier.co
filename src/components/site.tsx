@@ -61,7 +61,9 @@ export function pageHead(view: HeadView, { matches, match }: HeadContext) {
     { property: 'og:title', content: title || 'Gregory Schier' },
     { property: 'og:description', content: description },
     { name: 'twitter:card', content: view.image ? 'summary_large_image' : 'summary' },
-    { property: 'og:image', content: view.image || `${baseUrl}/static/images/social/default.png` },
+    // The site's own images (/media/...) are made absolute, as a card reader
+    // cannot resolve a path against the page.
+    { property: 'og:image', content: view.image ? (view.image.startsWith('/') && !view.image.startsWith('//') ? baseUrl + view.image : view.image) : `${baseUrl}/static/images/social/default.png` },
   )
   return {
     meta,

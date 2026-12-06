@@ -14,6 +14,7 @@
 import type { BlogPost, Prisma } from '#/generated/prisma/client'
 import { db, newId } from '#/server/db'
 import { renderMarkdown, summarize, widgetInfos } from '#/server/markdown'
+import { mediaInfo } from '#/server/media'
 import { publishProblem } from '#/server/widgets'
 
 /// A refusal meant for the person or agent asking: a duplicate slug, a post
@@ -398,8 +399,8 @@ export async function listPosts(options: ListOptions = {}): Promise<{ total: num
   return { total, posts: posts.map(summaryOf) }
 }
 
-/// [markdown] as the post page renders it, and the summary it would get
-/// without one of its own.
+/// [markdown] as the post page renders it for the admin, and the summary it
+/// would get without one of its own.
 export async function renderPreview(markdown: string): Promise<{ html: string; summary: string }> {
-  return { html: await renderMarkdown(markdown), summary: summarize(markdown) }
+  return { html: await renderMarkdown(markdown, { media: mediaInfo, admin: true }), summary: summarize(markdown) }
 }

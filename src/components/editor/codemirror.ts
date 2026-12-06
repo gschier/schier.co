@@ -18,6 +18,7 @@
 import { EditorSelection, EditorState, Facet, MapMode, Prec, StateEffect, StateField, type ChangeSet, type ChangeSpec, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, highlightActiveLine, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands'
+import { isVideoFile, isVideoKey, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
 import { findFences, type Fence } from '#/lib/widgets'
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -169,6 +170,8 @@ type Upload = {
   name: string
   /// The local file, shown while it uploads.
   src: string
+  /// Whether it is a video, shown by its first frame.
+  video: boolean
   /// For a replacement, the URL it replaces.
   replacing: string | null
 }
@@ -223,14 +226,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node
 }
 
-/// The thumbnail, with the image's size once it has loaded.
-function thumb(view: EditorView, src: string, alt: string, size?: HTMLElement) {
+/// The thumbnail, with the image's size once it has loaded unless
+/// [measure] is false (a small variant is not the image's size).
+function thumb(view: EditorView, src: string, alt: string, size?: HTMLElement, measure = true) {
   const box = el('span', 'cm-image__thumb')
   const img = el('img', '')
   img.alt = alt
   img.decoding = 'async'
   img.onload = () => {
-    if (size) size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`
+    if (size && measure) size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`
     view.requestMeasure()
   }
   img.onerror = () => box.classList.add('cm-image__thumb--broken')
@@ -239,11 +243,92 @@ function thumb(view: EditorView, src: string, alt: string, size?: HTMLElement) {
   return box
 }
 
-/// The upload's dimmed file, an indeterminate bar, and Cancel.
-function uploading(view: EditorView, wrap: HTMLElement, upload: { id: number; name: string; src: string }) {
+/// A video file's first frame, for one being uploaded.
+function videoThumb(view: EditorView, src: string) {
+  const box = el('span', 'cm-image__thumb')
+  const video = el('video', '')
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'metadata'
+  video.onloadeddata = () => view.requestMeasure()
+  video.onerror = () => box.classList.add('cm-image__thumb--broken')
+  video.src = src
+  box.append(video)
+  return box
+}
+
+/// What the site knows of a /media/ file (src/routes/api/admin/media.ts),
+/// asked once per address, again while a video is processing.
+const known = new Map<string, Promise<MediaInfo | null>>()
+function info(url: string, fresh = false): Promise<MediaInfo | null> {
+  let pending = fresh ? undefined : known.get(url)
+  if (!pending) {
+    pending = fetch(`/api/admin/media?url=${encodeURIComponent(url)}`)
+      .then((res) => (res.ok ? (res.json() as Promise<MediaInfo | null>) : null))
+      .catch(() => null)
+    known.set(url, pending)
+  }
+  return pending
+}
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
+
+/// A stored image's thumbnail, a small variant of it (src/lib/media.ts),
+/// with its real size from the site.
+function storedImage(view: EditorView, url: string, key: string, alt: string, size: HTMLElement) {
+  void info(url).then((found) => {
+    if (found?.width && found.height) size.textContent = `${found.width} × ${found.height}`
+  })
+  return thumb(view, variantPath(key, 320, 'webp'), alt, size, false)
+}
+
+/// A stored video's thumbnail: its poster once converted, or a box saying
+/// how its conversion is going, asked again every few seconds until it is
+/// done.
+function storedVideo(view: EditorView, wrap: HTMLElement, url: string, size: HTMLElement) {
+  const box = el('span', 'cm-image__thumb cm-image__thumb--video')
+  const show = (found: MediaInfo | null) => {
+    box.replaceChildren()
+    box.classList.remove('cm-image__thumb--pending')
+    if (found?.status === 'ready' && found.poster) {
+      const img = el('img', '')
+      img.decoding = 'async'
+      img.onload = () => view.requestMeasure()
+      img.src = variantPath(found.poster, 320, 'webp')
+      box.append(img, el('span', 'cm-image__play'))
+      size.textContent = [found.width && found.height ? `${found.width} × ${found.height}` : '', found.duration ? clock(found.duration) : ''].filter(Boolean).join(' · ')
+      return
+    }
+    box.classList.add('cm-image__thumb--pending')
+    const said = !found ? 'Video' : found.status === 'failed' ? 'Conversion failed' : 'Processing…'
+    box.append(el('span', '', said))
+    size.textContent = found?.status === 'failed' ? (found.error ?? '') : ''
+    size.title = size.textContent
+    view.requestMeasure()
+    if (found?.status === 'processing') {
+      setTimeout(() => {
+        if (wrap.isConnected) void info(url, true).then(show)
+      }, 5000)
+    }
+  }
+  void info(url).then(show)
+  return box
+}
+
+/// Each upload's bar, by id, told how far it has got.
+const bars = new Map<number, (fraction: number) => void>()
+
+/// The upload's dimmed file, its bar (running until the upload says how
+/// far it has got, then filling), and Cancel.
+function uploading(view: EditorView, wrap: HTMLElement, upload: { id: number; name: string; src: string; video: boolean }) {
   wrap.classList.add('cm-image--uploading')
-  const box = thumb(view, upload.src, upload.name)
-  box.append(el('span', 'cm-image__progress'))
+  const box = upload.video ? videoThumb(view, upload.src) : thumb(view, upload.src, upload.name)
+  const bar = el('span', 'cm-image__progress')
+  bars.set(upload.id, (fraction) => {
+    bar.dataset.known = 'yes'
+    bar.style.setProperty('--done', `${Math.round(fraction * 100)}%`)
+  })
+  box.append(bar)
   const row = el('div', 'cm-image__row')
   const said = el('span', 'cm-image__said', 'Uploading ')
   said.append(el('span', 'cm-image__name', upload.name))
@@ -280,7 +365,9 @@ class ImageWidget extends WidgetType {
     replace.type = 'button'
     replace.onclick = () => view.state.facet(actions)?.replace(view, view.state.doc.lineAt(view.posAtDOM(wrap)).from)
     row.append(el('span', 'cm-image__name', this.alt || this.url.split('/').pop() || this.url), size, replace)
-    wrap.append(thumb(view, this.url, this.alt, size), row)
+    const key = mediaKey(this.url)
+    const box = !key ? thumb(view, this.url, this.alt, size) : isVideoKey(key) ? storedVideo(view, wrap, this.url, size) : storedImage(view, this.url, key, this.alt, size)
+    wrap.append(box, row)
     return wrap
   }
 }
@@ -335,13 +422,17 @@ const images = StateField.define<DecorationSet>({
 // ---------------------------------------------------------------------------
 // Images: uploading
 
-export type Uploader = (file: File, signal: AbortSignal) => Promise<string>
+/// Uploads a file, telling [progress] how much of it has gone, from 0 to 1.
+export type Uploader = (file: File, signal: AbortSignal, progress?: (fraction: number) => void) => Promise<string>
 export type Failure = (file: File, error: unknown) => void
 
 let uploadIds = 0
 const controllers = new Map<number, AbortController>()
 
 export const isImage = (file: File) => file.type.startsWith('image/')
+
+/// What the body takes: images and videos.
+export const isMedia = (file: File) => isImage(file) || isVideoFile(file)
 
 /// Stops the upload [id]; its file is dropped with no message.
 export function cancelUpload(id: number) {
@@ -356,17 +447,18 @@ async function run(view: EditorView, file: File, pos: number, replacing: string 
   const src = URL.createObjectURL(file)
   const controller = new AbortController()
   controllers.set(id, controller)
-  view.dispatch({ effects: addUpload.of({ id, pos: Math.min(pos, view.state.doc.length), name: file.name, src, replacing }) })
+  view.dispatch({ effects: addUpload.of({ id, pos: Math.min(pos, view.state.doc.length), name: file.name, src, replacing, video: isVideoFile(file) }) })
   const current = () => view.state.field(uploads, false)?.find((u) => u.id === id)
   let next = pos
   try {
-    const url = await upload(file, controller.signal)
+    const url = await upload(file, controller.signal, (fraction) => bars.get(id)?.(fraction))
     const at = current()
     if (at) next = done(url, at) ?? at.pos
   } catch (error) {
     if (!controller.signal.aborted) failed(file, error)
   } finally {
     controllers.delete(id)
+    bars.delete(id)
     // The editor may be gone by now, with the page.
     const at = current()
     if (at) {
@@ -415,11 +507,11 @@ export function replaceImage(view: EditorView, pos: number, file: File, upload: 
   })
 }
 
-/// Pasted or dropped images go to [onFiles], with where they go.
+/// Pasted or dropped images and videos go to [onFiles], with where they go.
 function imageEvents(onFiles: (files: File[], pos: number) => void) {
   return EditorView.domEventHandlers({
     paste(event, view) {
-      const files = [...(event.clipboardData?.files ?? [])].filter(isImage)
+      const files = [...(event.clipboardData?.files ?? [])].filter(isMedia)
       if (!files.length) return false
       event.preventDefault()
       onFiles(files, view.state.selection.main.head)
@@ -434,7 +526,7 @@ function imageEvents(onFiles: (files: File[], pos: number) => void) {
     drop(event, view) {
       if (!event.dataTransfer?.types.includes('Files')) return false
       event.preventDefault()
-      const files = [...event.dataTransfer.files].filter(isImage)
+      const files = [...event.dataTransfer.files].filter(isMedia)
       if (files.length) onFiles(files, view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head)
       return true
     },

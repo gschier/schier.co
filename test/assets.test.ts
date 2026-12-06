@@ -20,7 +20,7 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { promisify } from 'node:util'
 import { copyAssets, rewritePosts } from '../scripts/migrate-assets.mjs'
 import { bucket } from '../scripts/s3.mjs'
-import { fakeS3, handler, root, scratch, site, type Handler } from './help.ts'
+import { fakeS3, handler, root, scratch, site, TINY_PNG, type Handler } from './help.ts'
 
 type StorageModule = typeof import('../src/server/storage.ts')
 
@@ -174,7 +174,7 @@ describe('the media route and uploads, over the bucket', () => {
   test('uploadImage puts at images/a/{unix}{ext} and returns the /media/ path', async () => {
     const { uploadImage } = await app.load<typeof import('../src/server/uploads.ts')>('/src/server/uploads.ts')
     const from = Math.floor(Date.now() / 1000)
-    const path = await uploadImage(PNG, 'image/png', 'Screen Shot 2026-10-13.png')
+    const path = await uploadImage(TINY_PNG, 'image/png', 'Screen Shot 2026-10-13.png')
     const to = Math.floor(Date.now() / 1000)
 
     const match = /^\/media\/images\/a\/(\d+)\.png$/.exec(path)
@@ -183,17 +183,20 @@ describe('the media route and uploads, over the bucket', () => {
     const key = path.slice('/media/'.length)
     const put = railway.objects.get(key)
     assert.ok(put, `nothing at ${key}`)
-    assert.deepEqual(put.body, PNG)
+    // Cleaned (src/server/images.ts), so a PNG still, not the same bytes.
+    assert.deepEqual(put.body.subarray(0, 8), TINY_PNG.subarray(0, 8))
     assert.equal(put.type, 'image/png')
 
     // What it put, the route serves.
     const res = await ask(key)
     assert.equal(res.status, 200)
-    assert.deepEqual(await bytes(res), PNG)
+    assert.deepEqual(await bytes(res), put.body)
 
-    // No extension, or an odd one, is left off as unsafe.
-    assert.match(await uploadImage(Buffer.from('x'), 'image/gif', 'blob'), /^\/media\/images\/a\/\d+$/)
-    assert.match(await uploadImage(Buffer.from('x'), 'image/gif', 'a.g?f'), /^\/media\/images\/a\/\d+$/)
+    // No extension, or an odd one, is left off as unsafe; a file no image
+    // reader knows is kept as it came. A second in the same second gets a
+    // key of its own.
+    assert.match(await uploadImage(Buffer.from('x'), 'image/gif', 'blob'), /^\/media\/images\/a\/\d+(-\d+)?$/)
+    assert.match(await uploadImage(Buffer.from('x'), 'image/gif', 'a.g?f'), /^\/media\/images\/a\/\d+(-\d+)?$/)
   })
 })
 

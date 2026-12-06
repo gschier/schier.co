@@ -4,13 +4,14 @@ import { getRequestHeader } from '@tanstack/react-start/server'
 import { useEffect, useRef } from 'react'
 import { Cheers } from '#/components/cheers'
 import { FullSubscriptionForm, NotFound, PostCards, Site, Tags, adminLinks, pageHead, useSite } from '#/components/site'
+import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
 import { svgs } from '#/lib/icons'
 import { isAdmin } from '#/server/admin'
 import { sendStatus } from '#/server/newsletter'
 import { notFoundData } from '#/server/pages'
 import { countView, postBySlug, recommendedPosts } from '#/server/posts'
-import { card, description, goTime, postView } from '#/server/views'
+import { card, description, goTime, postView, socialImage } from '#/server/views'
 
 // A post (templates/pages/blog/post.html and partials/blog_post.html): the
 // post, its cheers and tags, the newsletter and three posts to read next. A
@@ -24,7 +25,7 @@ const getPost = createServerFn({ method: 'GET' })
     const admin = await isAdmin()
     if (!post || (!post.published && !admin)) return notFoundData()
     const sent = admin ? (await sendStatus(post)).send : null
-    const [view, recommended] = await Promise.all([postView(post, sent?.recipients ?? null), recommendedPosts(post.id)])
+    const [view, recommended, image] = await Promise.all([postView(post, sent?.recipients ?? null), recommendedPosts(post.id), socialImage(post.image)])
     // Counted after the page is on its way, as Go did in a goroutine.
     countView(post, getRequestHeader('user-agent') ?? '', admin).catch((error) => console.error(`posts: counting a view of ${post.slug} failed:`, error))
     return {
@@ -33,7 +34,7 @@ const getPost = createServerFn({ method: 'GET' })
       head: {
         title: post.title,
         description: description(post),
-        image: post.image,
+        image,
         publishedTime: goTime(post.date),
         modifiedTime: goTime(post.updatedAt),
       },
@@ -82,8 +83,8 @@ function PostPage() {
 
 /// The post itself, drawn as one string (src/lib/html.ts), and then what
 /// the Go partial's scripts did to it: an image's alt text as a caption
-/// below it, and a link icon beside each heading with an id. Its widgets are
-/// mounted after.
+/// below it (src/lib/captions.ts), and a link icon beside each heading with
+/// an id. Its widgets are mounted after.
 function Article() {
   const data = Route.useLoaderData()
   const { admin } = useSite()
@@ -93,15 +94,7 @@ function Article() {
     const article = ref.current
     if (!article || article.dataset.enhanced) return
     article.dataset.enhanced = 'yes'
-    article.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
-      if (!img.alt) return
-      const figure = document.createElement('figure')
-      const caption = document.createElement('figcaption')
-      caption.innerHTML = img.alt
-      img.parentNode!.appendChild(figure)
-      figure.appendChild(img)
-      figure.appendChild(caption)
-    })
+    captions(article)
     document.querySelectorAll('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]').forEach((heading) => {
       if (heading.querySelector(':scope > .h-link')) return
       const a = document.createElement('a')

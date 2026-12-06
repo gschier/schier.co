@@ -11,10 +11,14 @@ import { s3Configured, s3Get, s3Head, s3Put } from './s3'
 // needs no bucket. /media/{key} and uploads go through storage().
 //
 // Keys are what they were in the DigitalOcean Space: under images/,
-// avatar/ or other/; and widgets/{name}/{version}/, where
-// scripts/widget-publish.mjs puts a widget's build (BRIEF.md, Widgets).
-// Every method checks the key here, so nothing outside those four is ever
-// read or written, in the bucket or on disk.
+// avatar/ or other/; widgets/{name}/{version}/, where
+// scripts/widget-publish.mjs puts a widget's build (BRIEF.md, Widgets);
+// variants/, the resized images made from the others (src/lib/media.ts),
+// which can all be wiped and are made again when asked for; video/, the
+// converted videos and their posters; and video-sources/, each video as it
+// was uploaded, kept so its conversion can run again, and never served
+// (servable). Every method checks the key here, so nothing outside those
+// prefixes is ever read or written, in the bucket or on disk.
 
 /// What is known about an object without its bytes.
 export type Meta = { contentType: string; size: number; etag?: string; lastModified?: string }
@@ -35,15 +39,23 @@ export interface Storage {
   put(key: string, body: Uint8Array | ReadableStream<Uint8Array>, length: number, contentType: string): Promise<void>
 }
 
-const PREFIXES = ['images/', 'avatar/', 'other/', 'widgets/']
+const PREFIXES = ['images/', 'avatar/', 'other/', 'widgets/', 'variants/', 'video/', 'video-sources/']
 
-/// Whether [key] names something the site serves: under one of the four
+/// Where uploaded videos are kept as they came, location and all: read and
+/// written by the site, never served.
+export const VIDEO_SOURCES = 'video-sources/'
+
+/// Whether [key] names something the site keeps: under one of the
 /// prefixes, with no empty, `.` or `..` segment, no backslash and no NUL.
 export function validKey(key: string | undefined | null): key is string {
   if (!key || !PREFIXES.some((p) => key.startsWith(p))) return false
   if (key.includes('\\') || key.includes('\0')) return false
   return key.split('/').every((s) => s !== '' && s !== '.' && s !== '..')
 }
+
+/// Whether /media/{key} may serve [key]: a valid key, not a video's
+/// private upload.
+export const servable = (key: string | undefined | null): key is string => validKey(key) && !key.startsWith(VIDEO_SOURCES)
 
 function checked(key: string): string {
   if (!validKey(key)) throw new Error(`not a media key: ${JSON.stringify(key)}`)
@@ -154,7 +166,9 @@ export class DirectoryStorage implements Storage {
   /// there is one and the directory lacks it.
   private async local(key: string): Promise<Meta | null> {
     const found = await this.read(key)
-    if (found || !this.fallback || this.misses.has(key)) return found
+    // Variants are made here from the original, and uploads are never
+    // anywhere else.
+    if (found || !this.fallback || this.misses.has(key) || key.startsWith('variants/') || key.startsWith(VIDEO_SOURCES)) return found
     let pending = this.fetching.get(key)
     if (!pending) {
       pending = this.fetchFallback(key).finally(() => this.fetching.delete(key))

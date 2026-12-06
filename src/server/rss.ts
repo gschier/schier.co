@@ -4,6 +4,7 @@
 
 import type { BlogPost } from '#/generated/prisma/client'
 import { renderMarkdown } from '#/server/markdown'
+import { mediaInfo } from '#/server/media'
 
 const AUTHOR = 'Gregory Schier'
 const EMAIL = 'greg@schier.co'
@@ -26,8 +27,9 @@ export const xmlText = (text: string) => text.replace(/["'&<>\t\n\r]/g, (c) => X
 const cdata = (text: string) => `<![CDATA[${text.replaceAll(']]>', ']]]]><![CDATA[>')}]]>`
 
 /// The feed of [posts], newest first, with links from [baseUrl]. Images
-/// kept by the site itself (/media/...) are made absolute, as a feed reader
-/// cannot resolve a path against the site.
+/// kept by the site itself (/media/...) are one mid-size copy each, and a
+/// video its poster linked to the post (src/server/markdown.ts), made
+/// absolute, as a feed reader cannot resolve a path against the site.
 export async function rssFeed(posts: BlogPost[], baseUrl: string): Promise<string> {
   const updated = rfc1123z(posts[0]!.date)
   const lines = [
@@ -47,7 +49,7 @@ export async function rssFeed(posts: BlogPost[], baseUrl: string): Promise<strin
     `    </image>`,
   ]
   for (const post of posts) {
-    const html = (await renderMarkdown(post.content, { url: `${baseUrl}/blog/${post.slug}` })).replace(/(<(?:img|a|source|video)\b[^>]*\s(?:src|href)=")\/media\//g, `$1${baseUrl}/media/`)
+    const html = (await renderMarkdown(post.content, { url: `${baseUrl}/blog/${post.slug}`, media: mediaInfo, target: 'feed' })).replace(/(<(?:img|a|source|video)\b[^>]*\s(?:src|href)=")\/media\//g, `$1${baseUrl}/media/`)
     lines.push(
       `    <item>`,
       `      <title>${xmlText(post.title.replaceAll('–', '&ndash;'))}</title>`,

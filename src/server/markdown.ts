@@ -14,13 +14,28 @@ import rehypeStringify from 'rehype-stringify'
 import { unified } from 'unified'
 // Relative, with the extension: test/markdown.test.ts loads this file with
 // Node alone, not through Vite.
+import { fallbackFormat, isVideoKey, mediaKey, mediaPath, resizable, sizedPath, srcset, type MediaInfo } from '../lib/media.ts'
 import { parsePin, readProps, sizeStyle, type Pin } from '../lib/widgets.ts'
 import type { Target } from './widgets.ts'
 
 export type RenderOptions = {
   /// The post's address, which a widget's fallback line links to (absolute
-  /// in the feed). Without it the line is plain text.
+  /// in the feed), as does a video's poster in the feed. Without it the
+  /// line is plain text.
   url?: string
+  /// What is known of the images and videos the site keeps
+  /// (src/server/media.ts: mediaInfo). With it, each is drawn for [target];
+  /// without it, an image is the plain <img> the Go site drew, which is what
+  /// test/markdown.test.ts compares.
+  media?: (keys: string[]) => Promise<Map<string, MediaInfo>>
+  /// Where the HTML goes: a page (the post, the editor's preview), where an
+  /// image is a <picture> of WebP and its own format in every size that
+  /// fits, with its size and lazy loading after the first; or a feed,
+  /// where it is one mid-size image and a video its poster linked to the
+  /// post. A page by default.
+  target?: 'page' | 'feed'
+  /// The admin is reading, and is told about a video that does not play yet.
+  admin?: boolean
 }
 
 /// A post's markdown as the HTML the Go site renders for it.
@@ -44,7 +59,12 @@ export async function renderMarkdown(markdown: string, options: RenderOptions = 
     .use(remarkParse)
     .use(remarkGfm, { singleTilde: false })
     .use(withoutHtmlFlow)
-    .use(() => (tree: Root) => blackfriday(tree, source, highlighter, { target, url: options.url }))
+    .use(() => async (tree: Root) => {
+      const media = options.media
+        ? { info: await options.media(mediaKeys(tree)), target: options.target ?? 'page', admin: !!options.admin, images: 0 }
+        : undefined
+      blackfriday(tree, source, highlighter, { target, url: options.url, media })
+    })
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(source)
@@ -163,8 +183,24 @@ type Context = {
   notes: Notes
   definitions: Map<string, Definition>
   /// What widget fences need: where a pin's module is, and the post's
-  /// address.
-  page: { target: (pin: Pin) => Target; url?: string }
+  /// address; and what images and videos need (RenderOptions), with how
+  /// many images have been drawn so far.
+  page: { target: (pin: Pin) => Target; url?: string; media?: Media }
+}
+
+type Media = { info: Map<string, MediaInfo>; target: 'page' | 'feed'; admin: boolean; images: number }
+
+/// The keys of every image (and link definition) in [tree] that points at
+/// the site's own /media/.
+function mediaKeys(tree: Root): string[] {
+  const keys: string[] = []
+  const visit = (node: Nodes) => {
+    const key = (node.type === 'image' || node.type === 'definition') && mediaKey(node.url)
+    if (key) keys.push(key)
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  visit(tree)
+  return keys
 }
 
 function walk(parent: Parent, ctx: Context) {
@@ -195,7 +231,7 @@ function walk(parent: Parent, ctx: Context) {
         replaced = intraword(node, ctx.source) ?? strongFirst(node, ctx.source)
         break
       case 'image':
-        children[i] = image(node, ctx.sp)
+        children[i] = image(node, ctx.sp, ctx.page)
         continue
       case 'code':
         children[i] = node.lang === 'widget' ? widget(node, ctx.page) : code(node, ctx.highlighter)
@@ -571,10 +607,87 @@ function isRelativeLink(link: string): boolean {
 }
 
 /// blackfriday writes images itself, the alt text through smartypants.
-function image(node: Image, sp: Smartypants): Html {
-  let html = `<img src="${escapeHTML(node.url)}" alt="${sp.process(escapeHTML(node.alt ?? ''))}`
+/// With what is known of the site's media, one the site keeps is drawn for
+/// where it goes (media below); one hosted elsewhere stays as it was.
+function image(node: Image, sp: Smartypants, page: Context['page']): Html {
+  const alt = sp.process(escapeHTML(node.alt ?? ''))
+  // The first image, wherever it is kept, is the one not loaded lazily.
+  const first = page.media ? page.media.images++ === 0 : false
+  const key = page.media ? mediaKey(node.url) : null
+  if (page.media && key) return raw(media(node, key, alt, first, page.media, page.url))
+  let html = `<img src="${escapeHTML(node.url)}" alt="${alt}`
   if (node.title != null) html += `" title="${escapeHTML(node.title)}`
   return raw(`${html}" />`)
+}
+
+// ---------------------------------------------------------------------------
+// The site's own images and videos (BRIEF.md, Responsive images and video)
+
+/// The width the post's column gives an image, for the browser to pick a
+/// size by before the stylesheet has loaded: the window less the
+/// container's padding (src/styles.css, .container), at most 38rem of 18px.
+const SIZES = '(max-width: 600px) calc(100vw - 40px), (max-width: 756px) calc(100vw - 72px), 684px'
+
+/// The size a feed or email shows.
+const FEED_WIDTH = 960
+/// The size a page's fallback src and a video's poster are.
+const PAGE_WIDTH = 1280
+
+/// An image or video the site keeps, at [key], as [m.target] wants it.
+function media(node: Image, key: string, alt: string, first: boolean, m: Media, url: string | undefined): string {
+  const info = m.info.get(key)
+  const title = node.title != null ? ` title="${escapeHTML(node.title)}"` : ''
+  if (isVideoKey(key)) return video(node, key, alt, info, m, url)
+  if (!resizable(info)) {
+    // Not one made smaller (a GIF, an SVG, one never read): as it is, with
+    // its size when known.
+    const size = info?.width && info.height ? sized(info.width, info.height) : ''
+    const lazy = m.target === 'page' && !first ? ' loading="lazy"' : ''
+    return `<img src="${escapeHTML(node.url)}" alt="${alt}"${title}${size}${lazy} />`
+  }
+  const fallback = fallbackFormat(info.format)
+  if (m.target === 'feed') {
+    const width = Math.min(FEED_WIDTH, info.width)
+    return `<img src="${sizedPath(key, info, FEED_WIDTH, fallback)}" alt="${alt}"${title} width="${width}" height="${Math.round((info.height * width) / info.width)}" />`
+  }
+  const lazy = first ? '' : ' loading="lazy"'
+  const img = `<img src="${sizedPath(key, info, PAGE_WIDTH, fallback)}" srcset="${srcset(key, info.width, fallback)}" sizes="${SIZES}" alt="${alt}"${title}${sized(info.width, info.height)}${lazy} decoding="async" />`
+  if (fallback === 'webp') return img
+  return `<picture><source type="image/webp" srcset="${srcset(key, info.width, 'webp')}" sizes="${SIZES}" />${img}</picture>`
+}
+
+/// width and height, so the page holds the space while it loads, and the
+/// ratio the stylesheet keeps when it fits it to the column and the window.
+const sized = (width: number, height: number) => ` width="${width}" height="${height}" class="sized" style="--ar:${(width / height).toFixed(4)}"`
+
+/// A video: once converted, a player with its poster and size, or, with the
+/// title "loop", a clip that plays muted on a loop; in a feed, its poster
+/// linked to the post. Until then (or when it failed), nothing for a
+/// reader, and the admin a line saying so. One the site has no record of
+/// is a plain player.
+function video(node: Image, key: string, alt: string, info: MediaInfo | undefined, m: Media, url: string | undefined): string {
+  const src = mediaPath(key)
+  if (!info) return m.target === 'feed' ? '' : `<video controls playsinline preload="metadata" src="${escapeHTML(src)}"></video>`
+  if (info.status !== 'ready') {
+    if (!m.admin || m.target === 'feed') return ''
+    const said = info.status === 'failed' ? `Video conversion failed${info.error ? `: ${escapeHTML(info.error)}` : ''}. Readers see nothing here; upload it again.` : 'Video processing. Readers see nothing here until it is ready.'
+    return `<span class="video-pending" data-video-status="${info.status}">${said}</span>`
+  }
+  const poster = info.poster
+  const posterSize = poster && info.width && info.height ? { width: info.width, height: info.height } : null
+  if (m.target === 'feed') {
+    if (!poster || !posterSize) return ''
+    const width = Math.min(FEED_WIDTH, posterSize.width)
+    const img = `<img src="${sizedPath(poster, posterSize, FEED_WIDTH, 'jpg')}" alt="${alt}" width="${width}" height="${Math.round((posterSize.height * width) / posterSize.width)}" />`
+    return url ? `<a href="${escapeHTML(url)}">${img}</a>` : img
+  }
+  const loop = node.title?.trim().toLowerCase() === 'loop'
+  const title = node.title != null && !loop ? ` title="${escapeHTML(node.title)}"` : ''
+  const play = loop ? 'autoplay muted loop playsinline' : 'controls playsinline preload="metadata"'
+  const posterAttr = poster && posterSize ? ` poster="${sizedPath(poster, posterSize, PAGE_WIDTH, 'jpg')}"` : ''
+  const size = info.width && info.height ? sized(info.width, info.height) : ''
+  const caption = alt ? ` data-caption="${alt}" aria-label="${alt}"` : ''
+  return `<video ${play}${posterAttr}${size}${caption}${title}><source src="${escapeHTML(src)}" type="video/mp4" /></video>`
 }
 
 // ---------------------------------------------------------------------------

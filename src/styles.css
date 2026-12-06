@@ -410,6 +410,42 @@
   max-width: 100%;
   border-radius: 0.25rem;
 }
+/* An image or video the site keeps, drawn with its size
+   (src/server/markdown.ts): it holds its space while it loads, and fits
+   the column and 60% of the window's height without changing shape. A
+   <picture> is only the image's choice of files. */
+.content picture {
+  display: contents;
+}
+.content img.sized,
+.content video.sized {
+  height: auto;
+  max-width: min(100%, calc(60vh * var(--ar)));
+}
+.content video {
+  margin-left: auto;
+  margin-right: auto;
+  display: block;
+  max-height: 60vh;
+  max-width: 100%;
+  border-radius: 0.25rem;
+  background-color: var(--gray-200);
+}
+/* A video still converting, or failed, as the admin sees it; readers get
+   nothing. */
+.content .video-pending {
+  display: block;
+  padding: 2rem 1rem;
+  border: 1px dashed var(--gray-400);
+  border-radius: 0.25rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--gray-600);
+}
+.content .video-pending[data-video-status="failed"] {
+  border-color: var(--danger-500);
+  color: var(--txt-danger);
+}
 .content figure figcaption {
   position: relative;
   padding-top: 0.125rem;
@@ -2334,6 +2370,52 @@ form .editor__upload input {
   border-radius: inherit;
   background-color: var(--primary-500);
   animation: editor-progress 1.2s ease-in-out infinite;
+}
+
+/* Once the upload says how far it has got, the bar fills to there. */
+.cm-image__progress[data-known]::after {
+  left: 0;
+  width: var(--done, 0%);
+  animation: none;
+  transition: width 0.2s;
+}
+
+/* A video: its first frame while it uploads, its poster with a play mark
+ * once converted, or a box saying how the conversion is going. */
+.cm-image__thumb video {
+  display: block;
+  max-width: 100%;
+  max-height: 8.5rem;
+  height: auto;
+}
+
+.cm-image--uploading video {
+  opacity: 0.45;
+  filter: grayscale(0.4);
+}
+
+.cm-image__thumb--pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 10rem;
+  min-height: 5.5rem;
+  padding: 0 1rem;
+  font-size: 0.75rem;
+  color: var(--gray-600);
+}
+
+.cm-image__play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -0.6rem 0 0 -0.4rem;
+  border-style: solid;
+  border-width: 0.6rem 0 0.6rem 1rem;
+  border-color: transparent transparent transparent hsla(0, 0%, 100%, 0.9);
+  filter: drop-shadow(0 0 3px hsla(0, 0%, 0%, 0.5));
 }
 
 .cm-image__spinner {

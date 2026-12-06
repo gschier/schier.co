@@ -62,6 +62,10 @@ export async function signedIn(s: { rows: Awaited<ReturnType<typeof scratch>>['r
   return { userId, sessionId, email, password, cookie: `sid=${sessionId}` }
 }
 
+/// A real PNG, 4 × 3, for an upload: uploads are decoded and cleaned
+/// (src/server/images.ts), so made-up bytes are refused.
+export const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWM40+ECRww4OQB7hhMhQLrF8gAAAABJRU5ErkJggg==', 'base64')
+
 type Site = { load: <T>(module: string) => Promise<T>; close: () => Promise<void> }
 
 /// The site's own code over the database at [url], loaded through Vite as
