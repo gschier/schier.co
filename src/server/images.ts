@@ -148,8 +148,10 @@ export async function cleanUpload(bytes: Uint8Array, ext: string): Promise<Clean
 async function fromHeic(bytes: Uint8Array): Promise<Cleaned> {
   // The size is read from the file's header first, so a small file that
   // decodes to something enormous is refused before it takes the memory.
-  const header = await sharp(bytes).metadata().catch(() => null)
-  if (header?.width && header.height && header.width * header.height > MAX_UPLOAD_PIXELS) {
+  // One whose size cannot be read is not decoded either.
+  const header = await sharp(bytes, { limitInputPixels: false }).metadata().catch(() => null)
+  if (!header?.width || !header.height) throw new Error('the HEIC photo\'s size could not be read')
+  if (header.width * header.height > MAX_UPLOAD_PIXELS) {
     throw new Error(`the photo is ${header.width} × ${header.height}, larger than the ${MAX_UPLOAD_PIXELS / 1e6} megapixels taken`)
   }
   const { default: decode } = await import('heic-decode')

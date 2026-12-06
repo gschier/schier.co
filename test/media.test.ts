@@ -342,6 +342,15 @@ describe('uploads', () => {
     const started = Date.now()
     await assert.rejects(uploads.uploadImage(heic, 'image/heic', 'huge.heic'), (error: Error) => error instanceof uploads.UploadRefusal && /12000 × 11000, larger than the 120 megapixels/.test(error.message))
     assert.ok(Date.now() - started < 2000, 'refused without decoding')
+    // One claiming more than sharp reads by default (30000 × 30000) too.
+    const vast = Buffer.from(heic)
+    for (let i = 0; i < vast.length - 16; i++) {
+      if (vast.toString('latin1', i, i + 4) === 'ispe' && vast.readUInt32BE(i + 8) === 12000) {
+        vast.writeUInt32BE(30000, i + 8)
+        vast.writeUInt32BE(30000, i + 12)
+      }
+    }
+    await assert.rejects(uploads.uploadImage(vast, 'image/heic', 'vast.heic'), /30000 × 30000, larger than the 120 megapixels/)
   })
 
   test('a TIFF of several pages becomes a JPEG of its first, not kept as it came', async () => {
