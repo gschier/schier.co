@@ -105,6 +105,38 @@ function Article() {
       heading.prepend(a)
     })
   }, [])
+  // Its galleries' arrows and counter (src/lib/galleryView.ts), loaded only
+  // when it has one; and a tap or click on a photo opens the large view
+  // (src/lib/lightbox.ts), loaded at the first.
+  useEffect(() => {
+    const article = ref.current
+    if (!article) return
+    let gone = false
+    let undo: (() => void) | null = null
+    if (article.querySelector('.gallery')) {
+      void import('#/lib/galleryView').then(({ enhanceGalleries }) => {
+        if (!gone) undo = enhanceGalleries(article)
+      })
+    }
+    if (!article.querySelector('img')) return () => void (gone = true)
+    article.classList.add('has-large-view')
+    const onClick = (e: MouseEvent) => {
+      const img = (e.target as HTMLElement).closest('img')
+      if (!img || img.closest('a, .widget') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      void import('#/lib/lightbox').then(({ articleImages, itemsFromImages, openLightbox }) => {
+        const images = articleImages(article)
+        const at = images.indexOf(img)
+        if (at >= 0 && !gone) openLightbox(itemsFromImages(images), at)
+      })
+    }
+    article.addEventListener('click', onClick)
+    return () => {
+      gone = true
+      undo?.()
+      article.removeEventListener('click', onClick)
+      article.classList.remove('has-large-view')
+    }
+  }, [])
   // The post's widgets (src/lib/widgetMount.ts), loaded only when it has one.
   useEffect(() => {
     const article = ref.current

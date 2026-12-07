@@ -23,8 +23,9 @@ import { fenceText, latest } from '#/lib/widgets'
 import { catalog } from '#/server/widgets'
 
 // The admin MCP (BRIEF.md, Admin and auth): drafting, editing and
-// publishing posts, images, the widgets a post can embed (BRIEF.md,
-// Widgets), and sending a post to the newsletter, for
+// publishing posts, images and videos and the media kept with each post
+// (BRIEF.md, Gallery, media tray and large view), the widgets a post can
+// embed (BRIEF.md, Widgets), and sending a post to the newsletter, for
 // agents and later a mobile companion. Served at /mcp (src/routes/mcp.ts)
 // behind the MCP_TOKEN bearer. Every tool answers in JSON text; what it
 // refuses (a duplicate slug, a post that does not exist, a second send)
@@ -44,7 +45,13 @@ const FIELDS = {
     .describe(
       'Where the post lives, /blog/{slug}: lower-case letters, digits, - and _. Empty makes one from the title. A slug another post has is refused. A published post keeps its slug; unpublish it first to change it',
     ),
-  content: z.string().max(2_000_000).optional().describe('The post in markdown (GitHub flavoured). <!--more--> marks where the summary ends'),
+  content: z
+    .string()
+    .max(2_000_000)
+    .optional()
+    .describe(
+      'The post in markdown (GitHub flavoured). <!--more--> marks where the summary ends. A ```gallery fenced block holding one ![caption](/media/...) line per photo or video is shown as a gallery a reader swipes through, and in the feed as its first item and how many more there are',
+    ),
   tags: z.array(z.string().max(100)).max(50).optional().describe('Tags, saved in lower case, for example ["javascript", "career"]'),
   image: z.string().max(2000).optional().describe('An image for the post\'s social card and lists, usually a /media/... path from upload_image; empty for none'),
   summary: z.string().max(5000).optional().describe('A summary for lists, feeds and the newsletter; empty uses the post\'s opening paragraph'),
@@ -201,14 +208,16 @@ export function createAdminServer(): McpServer {
     {
       title: 'Upload an image',
       description:
-        'Store an image for posts and return its path, /media/images/a/{unix}{ext}, to use in markdown (![alt](/media/...)) or as a post\'s image. A photo is cleaned first: its metadata (GPS location included) is removed, its EXIF rotation applied, and it is cut to 4000 pixels on its longest side; HEIC, HEIF, TIFF and AVIF become JPEG (.jpg). Posts show it in sizes to fit the reader\'s screen. The extension comes from fileName otherwise. A path is never reused: a second upload in the same second gets {unix}-2{ext}. For a video, use upload_video.',
+        'Store an image for posts and return its path, /media/images/a/{unix}{ext}, to use in markdown (![alt](/media/...)) or as a post\'s image. A photo is cleaned first: its metadata (GPS location included) is removed, its EXIF rotation applied, and it is cut to 4000 pixels on its longest side; HEIC, HEIF, TIFF and AVIF become JPEG (.jpg). Posts show it in sizes to fit the reader\'s screen. The extension comes from fileName otherwise. A path is never reused: a second upload in the same second gets {unix}-2{ext}. When the photo was taken is read from its metadata before that is removed, and kept. With post, it goes in that post\'s media tray (list_post_media) without being put in its content. For a video, use upload_video.',
       inputSchema: {
         data: z.string().min(1).max(Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 4).describe('The image\'s bytes, base64'),
         contentType: z.string().max(100).describe('Its type: image/png, image/jpeg, image/gif, image/webp, image/svg+xml...'),
         fileName: z.string().max(300).describe('Its file name, for the extension, as in photo.jpg'),
+        post: POST.optional().describe('A post to keep it with: it goes in that post\'s media tray (list_post_media) whether or not the post shows it'),
       },
     },
-    async ({ data, contentType, fileName }) => {
+    async ({ data, contentType, fileName, post: slugOrId }) => {
+      const post = slugOrId ? await getPost(slugOrId) : null
       const type = contentType.trim().toLowerCase()
       if (!/^image\/[a-z0-9.+-]+$/.test(type)) throw new PostActionError(`"${contentType}" is not an image type; give one such as image/png`)
       const base64 = data.replace(/^data:[^,]*;base64,/, '').replace(/\s+/g, '')
@@ -218,13 +227,13 @@ export function createAdminServer(): McpServer {
       if (bytes.byteLength > MAX_IMAGE_BYTES) throw new PostActionError(`The image is ${bytes.byteLength} bytes; at most ${MAX_IMAGE_BYTES} are taken`)
       let path: string
       try {
-        path = await uploadImage(new Uint8Array(bytes), type, fileName)
+        path = await uploadImage(new Uint8Array(bytes), type, fileName, post?.id)
       } catch (error) {
         if (error instanceof UploadRefusal) throw new PostActionError(error.message)
         if (error instanceof BusyError) throw new PostActionError('The server is busy with other images; try again in a moment')
         throw error
       }
-      return text({ path, bytes: bytes.byteLength, contentType: type })
+      return text({ path, bytes: bytes.byteLength, contentType: type, ...(post ? { post: post.slug } : {}) })
     },
   )
 
@@ -233,17 +242,19 @@ export function createAdminServer(): McpServer {
     {
       title: 'Upload a video',
       description:
-        'Get an address to upload a video (MP4, MOV or WebM, up to 500 MB) to, good for an hour: PUT the file there as the request body, as in curl -T clip.mov \'<uploadUrl>\'. The answer is JSON with its path, /media/video/{id}.mp4, to write in markdown as an image: ![caption](/media/video/{id}.mp4), or ![caption](/media/video/{id}.mp4 "loop") for a short clip that plays muted on a loop. It is then converted in the background to a 1080p MP4 with no metadata (location removed) and a poster frame; until that is done the post shows it to the admin as processing and to readers not at all. video_status says how it is going.',
+        'Get an address to upload a video (MP4, MOV or WebM, up to 500 MB) to, good for an hour: PUT the file there as the request body, as in curl -T clip.mov \'<uploadUrl>\'. The answer is JSON with its path, /media/video/{id}.mp4, to write in markdown as an image: ![caption](/media/video/{id}.mp4), or ![caption](/media/video/{id}.mp4 "loop") for a short clip that plays muted on a loop. It is then converted in the background to a 1080p MP4 with no metadata (location removed) and a poster frame; until that is done the post shows it to the admin as processing and to readers not at all. video_status says how it is going. With post, the video goes in that post\'s media tray (list_post_media) once uploaded.',
       inputSchema: {
         fileName: z.string().min(1).max(300).describe('Its file name, as in clip.mov'),
+        post: POST.optional().describe('A post to keep it with, in its media tray'),
       },
     },
-    async ({ fileName }) => {
+    async ({ fileName, post: slugOrId }) => {
       const { isVideoUpload, videoUploadUrl, MAX_VIDEO_BYTES } = await import('#/server/video')
       if (!isVideoUpload('', fileName)) throw new PostActionError(`${fileName} is not a video the site takes: name an .mp4, .mov or .webm file`)
+      const post = slugOrId ? await getPost(slugOrId) : null
       const base = process.env.BASE_URL?.trim()
       if (!base) throw new Error('BASE_URL is not set, so there is no address to upload to')
-      const upload = videoUploadUrl(base, fileName)
+      const upload = videoUploadUrl(base, fileName, Date.now(), post?.id)
       if (!upload) throw new Error('MCP_TOKEN is not set')
       return text({ uploadUrl: upload.url, method: 'PUT', expires: upload.expires.toISOString(), maxBytes: MAX_VIDEO_BYTES, example: `curl -T '${fileName.replace(/'/g, '')}' '${upload.url}'` })
     },
@@ -264,6 +275,83 @@ export function createAdminServer(): McpServer {
       const status = await videoStatus(path.replace(/^https?:\/\/[^/]+/, '').replace(/^\/media\//, ''))
       if (!status) throw new PostActionError(`${path} is not an uploaded video`)
       return text(status)
+    },
+  )
+
+  server.registerTool(
+    'list_post_media',
+    {
+      title: 'List a post\'s media',
+      description:
+        'The images and videos kept with a post (its media tray), whether or not its content shows them: everything uploaded for it from the editor or with upload_image and upload_video\'s post, what attach_media added, and whatever its content shows (added to the tray when listed or saved, so taking a line out of the content leaves it here). In the order taken (from the photo\'s own metadata), else the order added. Each: path (/media/...), kind (image or video), width and height in pixels, bytes, takenAt (ISO 8601, or null when not known), used (whether the post\'s content shows it), and for a video its status (processing, ready or failed). To show some as a gallery, put them in a ```gallery fence in the content, one ![caption](path) line each.',
+      inputSchema: { post: POST },
+    },
+    async ({ post: slugOrId }) => {
+      const post = await getPost(slugOrId)
+      const { listPostMedia } = await import('#/server/postMedia')
+      const items = await listPostMedia(post)
+      return text(
+        items.map((item) => ({
+          path: item.path,
+          kind: item.kind,
+          width: item.width,
+          height: item.height,
+          bytes: item.bytes,
+          takenAt: item.takenAt,
+          used: item.used,
+          ...(item.kind === 'video' ? { status: item.info?.status ?? 'unknown' } : {}),
+        })),
+      )
+    },
+  )
+
+  server.registerTool(
+    'attach_media',
+    {
+      title: 'Keep media with a post',
+      description:
+        'Put images or videos the site already has into a post\'s media tray, after what is there, without changing its content. Give each as its /media/... path. One already in the tray stays where it is; a path the site has no file for is refused. Returns the tray as list_post_media does.',
+      inputSchema: {
+        post: POST,
+        paths: z.array(z.string().min(1).max(500)).min(1).max(200).describe('The files\' paths, as in /media/images/a/1733500000.jpg'),
+      },
+    },
+    async ({ post: slugOrId, paths }) => {
+      const post = await getPost(slugOrId)
+      const { attachMedia, listPostMedia, mediaExists, trayKey } = await import('#/server/postMedia')
+      const keys: string[] = []
+      for (const path of paths) {
+        const key = trayKey(path)
+        if (!key) throw new PostActionError(`${path} is not an image or video the site keeps: give a /media/images/... or /media/video/... path`)
+        if (!(await mediaExists(key))) throw new PostActionError(`The site has no file at ${path}`)
+        keys.push(key)
+      }
+      await attachMedia(post.id, keys)
+      return text((await listPostMedia(post)).map(({ path, kind, takenAt, used }) => ({ path, kind, takenAt, used })))
+    },
+  )
+
+  server.registerTool(
+    'detach_media',
+    {
+      title: 'Take media out of a post\'s tray',
+      description:
+        'Take images or videos out of a post\'s media tray. Only the link goes: the files stay on the site, and any other post that uses them is untouched. One the post\'s content still shows is refused, since the tray always holds what the content shows; take it out of the content with update_post first. Returns the tray as list_post_media does.',
+      inputSchema: {
+        post: POST,
+        paths: z.array(z.string().min(1).max(500)).min(1).max(200).describe('The files\' paths, as in /media/images/a/1733500000.jpg'),
+      },
+    },
+    async ({ post: slugOrId, paths }) => {
+      const post = await getPost(slugOrId)
+      const { detachMedia, listPostMedia, trayKey } = await import('#/server/postMedia')
+      const keys = paths.map((path) => {
+        const key = trayKey(path)
+        if (!key) throw new PostActionError(`${path} is not an image or video the site keeps`)
+        return key
+      })
+      await detachMedia(post.id, keys, post.content)
+      return text((await listPostMedia(post)).map(({ path, kind, takenAt, used }) => ({ path, kind, takenAt, used })))
     },
   )
 

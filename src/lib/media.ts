@@ -46,6 +46,8 @@ export type MediaInfo = {
   /// A video's length, in seconds.
   duration: number | null
   error: string | null
+  /// When it was taken (ISO 8601), from the upload's metadata, if known.
+  takenAt?: string | null
 }
 
 /// The storage key a site path or address points at, `/media/{key}` (with

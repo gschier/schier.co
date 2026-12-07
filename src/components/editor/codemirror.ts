@@ -11,14 +11,18 @@
 //   drawn under the line. A file being uploaded is drawn there at once,
 //   dimmed; its markdown goes in when the upload is done, in one
 //   transaction, so undo takes it out and a save mid-upload stores nothing
-//   half done;
+//   half done. A tap on the thumbnail opens the large view
+//   (src/lib/lightbox.ts) through the post's images and videos, leaving the
+//   cursor, the scroll and the keyboard as they were;
 // - a widget fence is drawn as a card the editor fills (widgetCard.tsx),
-//   and a slash alone on a line opens the widget picker.
+//   and a slash alone on a line opens the widget picker; a gallery fence is
+//   a card too (galleryCard.tsx).
 
 import { EditorSelection, EditorState, Facet, MapMode, Prec, StateEffect, StateField, type ChangeSet, type ChangeSpec, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, highlightActiveLine, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands'
 import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
+import { findGalleries, mediaInDoc, type GalleryFence } from '#/lib/gallery'
 import { findFences, type Fence } from '#/lib/widgets'
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
@@ -409,10 +413,79 @@ class ImageWidget extends WidgetType {
     row.append(el('span', 'cm-image__name', this.alt || this.url.split('/').pop() || this.url), size, replace)
     const key = mediaKey(this.url)
     const box = !key ? thumb(view, this.url, this.alt, size) : isVideoKey(key) ? storedVideo(view, wrap, this.url, size) : storedImage(view, this.url, key, this.alt, size)
+    opensLarge(box, () => openLarge(view, view.state.doc.lineAt(view.posAtDOM(wrap)).from))
+    // A press anywhere else on the box leaves the editor's focus and cursor
+    // as they were too.
+    wrap.addEventListener('mousedown', (e) => {
+      if (!(e.target as HTMLElement).closest('button')) e.preventDefault()
+    })
     wrap.append(box, row)
     return wrap
   }
 }
+
+// ---------------------------------------------------------------------------
+// The large view (src/lib/lightbox.ts)
+
+/// Makes a tap or click on [box] call [open], and nothing else: the editor
+/// is not focused, its cursor does not move, nothing scrolls, and on a
+/// phone the keyboard does not come up. A touch that moves is a scroll, and
+/// is left to the browser.
+export function opensLarge(box: HTMLElement, open: () => void) {
+  box.classList.add('cm-image__thumb--opens')
+  box.setAttribute('role', 'button')
+  box.setAttribute('aria-label', 'Open large')
+  // A mouse press would focus the editor and put its cursor here.
+  box.addEventListener('mousedown', (e) => e.preventDefault())
+  let start: { x: number; y: number } | null = null
+  box.addEventListener(
+    'touchstart',
+    (e) => {
+      start = e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null
+    },
+    { passive: true },
+  )
+  box.addEventListener(
+    'touchmove',
+    (e) => {
+      const t = e.touches[0]
+      if (start && t && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) start = null
+    },
+    { passive: true },
+  )
+  box.addEventListener('touchend', (e) => {
+    if (!start) return
+    start = null
+    // No mouse events and no click follow, so nothing is focused.
+    e.preventDefault()
+    open()
+  })
+  box.addEventListener('click', (e) => {
+    e.preventDefault()
+    open()
+  })
+}
+
+/// The post's images and videos in the order of its text, from the one
+/// whose line starts at [lineFrom], in the large view: a photo at a size
+/// for the screen, a video playing there.
+export async function openLarge(view: EditorView, lineFrom: number) {
+  const { doc } = view.state
+  const line = doc.lineAt(Math.min(lineFrom, doc.length))
+  const all = mediaInDoc(doc.toString())
+  const at = Math.max(0, all.findIndex((m) => m.from >= line.from && m.from <= line.to))
+  const [{ itemFor, openLightbox }, infos] = await Promise.all([import('#/lib/lightbox'), Promise.all(all.map((m) => (mediaKey(m.url) ? info(m.url) : null)))])
+  const items = all.map((m, i) => itemFor(m.url, infos[i], m.alt || undefined))
+  // Back to the body after, on a computer, if it was being typed in; never on
+  // a phone, where that would bring the keyboard up.
+  const back = view.hasFocus && !window.matchMedia('(pointer: coarse)').matches ? view.contentDOM : false
+  openLightbox(items, at, { returnFocus: back })
+}
+
+/// What the site knows of the file at [url], for the tray, the gallery
+/// cards and the large view: asked once per address, as the thumbnails ask,
+/// or afresh.
+export const mediaInfoOf = (url: string, fresh = false) => info(url, fresh)
 
 class PendingWidget extends WidgetType {
   constructor(readonly upload: Upload) {
@@ -586,11 +659,19 @@ function imageEvents(onFiles: (files: File[], pos: number) => void) {
 // "Source" shows a fence's lines as text again, with a way back to the card.
 
 /// Where the editor draws cards: show() each time a card's fence is drawn
-/// or changes, hide() when it goes.
+/// or changes, hide() when it goes. A ```gallery fence (src/lib/gallery.ts)
+/// is a card too, of its own kind (galleryCard.tsx), one fixed height so
+/// the text never moves as its thumbnails load.
 export type CardHost = {
-  show: (dom: HTMLElement, fence: { info: string; body: string }) => void
+  show: (dom: HTMLElement, fence: { kind: CardKind; info: string; body: string }) => void
   hide: (dom: HTMLElement) => void
 }
+
+export type CardKind = 'widget' | 'gallery'
+
+/// A gallery card's height, in pixels, the same in every state
+/// (src/styles.css lays it out with the same numbers).
+export const GALLERY_HEIGHT = 212
 
 const cardHost = Facet.define<CardHost, CardHost | null>({ combine: (values) => values[0] ?? null })
 const hosts = new WeakMap<HTMLElement, CardHost>()
@@ -613,28 +694,31 @@ const sources = StateField.define<number[]>({
 
 class CardWidget extends WidgetType {
   constructor(
+    readonly kind: CardKind,
     readonly info: string,
     readonly body: string,
   ) {
     super()
   }
   eq(other: CardWidget) {
-    return other.info === this.info && other.body === this.body
+    return other.kind === this.kind && other.info === this.info && other.body === this.body
   }
   get estimatedHeight() {
-    return 140
+    return this.kind === 'gallery' ? GALLERY_HEIGHT : 140
   }
   toDOM(view: EditorView) {
-    const dom = el('div', 'cm-widget-card')
+    const dom = el('div', this.kind === 'gallery' ? 'cm-widget-card cm-gallery-card' : 'cm-widget-card')
+    if (this.kind === 'gallery') dom.style.height = `${GALLERY_HEIGHT}px`
     const host = view.state.facet(cardHost)
     if (host) {
       hosts.set(dom, host)
-      host.show(dom, { info: this.info, body: this.body })
+      host.show(dom, { kind: this.kind, info: this.info, body: this.body })
     }
     return dom
   }
   updateDOM(dom: HTMLElement) {
-    hosts.get(dom)?.show(dom, { info: this.info, body: this.body })
+    if (dom.classList.contains('cm-gallery-card') !== (this.kind === 'gallery')) return false
+    hosts.get(dom)?.show(dom, { kind: this.kind, info: this.info, body: this.body })
     return true
   }
   destroy(dom: HTMLElement) {
@@ -672,12 +756,17 @@ class BackToCard extends WidgetType {
 function cardDecorations(state: EditorState): DecorationSet {
   const shownAsText = state.field(sources)
   const ranges = []
-  for (const fence of findFences(state.doc.toString())) {
+  const text = state.doc.toString()
+  const fences = [
+    ...findFences(text).map((f) => ({ kind: 'widget' as const, from: f.from, to: f.to, info: f.info, body: f.body })),
+    ...findGalleries(text).map((g) => ({ kind: 'gallery' as const, from: g.from, to: g.to, info: '', body: g.body })),
+  ]
+  for (const fence of fences) {
     if (shownAsText.includes(fence.from)) {
       ranges.push(Decoration.widget({ widget: new BackToCard(fence.from), side: 1 }).range(state.doc.lineAt(fence.from).to))
       continue
     }
-    ranges.push(Decoration.replace({ widget: new CardWidget(fence.info, fence.body), block: true }).range(fence.from, fence.to))
+    ranges.push(Decoration.replace({ widget: new CardWidget(fence.kind, fence.info, fence.body), block: true }).range(fence.from, fence.to))
   }
   return Decoration.set(ranges, true)
 }
@@ -699,9 +788,20 @@ export function fenceOf(view: EditorView, dom: HTMLElement): Fence | null {
   return findFences(view.state.doc.toString()).find((f) => f.from === pos) ?? null
 }
 
+/// The gallery fence whose card is [dom], as it is in the document now.
+export function galleryOf(view: EditorView, dom: HTMLElement): GalleryFence | null {
+  let pos: number
+  try {
+    pos = view.posAtDOM(dom)
+  } catch {
+    return null
+  }
+  return findGalleries(view.state.doc.toString()).find((f) => f.from === pos) ?? null
+}
+
 /// Rewrites [fence]'s body as [body], changing only what differs, as one
 /// step undo can take back.
-export function setFenceBody(view: EditorView, fence: Fence, body: string) {
+export function setFenceBody(view: EditorView, fence: { from: number; to: number; body: string }, body: string) {
   const a = fence.body
   if (a === body) return
   const opening = view.state.doc.lineAt(fence.from)
@@ -746,7 +846,7 @@ export function repinDev(view: EditorView, versions: Record<string, number>) {
 }
 
 /// Shows [fence] as its lines of text, with the cursor on its first line.
-export function showSource(view: EditorView, fence: Fence) {
+export function showSource(view: EditorView, fence: { from: number }) {
   const opening = view.state.doc.lineAt(fence.from)
   view.dispatch({ effects: asSource.of({ pos: fence.from, on: true }), selection: EditorSelection.cursor(opening.to), scrollIntoView: true })
   view.focus()

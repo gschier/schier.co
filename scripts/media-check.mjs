@@ -240,7 +240,17 @@ try {
   await page.fill('#i-title', title)
   await page.locator('.editor .cm-content').click()
   await page.keyboard.type('Photos from the phone, and a clip.\n\n')
-  await page.locator('label.editor__upload input[type=file]').setInputFiles(files)
+  // Uploaded through the media tray (the Image button), which keeps them;
+  // then each put in the text from it, in the order they went up.
+  await page.locator('.editor__upload').click()
+  await page.locator('.tray__upload input[type=file]').setInputFiles(files)
+  await page.waitForFunction((n) => document.querySelectorAll('.tray__item:not(.tray__item--uploading)').length === n && !document.querySelector('.tray__item--uploading'), files.length, { timeout: 180000 })
+  for (let i = 0; i < files.length; i++) {
+    if (i > 0) await page.locator('.editor__upload').click()
+    await page.waitForFunction((n) => document.querySelectorAll('.tray__item').length === n, files.length)
+    await page.locator('.tray__item:not(:has(.tray__used)) .tray__pick').first().click()
+    await page.locator('.tray').waitFor({ state: 'detached' })
+  }
   const bodyText = () => page.evaluate(() => document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString())
   await page.waitForFunction(() => (document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString().match(/!\[/g) ?? []).length === 5, null, { timeout: 180000 })
   const body = await bodyText()

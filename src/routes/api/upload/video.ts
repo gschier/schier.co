@@ -4,7 +4,8 @@ import { error, json } from '#/server/http'
 // Where the MCP's upload_video sends a video (src/server/video.ts,
 // videoUploadUrl): PUT the file as the body to the signed address it gave,
 // within the hour (curl -T clip.mov '<url>'). Streamed to disk, up to
-// 500 MB, then converted in the background like the editor's uploads.
+// 500 MB, then converted in the background like the editor's uploads, and
+// put in the media tray of the post the address was made for, if any.
 // Answers { path: "/media/video/{id}.mp4" }. Anything without a good
 // signature is a 404.
 
@@ -13,8 +14,9 @@ export const Route = createFileRoute('/api/upload/video')({
     handlers: {
       PUT: async ({ request }) => {
         const { checkVideoUploadUrl, isVideoUpload, MAX_VIDEO_BYTES, uploadVideo, VideoRefusal } = await import('#/server/video')
-        const name = checkVideoUploadUrl(new URL(request.url))
-        if (name === null) return error(404, 'Not Found')
+        const signed = checkVideoUploadUrl(new URL(request.url))
+        if (signed === null) return error(404, 'Not Found')
+        const { name, post } = signed
         const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         // curl -T sends no type; the name's extension says it then.
         if (!isVideoUpload(type, name) && !isVideoUpload('', name)) return error(415, `${name || 'The file'} is not a video the site takes (MP4, MOV or WebM)`)
@@ -22,7 +24,7 @@ export const Route = createFileRoute('/api/upload/video')({
         if (length > MAX_VIDEO_BYTES) return error(413, `${name || 'The video'} is ${length} bytes; at most ${MAX_VIDEO_BYTES} are taken`)
         if (!request.body) return error(400, `${name || 'The video'} is empty`)
         try {
-          const { path, bytes } = await uploadVideo(request.body, name)
+          const { path, bytes } = await uploadVideo(request.body, name, post ?? undefined)
           return json({ path, bytes, status: 'processing' })
         } catch (e) {
           if (e instanceof VideoRefusal) return error(e.message.includes('larger') ? 413 : 415, e.message)

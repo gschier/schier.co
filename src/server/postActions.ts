@@ -210,8 +210,9 @@ export async function createPost(fields: PostFields): Promise<BlogPost> {
   if (fields.stage !== undefined) checkStage(fields.stage)
   await refuseTakenSlug(slug)
   const now = new Date()
+  let post: BlogPost
   try {
-    return await db.blogPost.create({
+    post = await db.blogPost.create({
       data: {
         id: newId('pst_'),
         userId: await author(),
@@ -231,6 +232,20 @@ export async function createPost(fields: PostFields): Promise<BlogPost> {
   } catch (error) {
     slugRace(error, slug)
   }
+  return withTray(post)
+}
+
+/// [post], once what its body shows is in its media tray
+/// (src/server/postMedia.ts). The save is done by then, so a failure here is
+/// logged, not the save's; the tray is filled again when it is next listed.
+async function withTray(post: BlogPost): Promise<BlogPost> {
+  try {
+    const { attachBody } = await import('#/server/postMedia')
+    await attachBody(post.id, post.content)
+  } catch (error) {
+    console.error(`posts: attaching ${post.slug}'s media to its tray failed:`, error)
+  }
+  return post
 }
 
 /// Edits the post [slugOrId] with [fields]. A draft given an empty slug
@@ -278,11 +293,13 @@ export async function updatePost(slugOrId: string, fields: PostFields): Promise<
   if (fields.date !== undefined) data.date = toDate(fields.date)
   else if (!post.published) data.date = new Date()
 
+  let saved: BlogPost
   try {
-    return await db.blogPost.update({ where: { id: post.id }, data })
+    saved = await db.blogPost.update({ where: { id: post.id }, data })
   } catch (error) {
     slugRace(error, String(data.slug ?? post.slug))
   }
+  return data.content !== undefined ? withTray(saved) : saved
 }
 
 /// Publishes the post [slugOrId] and dates it now, so it is new on the blog

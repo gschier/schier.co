@@ -317,6 +317,27 @@ describe('uploads', () => {
     assert.deepEqual(row, { kind: 'image', width: 40, height: 60, status: 'ready' })
   })
 
+  test('when a photo was taken is kept, and nothing else of its metadata, its place above all', async () => {
+    const original = await sharp(await photo(30, 20, { gps: true }))
+      .withExif({
+        IFD0: { Make: 'TestPhone' },
+        IFD2: { DateTimeOriginal: '2026:12:01 09:30:00', OffsetTimeOriginal: '+01:00' },
+        IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 46/1 2999/100', GPSLongitudeRef: 'W', GPSLongitude: '122/1 25/1 999/100' },
+      })
+      .toBuffer()
+    assert.ok(await hasGps(original), 'the fixture has GPS')
+    const path = await uploads.uploadImage(original, 'image/jpeg', 'IMG_0002.jpg')
+    const key = path.slice('/media/'.length)
+    const stored = Buffer.from(await new Response((await store.storage().get(key))!.body).arrayBuffer())
+    assert.equal((await sharp(stored).metadata()).exif, undefined, 'no EXIF stored')
+    assert.equal(await hasGps(stored), false)
+    const [row] = await s.rows<{ taken: string }>('SELECT taken_at::text AS taken FROM media WHERE key = $1', [key])
+    assert.equal(row!.taken, '2026-12-01 08:30:00', 'the time, at its offset, in UTC')
+    const plain = (await uploads.uploadImage(await photo(10, 10), 'image/jpeg', 'plain.jpg')).slice('/media/'.length)
+    const [none] = await s.rows<{ taken: string | null }>('SELECT taken_at AS taken FROM media WHERE key = $1', [plain])
+    assert.equal(none!.taken, null)
+  })
+
   test('a photo larger than 4000 pixels on its long side is cut down to it', async () => {
     const path = await uploads.uploadImage(await photo(4400, 300), 'image/jpeg', 'pano.jpg')
     const key = path.slice('/media/'.length)

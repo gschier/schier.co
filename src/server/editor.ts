@@ -34,6 +34,7 @@ import { readTime, tagCounts, wordCount } from '#/server/posts'
 import { goTime, isoformat } from '#/server/views'
 import { catalog, dev, widgetsDir } from '#/server/widgets'
 import { WIDGET_NAME, type Catalog } from '#/lib/widgets'
+import type { TrayItem } from '#/server/postMedia'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -259,6 +260,51 @@ async function previewOf(markdown: string, date: Date): Promise<Preview> {
   const { html } = await renderPreview(markdown)
   const words = wordCount(markdown)
   return { html, words, readMinutes: readTime(words), dateTime: goTime(date), dateLabel: isoformat(date) }
+}
+
+// ---------------------------------------------------------------------------
+// The media tray (src/server/postMedia.ts)
+
+const trayInput = z.object({ id: idInput, content: z.string().max(5_000_000) })
+
+/// The post [id]'s media tray, with what the editor's text [content] shows
+/// attached first and marked as used.
+export async function postTray(input: { id: string; content: string }): Promise<Outcome<TrayItem[]>> {
+  await requireAdmin()
+  const { id, content } = parse(trayInput, input)
+  return attempt(async () => {
+    const { listPostMedia } = await import('#/server/postMedia')
+    return listPostMedia(await getPost(id), content)
+  })
+}
+
+const attachInput = z.object({ id: idInput, paths: z.array(z.string().max(500)).min(1).max(200) })
+
+/// Puts [paths] in the post [id]'s tray: what a new post's tray took in
+/// before its first save gave it an id.
+export async function attachToTray(input: { id: string; paths: string[] }): Promise<Outcome<number>> {
+  await requireAdmin()
+  const { id, paths } = parse(attachInput, input)
+  return attempt(async () => {
+    const { attachMedia, trayKey } = await import('#/server/postMedia')
+    const post = await getPost(id)
+    return attachMedia(post.id, paths.flatMap((p) => trayKey(p) ?? []))
+  })
+}
+
+const detachInput = trayInput.extend({ paths: z.array(z.string().max(500)).min(1).max(200) })
+
+/// Takes [paths] out of the post [id]'s tray; one the editor's text
+/// [content] shows is refused. No file is deleted. Returns the tray.
+export async function detachFromTray(input: { id: string; content: string; paths: string[] }): Promise<Outcome<TrayItem[]>> {
+  await requireAdmin()
+  const { id, content, paths } = parse(detachInput, input)
+  return attempt(async () => {
+    const { detachMedia, listPostMedia, trayKey } = await import('#/server/postMedia')
+    const post = await getPost(id)
+    await detachMedia(post.id, paths.flatMap((p) => trayKey(p) ?? []), content)
+    return listPostMedia(post, content)
+  })
 }
 
 // ---------------------------------------------------------------------------

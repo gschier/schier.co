@@ -12,7 +12,8 @@ import { db } from '#/server/db'
 import { cleanPoster, queued } from '#/server/images'
 import { recordImage } from '#/server/media'
 import { storage, VIDEO_SOURCES } from '#/server/storage'
-import { extension } from '#/server/uploads'
+import { videoTakenAt } from '#/server/takenAt'
+import { attachUpload, extension } from '#/server/uploads'
 
 // Videos for posts (BRIEF.md, Responsive images and video). An upload is
 // streamed to a file, never held in memory, and kept privately as it came
@@ -104,7 +105,7 @@ async function container(file: string): Promise<'.mp4' | '.mov' | '.webm' | null
 /// processing and queues its conversion. Returns the path a post uses for
 /// it, `/media/video/{id}.mp4`, which plays once the conversion is done.
 /// Throws VideoRefusal for one too large or not a video.
-export async function uploadVideo(body: ReadableStream<Uint8Array>, name: string): Promise<{ path: string; bytes: number }> {
+export async function uploadVideo(body: ReadableStream<Uint8Array>, name: string, post?: string): Promise<{ path: string; bytes: number }> {
   const got = await receive(body)
   try {
     if (!got.size) throw new VideoRefusal(`${name || 'The video'} is empty`)
@@ -115,6 +116,7 @@ export async function uploadVideo(body: ReadableStream<Uint8Array>, name: string
     const source = `${VIDEO_SOURCES}${id}${kind}`
     await storage().put(source, Readable.toWeb(createReadStream(got.file)) as ReadableStream<Uint8Array>, got.size, TYPES[kind]!)
     await db.media.create({ data: { key, kind: 'video', format: 'mp4', status: 'processing', source, bytes: got.size } })
+    if (post) await attachUpload(post, key)
     queue(key, got)
     return { path: `/media/${key}`, bytes: got.size }
   } catch (error) {
@@ -135,29 +137,32 @@ const UPLOAD_URL_MS = 60 * 60 * 1000
 const signature = (name: string, expires: number, secret: string) => createHmac('sha256', secret).update(`video-upload\n${name}\n${expires}`).digest('base64url')
 
 /// Where a video named [name] may be PUT for the next hour, under [base],
-/// or null when MCP_TOKEN is not set.
-export function videoUploadUrl(base: string, name: string, now = Date.now()): { url: string; expires: Date } | null {
+/// or null when MCP_TOKEN is not set. With [post] (an id), the video is put
+/// in that post's media tray; the post is signed with the rest.
+export function videoUploadUrl(base: string, name: string, now = Date.now(), post?: string): { url: string; expires: Date } | null {
   const secret = process.env.MCP_TOKEN
   if (!secret) return null
   const expires = now + UPLOAD_URL_MS
   const url = new URL('/api/upload/video', base)
   url.searchParams.set('name', name)
+  if (post) url.searchParams.set('post', post)
   url.searchParams.set('expires', String(expires))
-  url.searchParams.set('sig', signature(name, expires, secret))
+  url.searchParams.set('sig', signature(post ? `${name}\n${post}` : name, expires, secret))
   return { url: url.href, expires: new Date(expires) }
 }
 
-/// Whether [url] is one videoUploadUrl made and still good. Its name, or
-/// null.
-export function checkVideoUploadUrl(url: URL, now = Date.now()): string | null {
+/// Whether [url] is one videoUploadUrl made and still good: its name and
+/// the post it is for, or null.
+export function checkVideoUploadUrl(url: URL, now = Date.now()): { name: string; post: string | null } | null {
   const secret = process.env.MCP_TOKEN
   const name = url.searchParams.get('name') ?? ''
+  const post = url.searchParams.get('post') || null
   const expires = Number(url.searchParams.get('expires'))
   const sig = url.searchParams.get('sig') ?? ''
   if (!secret || !Number.isFinite(expires) || expires < now) return null
-  const want = Buffer.from(signature(name, expires, secret))
+  const want = Buffer.from(signature(post ? `${name}\n${post}` : name, expires, secret))
   const got = Buffer.from(sig)
-  return want.length === got.length && timingSafeEqual(want, got) ? name : null
+  return want.length === got.length && timingSafeEqual(want, got) ? { name, post } : null
 }
 
 /// What a post can say of the video at [key]: whether it plays yet, its
@@ -252,7 +257,7 @@ async function convert(key: string, local?: { dir: string; file: string }) {
     await storage().put(key, Readable.toWeb(createReadStream(output)) as ReadableStream<Uint8Array>, size, 'video/mp4')
     await db.media.update({
       where: { key },
-      data: { status: 'ready', poster: posterKey, width: poster.facts.width, height: poster.facts.height, duration: facts.duration, bytes: size, error: null },
+      data: { status: 'ready', poster: posterKey, width: poster.facts.width, height: poster.facts.height, duration: facts.duration, bytes: size, error: null, ...(facts.takenAt ? { takenAt: facts.takenAt } : {}) },
     })
   } catch (error) {
     const reason = (error instanceof Error ? error.message : String(error)).slice(0, 1000)
@@ -301,9 +306,9 @@ function run(args: string[]): Promise<{ code: number | null; said: string }> {
 }
 
 /// What ffmpeg says of [input] when asked to do nothing with it (which it
-/// calls a failure): its length, and whether its picture is HDR (an
-/// iPhone's HLG, or PQ).
-async function describe(input: string): Promise<{ duration: number | null; hdr: boolean }> {
+/// calls a failure): its length, whether its picture is HDR (an iPhone's
+/// HLG, or PQ), and when it was taken, the one thing kept from its metadata.
+async function describe(input: string): Promise<{ duration: number | null; hdr: boolean; takenAt: Date | null }> {
   const { said } = await run(['-i', input])
   const m = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(said)
   const video = said.split('\n').find((line) => /Stream #.*Video:/.test(line)) ?? said
@@ -311,6 +316,7 @@ async function describe(input: string): Promise<{ duration: number | null; hdr: 
   return {
     duration: m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null,
     hdr: /arib-std-b67|smpte2084/.test(video),
+    takenAt: videoTakenAt(said),
   }
 }
 

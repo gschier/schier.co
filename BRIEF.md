@@ -561,7 +561,99 @@ sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
   is not known: only 6 of the 273 are on the Mac (PNG screenshots, no
   EXIF); six posts use JPEGs from the Space.
 - Not in this round: widget posters, self-hosted fonts, a gallery or
-  lightbox, AVIF.
+  lightbox, AVIF. (The gallery and the large view came on 2026-12-07; see
+  below.)
+
+## Gallery, media tray and large view (2026-12-07)
+
+For short posts written from phone photos: a post shows only the photos the
+story needs, the rest are kept with it, and the non-essential ones are
+grouped. Built 2026-12-07 (`src/lib/gallery.ts`, `lightbox.ts`,
+`galleryView.ts`, `src/server/postMedia.ts`, `takenAt.ts`,
+`src/components/editor/mediaTray.tsx`, `galleryCard.tsx`, the `post_media`
+table, `test/gallery.test.ts`, `scripts/gallery-check.mjs`).
+
+- A gallery is a fence, ```` ```gallery ````, holding image lines, one per
+  line, each with its caption as alt text; a video is written as an image,
+  as everywhere. A blank line is nothing; any other line is left out and the
+  admin is told which (a notice above the gallery on the post and in the
+  preview); nothing throws. `gallery` with anything after it is a code block.
+- On the page (`src/server/markdown.ts`): one item wide in the column, a
+  strip the browser swipes and snaps by itself (no script needed). Every
+  item sits in one frame shaped by the tallest known item (between 3:4 and
+  2:1, at most 70% of the window's height), each fitted inside it whole, its
+  caption under it; the line under the frame is in the HTML from the start
+  and gets its arrows and the "3 of 12" counter from
+  `src/lib/galleryView.ts`, so nothing moves as photos load or the script
+  runs. Images are the same `<picture>` and variants as elsewhere. Decided:
+  the first item counts as the post's next image (eager only when it is the
+  post's first), every other item is lazy. A video plays in place with its
+  controls; one swiped away pauses (a muted loop plays again when back). A
+  video not converted yet is left out for readers.
+- The feed shows the first item (a video's poster, linked) and "11 more
+  photos on the site" linked to the post. The newsletter's email has no post
+  body, only the summary, so it carries no gallery; the summary leaves a
+  gallery's captions out.
+- The large view (`src/lib/lightbox.ts`): no framework, loaded at the first
+  tap. On a post a tap or click on any photo (not a linked one, not a widget's)
+  opens it over the page at a size for the screen (the variants' `srcset`,
+  sized to the window; a photo never measured is its 1920 copy, never the
+  original); a swipe (the browser's own scroll snapping), the arrow keys or
+  its buttons step through every photo of the post in order; a tap outside,
+  Close, Escape or a swipe down closes it. Focus is kept inside and goes back
+  after; the page behind does not scroll; pinch zoom is left to the browser
+  (a swipe down while zoomed does not close). Videos are not opened on a
+  post. A post with no photos loads neither script; one with photos loads
+  the gallery's only if it has a gallery and the large view's only at a tap.
+- In the editor a tap on a photo's or video's thumbnail opens the same view
+  through the post's media in document order (videos play there), without
+  focusing the editor, moving the cursor, scrolling or raising the keyboard
+  (the thumbnail takes the press itself). On a computer, focus goes back to
+  the body after if it was there; on a touch screen it does not, so the
+  keyboard stays down. Replace and the rest of the row work as before.
+- The media tray: `post_media` (post, key, position, when attached), and
+  `media.taken_at`, read from the upload's metadata before it is stripped
+  (EXIF DateTimeOriginal at its offset, else as UTC; a video's QuickTime
+  creation date) and nothing else of it. Decided: the time taken is the
+  file's, so it is on `media`, where any post that attaches the file finds
+  it. Uploads from a post's editor (paste, drop, Replace, the tray, the
+  social image) and the MCP's `upload_image` and `upload_video` with a post
+  are attached. What the body shows is attached when the post is saved and
+  when its tray is listed, so taking a line out leaves the item in the tray,
+  with no backfill. Detaching deletes the link only, never a file, and one
+  the body still shows is refused (it would be back at once). Deleting a post
+  deletes its links. Order: the time taken, else when attached.
+- A new post has no id: decided, its tray shows what its text shows and
+  holds its own uploads in the page; the first save attaches both. Uploads
+  held by a new post that is never saved are left in storage unattached.
+- The editor: the Image button opens the tray (a sheet on one pane, a
+  popover under the button on two); no new button. Upload takes several
+  files, each with its progress, and keeps them in the tray (closing the
+  tray does not stop them). Tiles in the order taken, a tick on what the
+  text shows; a tap puts one at the cursor as an image line of its own (no
+  keyboard on a phone); Select picks several, in order, for Insert gallery,
+  or Remove (detach; not offered for what the text shows); a press held on a
+  tile, or its small button, opens it large. Paste and drop into the text
+  insert directly as before.
+- A gallery fence is a card (block decoration, React portal, every edit a
+  transaction on the fence, so undo works): its kind and count, Add (the
+  tray, adding to this gallery), source (the fence as text), a strip of
+  thumbnails, and under it the chosen item's caption, Move earlier, Move
+  later, Open large and Take out (it stays in the tray). A mouse can drag a
+  thumbnail to another place. One fixed height, 212px, so scrolling never
+  moves the text.
+- The MCP: `upload_image` and `upload_video` take an optional `post` (a
+  video's upload address carries it, signed); `list_post_media` (path, kind,
+  size, bytes, taken time, whether the post shows it, a video's status),
+  `attach_media` (refuses a path the site has no file for) and
+  `detach_media` (refuses one the content shows).
+- Checked by `scripts/gallery-check.mjs` (Chromium and WebKit at 375, an
+  upright iPad and a desktop), `editor-check.mjs` and `media-check.mjs`, and
+  with real touches in a throwaway XCUITest on an iOS Simulator of its own:
+  a gallery swiped, the large view opened, swiped, closed by a swipe down and
+  by Close on a post, and opened from an editor thumbnail with no keyboard.
+- Not in this round: a public strip of a post's unused media, widget
+  posters, fonts, projects, series or post kinds, changes to existing posts.
 
 ## Deploy
 

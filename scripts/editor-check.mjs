@@ -309,7 +309,7 @@ try {
   await page.keyboard.press('Enter')
   let release
   const held = new Promise((r) => (release = r))
-  await page.route('**/api/admin/upload', async (route) => {
+  await page.route('**/api/admin/upload*', async (route) => {
     await held
     await route.continue()
   })
@@ -326,7 +326,7 @@ try {
   await shot(page, 'editor-1280-light-uploading')
   release()
   await page.waitForFunction(() => /!\[stripes\.png\]\(\/media\/images\/a\/\d+(?:-\d+)?\.png\)/.test(document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()))
-  await page.unroute('**/api/admin/upload')
+  await page.unroute('**/api/admin/upload*')
   const first = /\/media\/(images\/a\/\d+(?:-\d+)?\.png)/.exec(await bodyText(page))[1]
   uploads.push(first)
   await page.waitForFunction(() => {
@@ -352,7 +352,7 @@ try {
   // upload is held a second, since two in the same second share a key.
   await cursorAt(page, 'The end.')
   await page.keyboard.press('Enter')
-  await page.route('**/api/admin/upload', async (route) => {
+  await page.route('**/api/admin/upload*', async (route) => {
     await new Promise((r) => setTimeout(r, 1100))
     await route.continue()
   })
@@ -363,7 +363,7 @@ try {
     document.querySelector('.editor .cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, pair)
   await page.waitForFunction(() => /pair-2\.png\]\(\/media\//.test(document.querySelector('.editor .cm-content').cmTile.root.view.state.doc.toString()), null, { timeout: 15000 })
-  await page.unroute('**/api/admin/upload')
+  await page.unroute('**/api/admin/upload*')
   const pairText = await bodyText(page)
   const pairKeys = [...pairText.matchAll(/!\[pair-\d\.png\]\(\/media\/(images\/a\/\d+(?:-\d+)?\.png)\)/g)].map((m) => m[1])
   uploads.push(...pairKeys)
@@ -402,7 +402,7 @@ try {
   }, `/media/${second}`)
   let let_go
   const holding = new Promise((r) => (let_go = r))
-  await page.route('**/api/admin/upload', async (route) => {
+  await page.route('**/api/admin/upload*', async (route) => {
     await holding
     await route.continue()
   })
@@ -415,11 +415,11 @@ try {
     const line = view.state.doc.lineAt(view.state.doc.toString().indexOf(`![stripes.png](${url})`))
     view.dispatch({ changes: { from: line.from, to: line.to + 1 } })
   }, `/media/${second}`)
-  const answered = page.waitForResponse('**/api/admin/upload')
+  const answered = page.waitForResponse('**/api/admin/upload*')
   let_go()
   const late = /\/media\/(images\/a\/\d+(?:-\d+)?\.png)/.exec((await (await answered).json()).url)[1]
   uploads.push(late)
-  await page.unroute('**/api/admin/upload')
+  await page.unroute('**/api/admin/upload*')
   await page.waitForTimeout(300)
   const after = await bodyText(page)
   assert.ok(after.includes('![neighbour](/static/favicon/favicon-32x32.png)'), 'the next image keeps its URL')
@@ -783,7 +783,7 @@ try {
           // Uploading and broken image lines are as tall as a loaded one.
           let release
           const held = new Promise((r) => (release = r))
-          await p.route('**/api/admin/upload', async (route) => {
+          await p.route('**/api/admin/upload*', async (route) => {
             await held
             await route.continue()
           })
@@ -806,7 +806,7 @@ try {
           await shot(p, `long-${label}-uploading`)
           await p.evaluate(() => document.querySelector('.cm-image__cancel').click())
           release()
-          await p.unroute('**/api/admin/upload')
+          await p.unroute('**/api/admin/upload*')
           step(`${label}: an uploading and a broken image line are as tall as a loaded one (${heights.loaded}px)`)
         }
         await ctx2.close()

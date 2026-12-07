@@ -19,13 +19,16 @@ const info = (row: Media): MediaInfo => ({
   poster: row.poster,
   duration: row.duration,
   error: row.error,
+  takenAt: row.takenAt?.toISOString() ?? null,
 })
 
-/// Records an image's facts under [key].
-export async function recordImage(key: string, facts: ImageFacts | null, bytes?: number) {
+/// Records an image's facts under [key], and when it was taken if that is
+/// known (an upload's, read before its metadata was stripped).
+export async function recordImage(key: string, facts: ImageFacts | null, bytes?: number, takenAt?: Date | null) {
+  const taken = takenAt ? { takenAt } : {}
   const data = facts
-    ? { kind: 'image', format: facts.format, width: facts.width, height: facts.height, animated: facts.animated, status: 'ready', bytes: bytes ?? null, error: null }
-    : { kind: 'image', status: 'unreadable', bytes: bytes ?? null }
+    ? { kind: 'image', format: facts.format, width: facts.width, height: facts.height, animated: facts.animated, status: 'ready', bytes: bytes ?? null, error: null, ...taken }
+    : { kind: 'image', status: 'unreadable', bytes: bytes ?? null, ...taken }
   await db.media.upsert({ where: { key }, create: { key, ...data }, update: data })
 }
 

@@ -38,6 +38,7 @@ model BlogPost {
   donations  Int      @default(0)
   summary    String   @default("")
   user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  media      PostMedia[]
 
   @@map("blog_posts")
 }
@@ -116,8 +117,31 @@ model Media {
   bytes     Int?
   /// Why a conversion failed.
   error     String?
+  /// When the photo or video was taken, read from the upload's metadata
+  /// before it is stripped (BRIEF.md, Gallery, media tray and large view).
+  /// Only the time is kept, never the place.
+  takenAt   DateTime? @map("taken_at")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("media")
+}
+
+/// A post's media tray: the images and videos kept with a post, whether or
+/// not its body shows them (BRIEF.md, Gallery, media tray and large view).
+/// Anything uploaded from the post's editor or for it through the MCP is
+/// attached; whatever its body shows is attached when it is saved. Detaching
+/// deletes this row only, never the file.
+model PostMedia {
+  postId    String   @map("post_id") @db.VarChar(25)
+  /// The file's storage key, as in the media table: images/a/{unix}.jpg,
+  /// video/{id}.mp4.
+  key       String
+  /// The order it was attached in, from 0, per post.
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at")
+  post      BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([postId, key])
+  @@map("post_media")
 }

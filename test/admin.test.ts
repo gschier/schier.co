@@ -13,6 +13,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -131,10 +132,54 @@ describe("the editor's functions", () => {
       ['newsletterStatus', () => editor.newsletterStatus(post.id)],
       ['sendNewsletter', () => editor.sendNewsletter({ id: post.id, dryRun: true })],
       ['prepareWidgets', () => editor.prepareWidgets({ names: ['hello'] })],
+      ['postTray', () => editor.postTray({ id: post.id, content: '' })],
+      ['attachToTray', () => editor.attachToTray({ id: post.id, paths: ['/media/images/a/1.jpg'] })],
+      ['detachFromTray', () => editor.detachFromTray({ id: post.id, content: '', paths: ['/media/images/a/1.jpg'] })],
     ]
     for (const [name, action] of actions) await assert.rejects(stranger(action), { name: 'NotAdmin', message: 'Not found' }, name)
     const rows = await s.rows<{ slug: string; published: boolean; unlisted: boolean }>('SELECT slug, published, unlisted FROM blog_posts')
     assert.deepEqual(rows, [{ slug: 'existing', published: false, unlisted: false }], 'nothing was written')
+  })
+
+  test('the media tray: uploads for the post, what its text shows, a new post\'s held uploads, and detaching', async () => {
+    const post = ok(await admin(() => editor.savePost(fields({ title: 'Tray Check', content: 'Words.' }))))
+    const send = async (name: string, query = '') => {
+      const body = new FormData()
+      body.append('file', new File([TINY_PNG], name, { type: 'image/png' }))
+      const res = await upload({ request: new Request(`http://localhost/api/admin/upload${query}`, { method: 'POST', body, headers: { cookie: COOKIE } }), params: {} })
+      assert.equal(res.status, 200, await res.clone().text())
+      return ((await res.json()) as { url: string }).url
+    }
+    const forPost = await send('for-post.png', `?post=${post.id}`)
+    const loose = await send('loose.png')
+    // An id no post has is refused before anything is stored.
+    const body = new FormData()
+    body.append('file', new File([TINY_PNG], 'x.png', { type: 'image/png' }))
+    const missing = await upload({ request: new Request('http://localhost/api/admin/upload?post=pst_nosuchpost', { method: 'POST', body, headers: { cookie: COOKIE } }), params: {} })
+    assert.equal(missing.status, 404)
+
+    // The tray holds the upload; the editor's text as it is now is attached
+    // too, and marks what it shows.
+    const text = `Words.\n\n![Loose](${loose})`
+    let tray = ok(await admin(() => editor.postTray({ id: post.id, content: text })))
+    assert.deepEqual(tray.map((t) => [t.path, t.used, t.width]), [
+      [forPost, false, 4],
+      [loose, true, 4],
+    ])
+    // Shown in the text, it is not detached; once out of it, it is, and the
+    // file stays.
+    assert.match(refusal(await admin(() => editor.detachFromTray({ id: post.id, content: text, paths: [loose] }))), /take it out of the post first/)
+    tray = ok(await admin(() => editor.detachFromTray({ id: post.id, content: 'Words.', paths: [loose] })))
+    assert.deepEqual(tray.map((t) => t.path), [forPost])
+    assert.ok(existsSync(join(assets, ...loose.slice('/media/'.length).split('/'))), 'the file is kept')
+    // A new post's held uploads are attached after its first save.
+    const fresh = ok(await admin(() => editor.savePost(fields({ title: 'Fresh Tray', content: '' }))))
+    assert.equal(ok(await admin(() => editor.attachToTray({ id: fresh.id, paths: [loose, '/not/media'] }))), 1)
+    tray = ok(await admin(() => editor.postTray({ id: fresh.id, content: '' })))
+    assert.deepEqual(tray.map((t) => t.path), [loose])
+    // Deleting the post takes its tray with it, not the files.
+    ok(await admin(() => editor.remove(fresh.id)))
+    assert.deepEqual(await s.rows('SELECT key FROM post_media WHERE post_id = $1', [fresh.id]), [])
   })
 
   test('outside any request, the admin is nobody', async () => {

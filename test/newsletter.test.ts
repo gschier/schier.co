@@ -234,6 +234,13 @@ test('a summary falls back to the first fifty words of the content', () => {
   assert.equal(emails.readMinutes(words), 1)
 })
 
+test("a post's email carries its words, not a gallery's markdown (the email has no post images)", () => {
+  const content = '```gallery\n![A](/media/images/a/1.jpg)\n![B](/media/video/1-ab.mp4)\n```\n\nThe opening words of the post.\n\nMore.'
+  const email = emails.newPostEmail({ slug: 'a-post', title: 'A Post', summary: '', content }, { id: 'sub_x', name: 'Reader' })
+  assert.match(email.text, /The opening words of the post\. More\./)
+  assert.doesNotMatch(email.text + email.html, /gallery|!\[|\/media\//)
+})
+
 test('the Resend mailer posts the email as JSON and throws on a refusal', async () => {
   const calls: { url: string; init: RequestInit }[] = []
   let answer = new Response('{"id":"x"}', { status: 200 })

@@ -5,9 +5,10 @@
 /// video's caption (data-caption, src/server/markdown.ts) is drawn the same
 /// way. A video's processing line moves along too, so images uploaded on
 /// lines of one paragraph keep their order. One already in a figure is left
-/// alone.
+/// alone, and so is one in a gallery, which has its captions already.
 export function captions(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>('img, video[data-caption], .video-pending').forEach((media) => {
+    if (media.closest('.gallery')) return
     if (media.classList.contains('video-pending')) {
       media.parentNode?.appendChild(media)
       return

@@ -98,9 +98,12 @@ const near = (iso: string, ms = 10_000) => Math.abs(new Date(iso).getTime() - Da
 test('every tool is listed with a title, a description and a schema', async () => {
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map((t) => t.name).sort(), [
+    'attach_media',
     'create_post',
     'delete_post',
+    'detach_media',
     'get_post',
+    'list_post_media',
     'list_posts',
     'list_widgets',
     'newsletter_status',
@@ -291,6 +294,70 @@ test('upload_image stores the image and returns its /media/ path', async () => {
   assert.match(await refused('upload_image', { data: 'not base64!', contentType: 'image/png', fileName: 'x.png' }), /not base64/)
   const fake = Buffer.from('\x89PNG\r\n\x1a\nnot really a png, but bytes all the same', 'latin1')
   assert.match(await refused('upload_image', { data: fake.toString('base64'), contentType: 'image/png', fileName: 'x.png' }), /x\.png could not be read/)
+})
+
+describe('a post\'s media', () => {
+  const upload = (fileName: string, post?: string) => call('upload_image', { data: TINY_PNG.toString('base64'), contentType: 'image/png', fileName, ...(post ? { post } : {}) })
+
+  test('upload_image with a post puts it in the post\'s tray without touching its content', async () => {
+    const post = await call('create_post', { title: 'Tray Post', content: 'Words only.' })
+    const one = await upload('one.png', 'tray-post')
+    assert.equal(one.post, 'tray-post')
+    const loose = await upload('loose.png')
+    const tray = await call('list_post_media', { post: 'tray-post' })
+    assert.deepEqual(
+      tray.map((t: any) => [t.path, t.kind, t.width, t.height, t.used]),
+      [[one.path, 'image', 4, 3, false]],
+    )
+    assert.equal((await call('get_post', { post: post.id })).content, 'Words only.')
+    assert.match(await refused('upload_image', { data: TINY_PNG.toString('base64'), contentType: 'image/png', fileName: 'x.png', post: 'no-such-post' }), /No post has the slug or id "no-such-post"/)
+    assert.ok(loose.path)
+  })
+
+  test('what the content shows is in the tray; taking it out of the content leaves it there', async () => {
+    const a = await upload('a.png')
+    const b = await upload('b.png')
+    await call('create_post', { title: 'Shown Post', content: `![A](${a.path})\n\n\`\`\`gallery\n![B](${b.path})\n\`\`\`` })
+    let tray = await call('list_post_media', { post: 'shown-post' })
+    assert.deepEqual(tray.map((t: any) => [t.path, t.used]), [
+      [a.path, true],
+      [b.path, true],
+    ])
+    await call('update_post', { post: 'shown-post', content: 'Nothing shown now.' })
+    tray = await call('list_post_media', { post: 'shown-post' })
+    assert.deepEqual(tray.map((t: any) => [t.path, t.used]), [
+      [a.path, false],
+      [b.path, false],
+    ])
+  })
+
+  test('attach_media and detach_media change the tray only; a file the content shows is not detached, and no file is deleted', async () => {
+    const shown = await upload('shown.png')
+    const spare = await upload('spare.png')
+    await call('create_post', { title: 'Attach Post', content: `![Shown](${shown.path})` })
+    const attached = await call('attach_media', { post: 'attach-post', paths: [spare.path, `https://schier.test${spare.path}`] })
+    assert.deepEqual(attached.map((t: any) => t.path), [shown.path, spare.path])
+    assert.match(await refused('attach_media', { post: 'attach-post', paths: ['/media/images/a/0.png'] }), /no file at \/media\/images\/a\/0\.png/)
+    assert.match(await refused('attach_media', { post: 'attach-post', paths: ['/blog/elsewhere'] }), /not an image or video the site keeps/)
+    assert.match(await refused('detach_media', { post: 'attach-post', paths: [shown.path] }), /The post shows .*take it out of the post first/)
+    const left = await call('detach_media', { post: 'attach-post', paths: [spare.path] })
+    assert.deepEqual(left.map((t: any) => t.path), [shown.path])
+    assert.ok(await store.storage().head(spare.path.slice('/media/'.length)), 'the file is still stored')
+    assert.equal((await call('get_post', { post: 'attach-post' })).content, `![Shown](${shown.path})`)
+  })
+
+  test('upload_video with a post signs the post into its address', async () => {
+    process.env.MCP_TOKEN = 'the-token'
+    await call('create_post', { title: 'Video Post' })
+    const post = await call('get_post', { post: 'video-post' })
+    const made = await call('upload_video', { fileName: 'clip.mov', post: 'video-post' })
+    const url = new URL(made.uploadUrl)
+    assert.equal(url.searchParams.get('post'), post.id)
+    const { checkVideoUploadUrl } = await app.load<typeof import('../src/server/video.ts')>('/src/server/video.ts')
+    assert.deepEqual(checkVideoUploadUrl(url), { name: 'clip.mov', post: post.id })
+    url.searchParams.set('post', 'pst_someoneelse')
+    assert.equal(checkVideoUploadUrl(url), null, 'the post cannot be changed')
+  })
 })
 
 describe('the newsletter', () => {

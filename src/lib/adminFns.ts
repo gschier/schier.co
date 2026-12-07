@@ -1,6 +1,21 @@
 import { createServerFn } from '@tanstack/react-start'
 import { notFoundData } from '#/server/pages'
-import { editorData, newsletterStatus, prepareWidgets, preview, publish, remove, savePost, sendNewsletter, setListed, unpublish, type SaveInput } from '#/server/editor'
+import {
+  attachToTray,
+  detachFromTray,
+  editorData,
+  newsletterStatus,
+  postTray,
+  prepareWidgets,
+  preview,
+  publish,
+  remove,
+  savePost,
+  sendNewsletter,
+  setListed,
+  unpublish,
+  type SaveInput,
+} from '#/server/editor'
 
 // The admin pages' server functions, each a call into src/server/editor.ts,
 // which checks a signed-in session and the input. In the browser these are
@@ -43,6 +58,18 @@ export const newsletterStatusFn = createServerFn({ method: 'GET' })
 export const sendNewsletterFn = createServerFn({ method: 'POST' })
   .validator((input: { id: string; to?: string; dryRun?: boolean }) => input)
   .handler(({ data }) => sendNewsletter(data))
+
+export const postTrayFn = createServerFn({ method: 'POST' })
+  .validator((input: { id: string; content: string }) => input)
+  .handler(({ data }) => postTray(data))
+
+export const attachFn = createServerFn({ method: 'POST' })
+  .validator((input: { id: string; paths: string[] }) => input)
+  .handler(({ data }) => attachToTray(data))
+
+export const detachFn = createServerFn({ method: 'POST' })
+  .validator((input: { id: string; content: string; paths: string[] }) => input)
+  .handler(({ data }) => detachFromTray(data))
 
 export const prepareWidgetsFn = createServerFn({ method: 'POST' })
   .validator((input: { names: string[] }) => input)

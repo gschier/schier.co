@@ -6,11 +6,16 @@
 // - a markdown body with the keys CodeMirror gave it (Tab, Shift-Tab, Enter
 //   keeping the indent), spelling checked, styled as markdown with every
 //   mark left in;
-// - an image or video pasted or dropped on the body, or picked with Upload
-//   image, is uploaded and its markdown put at the cursor, and an image
-//   pasted or dropped on the social image field fills it in; an image or
-//   video on a line of its own shows its thumbnail (a small copy, or the
-//   video's poster) under the line, with Replace;
+// - an image or video pasted or dropped on the body is uploaded and its
+//   markdown put at the cursor, and an image pasted or dropped on the social
+//   image field fills it in; an image or video on a line of its own shows
+//   its thumbnail (a small copy, or the video's poster) under the line, with
+//   Replace, and a tap on the thumbnail opens it large;
+// - the Image button opens the post's media tray
+//   (src/components/editor/mediaTray.tsx), which uploads several at once and
+//   puts one in at the cursor, or several as a gallery; every upload from
+//   here goes in the post's tray, and a gallery fence shows as a card
+//   (src/components/editor/galleryCard.tsx);
 // - a live preview of the post as its page draws it, with the word count,
 //   half a second after typing stops, scrolled to the heading the cursor is
 //   under, its widgets running;
@@ -35,8 +40,11 @@ import type { EditorView } from '@codemirror/view'
 import { Site, Tags, adminLinks } from '#/components/site'
 import { clearDraft, draftKey, readDraft, writeDraft, type Draft } from '#/components/editor/draft'
 import { Ico } from '#/components/editor/icons'
+import { GalleryCard } from '#/components/editor/galleryCard'
+import { MediaTray, type Picked, type TrayProps } from '#/components/editor/mediaTray'
 import { WidgetCard, WidgetPicker, type PickerProps } from '#/components/editor/widgetCard'
 import {
+  attachFn,
   deleteFn,
   newsletterStatusFn,
   prepareWidgetsFn,
@@ -49,7 +57,8 @@ import {
 } from '#/lib/adminFns'
 import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
-import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath } from '#/lib/media'
+import { galleryFence, itemLine } from '#/lib/gallery'
+import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
 import { findFences, type Catalog } from '#/lib/widgets'
@@ -134,12 +143,16 @@ const ACCEPT_MEDIA = 'image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4
 
 /// Uploads [file] (src/routes/api/admin/upload.ts) and returns its /media/
 /// path: an image as a form, a video as the request's body, so the server
-/// can stream it to disk. [progress] hears how much has gone.
-function upload(file: File, signal?: AbortSignal, progress?: (fraction: number) => void): Promise<string> {
+/// can stream it to disk. [progress] hears how much has gone. With [post],
+/// it goes in that post's media tray.
+function upload(file: File, signal?: AbortSignal, progress?: (fraction: number) => void, post?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     const image = file.type.startsWith('image/')
-    xhr.open('POST', image ? '/api/admin/upload' : `/api/admin/upload?name=${encodeURIComponent(file.name)}`)
+    const query = new URLSearchParams()
+    if (!image) query.set('name', file.name)
+    if (post) query.set('post', post)
+    xhr.open('POST', `/api/admin/upload${query.size ? `?${query}` : ''}`)
     xhr.responseType = 'json'
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total) progress?.(e.loaded / e.total)
@@ -191,8 +204,12 @@ const ONE_PANE = '(max-width: 999px)'
 /// When a kept copy was made, as a person says it.
 const keptAt = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-/// A widget fence's card, as CodeMirror last drew it.
-type Card = { id: number; info: string; body: string }
+/// A widget or gallery fence's card, as CodeMirror last drew it.
+type Card = { id: number; kind: 'widget' | 'gallery'; info: string; body: string }
+
+/// The media tray, open: where it hangs from on two panes (null for a
+/// sheet), and when a gallery's card opened it, where what is chosen goes.
+type Tray = { at: TrayProps['at']; adding?: (items: Picked[]) => void }
 
 let cardIds = 0
 const cardId = new WeakMap<HTMLElement, number>()
@@ -227,6 +244,9 @@ export function Editor({ data }: { data: EditorData }) {
   const [widgets, setWidgets] = useState<Catalog>(data.widgets)
   const [cards, setCards] = useState<Map<HTMLElement, Card>>(() => new Map())
   const [picker, setPicker] = useState<Picker | null>(null)
+  const [tray, setTray] = useState<Tray | null>(null)
+  // What a new post uploaded before its first save, which attaches it.
+  const held = useRef<string[]>([])
 
   const host = useRef<HTMLDivElement>(null)
   const body = useRef<EditorView | null>(null)
@@ -248,6 +268,22 @@ export function Editor({ data }: { data: EditorData }) {
   const dirty = !saved || !same(fields, baseline)
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setFields((f) => ({ ...f, [key]: value }))
   const fail = (file: File, error: unknown) => setMessage({ kind: 'error', text: `${file.name}: ${reason(error)}` })
+  // Every upload from the editor goes in the post's tray, once it has an id.
+  const savedId = useRef(saved?.id)
+  savedId.current = saved?.id
+  // A new post's uploads (paste, drop, Replace, the tray, the social image)
+  // are held until its first save attaches them; one that finishes after
+  // that save is attached to the post it made.
+  const sendFile = async (file: File, signal?: AbortSignal, progress?: (fraction: number) => void) => {
+    const post = savedId.current
+    const url = await upload(file, signal, progress, post)
+    if (!post) {
+      const now = savedId.current
+      if (!now) held.current = [...held.current, url]
+      else void attachFn({ data: { id: now, paths: [url] } }).catch(() => {})
+    }
+    return url
+  }
 
   // The body. Made once the page is in the browser, with CodeMirror loaded
   // then, so the public pages never carry it; the server draws the text
@@ -279,7 +315,7 @@ export function Editor({ data }: { data: EditorData }) {
       margins: () => (window.matchMedia(ONE_PANE).matches ? { top: 8, bottom: 24 } : null),
       onChange: (text) => setFields((f) => (f.content === text ? f : { ...f, content: text })),
       onCursor: (state) => follow(mod.headingAt(state, state.selection.main.head)),
-      onFiles: (files, pos) => void mod.uploadImages(editor, files, pos, upload, fail),
+      onFiles: (files, pos) => void mod.uploadImages(editor, files, pos, sendFile, fail),
       actions: {
         replace: (_, pos) => {
           replacing.current = pos
@@ -291,7 +327,7 @@ export function Editor({ data }: { data: EditorData }) {
         show: (dom, fence) =>
           setCards((all) => {
             const was = all.get(dom)
-            if (was && was.info === fence.info && was.body === fence.body) return all
+            if (was && was.kind === fence.kind && was.info === fence.info && was.body === fence.body) return all
             return new Map(all).set(dom, { id: idOf(dom), ...fence })
           }),
         hide: (dom) =>
@@ -581,6 +617,17 @@ export function Editor({ data }: { data: EditorData }) {
       // window.history to navigate, which would make the editor anew and
       // lose the body's undo history and any upload under way.
       History.prototype.replaceState.call(window.history, window.history.state, '', adminLinks.edit(post.id))
+      // What it uploaded before it had an id is attached now (and an upload
+      // still going is attached when it is done); what its text shows was
+      // attached by the save.
+      savedId.current = post.id
+      const paths = held.current
+      held.current = []
+      if (paths.length) {
+        attachFn({ data: { id: post.id, paths } })
+          .then((out) => !out.ok && setMessage({ kind: 'error', text: out.error }))
+          .catch((error) => setMessage({ kind: 'error', text: `The uploads could not be kept with the post: ${reason(error)}` }))
+      }
     }
   }
 
@@ -707,11 +754,41 @@ export function Editor({ data }: { data: EditorData }) {
     }
   }
 
-  // Images picked with Upload image go where the cursor is.
-  function uploadToBody(files: File[]) {
+  // ---------------------------------------------------------------------------
+  // The media tray (src/components/editor/mediaTray.tsx), which the Image
+  // button opens: a sheet on one pane, a popover by the button on two.
+
+  /// Opens the tray, hanging from [from] on two panes; from a gallery's card
+  /// with [adding], what is picked goes in that gallery.
+  function openTray(from?: HTMLElement | null, adding?: (items: Picked[]) => void) {
+    const anchor = from ?? document.querySelector<HTMLElement>('.editor__upload')
+    if (window.matchMedia(ONE_PANE).matches || !anchor) {
+      // The keyboard goes away so the sheet is seen whole.
+      body.current?.contentDOM.blur()
+      return setTray({ at: null, adding })
+    }
+    const r = anchor.getBoundingClientRect()
+    const width = Math.min(560, window.innerWidth - 32)
+    const top = r.bottom + 6
+    setTray({ at: { top, left: Math.max(16, Math.min(r.right - width, window.innerWidth - width - 16)), width, maxHeight: Math.max(240, window.innerHeight - top - 16) }, adding })
+  }
+
+  /// Puts [text] in the body on lines of its own after the cursor's line,
+  /// and shows it; the keyboard is not brought up on a phone.
+  function insertBlock(text: string) {
     const editor = body.current
-    if (!editor || !cm.current || !files.length) return
-    void cm.current.uploadImages(editor, files, editor.state.selection.main.head, upload, fail)
+    setTray(null)
+    if (!editor || !cm.current) return
+    cm.current.insertFence(editor, editor.state.selection.main.head, text)
+    if (!window.matchMedia('(pointer: coarse)').matches) editor.focus()
+  }
+
+  async function largeFromTray(items: { url: string; info: MediaInfo | null }[], index: number) {
+    const { itemFor, openLightbox } = await import('#/lib/lightbox')
+    openLightbox(
+      items.map((i) => itemFor(i.url, i.info)),
+      index,
+    )
   }
 
   function replaceWith(files: File[]) {
@@ -719,7 +796,7 @@ export function Editor({ data }: { data: EditorData }) {
     const pos = replacing.current
     replacing.current = null
     if (!editor || !cm.current || pos === null || !files[0]) return
-    void cm.current.replaceImage(editor, pos, files[0], upload, fail)
+    void cm.current.replaceImage(editor, pos, files[0], sendFile, fail)
   }
 
   async function uploadToImage(files: File[]) {
@@ -727,7 +804,7 @@ export function Editor({ data }: { data: EditorData }) {
     if (!file) return
     setUploading((n) => n + 1)
     try {
-      set('image', await upload(file))
+      set('image', await sendFile(file))
     } catch (error) {
       fail(file, error)
     } finally {
@@ -845,11 +922,10 @@ export function Editor({ data }: { data: EditorData }) {
                 <Ico name="widget" />
                 <span className="editor__tool-label">Insert widget</span>
               </button>
-              <label className="editor__icon-btn" title="Upload an image or video">
+              <button type="button" className="editor__icon-btn editor__media-btn" title="Photos and videos" aria-expanded={!!tray} disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={() => openTray()}>
                 <Ico name="image" />
-                <span className="editor__tool-label">Upload image</span>
-                <input type="file" accept={ACCEPT_MEDIA} multiple onChange={(e) => pickImages(e, uploadToBody)} />
-              </label>
+                <span className="editor__tool-label">Photos and videos</span>
+              </button>
               <button type="button" className="editor__icon-btn" title="Other Fields" aria-expanded={other} onClick={openOther}>
                 <Ico name="sliders" />
                 <span className="editor__tool-label">Other Fields</span>
@@ -1045,11 +1121,18 @@ export function Editor({ data }: { data: EditorData }) {
                   <Ico name="widget" />
                   <span className="editor__btn-label">Insert widget</span>
                 </button>
-                <label className="btn btn--sm btn--gray editor__upload" title="Upload an image or video">
+                <button
+                  type="button"
+                  className="btn btn--sm btn--gray editor__upload"
+                  title="The post's photos and videos: upload, insert, make a gallery"
+                  aria-expanded={!!tray}
+                  disabled={!ready}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => openTray(e.currentTarget)}
+                >
                   <Ico name="image" />
-                  <span className="editor__btn-label">Upload image</span>
-                  <input type="file" accept={ACCEPT_MEDIA} multiple aria-label="Upload image or video" onChange={(e) => pickImages(e, uploadToBody)} />
-                </label>
+                  <span className="editor__btn-label">Photos</span>
+                </button>
                 <button type="button" className="btn btn--sm btn--gray editor__full" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'} onClick={() => setFull(!full)}>
                   <Ico name={full ? 'shrink' : 'expand'} />
                   <span className="editor__btn-label">{full ? 'Exit full screen' : 'Full screen'}</span>
@@ -1102,8 +1185,34 @@ export function Editor({ data }: { data: EditorData }) {
         {ready &&
           body.current &&
           cm.current &&
-          [...cards].map(([dom, card]) => createPortal(<WidgetCard dom={dom} info={card.info} body={card.body} view={body.current!} cm={cm.current!} widgets={widgets} dev={data.dev} />, dom, String(card.id)))}
+          [...cards].map(([dom, card]) =>
+            createPortal(
+              card.kind === 'gallery' ? (
+                <GalleryCard dom={dom} body={card.body} view={body.current!} cm={cm.current!} onAdd={(add, from) => openTray(from, (items) => (setTray(null), add(items)))} />
+              ) : (
+                <WidgetCard dom={dom} info={card.info} body={card.body} view={body.current!} cm={cm.current!} widgets={widgets} dev={data.dev} />
+              ),
+              dom,
+              String(card.id),
+            ),
+          )}
         {picker && <WidgetPicker widgets={widgets} dev={data.dev} at={picker.at} onPick={pick} onClose={closePicker} />}
+        {tray && cm.current && (
+          <MediaTray
+            postId={saved?.id ?? null}
+            content={fields.content}
+            at={tray.at}
+            adding={tray.adding}
+            held={() => held.current}
+            upload={sendFile}
+            onInsert={(item) => insertBlock(itemLine(item))}
+            onGallery={(items) => insertBlock(galleryFence(items))}
+            onFailed={fail}
+            onClose={() => setTray(null)}
+            onLarge={largeFromTray}
+            infoOf={cm.current.mediaInfoOf}
+          />
+        )}
       </form>
     </Site>
   )

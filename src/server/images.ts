@@ -1,5 +1,6 @@
 import sharp, { type OutputInfo } from 'sharp'
 import { MAX_SOURCE_PIXELS, type VariantFormat } from '../lib/media.ts'
+import { exifTakenAt } from './takenAt.ts'
 
 // Image work with sharp (BRIEF.md, Responsive images and video): reading an
 // image's size, cleaning an upload before it is stored, and making a
@@ -97,19 +98,42 @@ export function sniff(bytes: Uint8Array): 'jpeg' | 'png' | 'gif' | 'webp' | 'hei
 // ---------------------------------------------------------------------------
 // Uploads
 
-export type Cleaned = { bytes: Uint8Array; contentType: string; ext: string; facts: ImageFacts | null }
+export type Cleaned = {
+  bytes: Uint8Array
+  contentType: string
+  ext: string
+  facts: ImageFacts | null
+  /// When the photo was taken, from its metadata before that was stripped;
+  /// the one thing read from it (src/server/takenAt.ts).
+  takenAt: Date | null
+}
 
 /// An uploaded image made safe to store and serve to anyone:
 /// - a photo (JPEG, PNG, still WebP, TIFF, AVIF, HEIC or HEIF) loses every
 ///   bit of metadata, GPS location above all, has its EXIF rotation baked
 ///   in, and is cut to MAX_EDGE on its longest side. HEIC and HEIF become
 ///   JPEG, so every browser shows them; so do TIFF and AVIF. JPEG, PNG and
-///   WebP keep their format;
+///   WebP keep their format. When it was taken is read first and kept
+///   apart, for the post's media tray; nothing else of the metadata is;
 /// - an animated GIF or WebP, a still GIF and an SVG are kept as they came;
 /// - anything else is kept as it came, with no size known.
 /// Throws when a photo cannot be decoded.
 export async function cleanUpload(bytes: Uint8Array, ext: string): Promise<Cleaned> {
   const kind = sniff(bytes)
+  const takenAt = kind && kind !== 'svg' ? await photoTakenAt(bytes) : null
+  return { ...(await clean(bytes, ext, kind)), takenAt }
+}
+
+/// When the photo in [bytes] was taken, from its EXIF block, read from the
+/// file's header without decoding it. Null when it says nothing.
+async function photoTakenAt(bytes: Uint8Array): Promise<Date | null> {
+  const meta = await sharp(bytes, { limitInputPixels: false, failOn: 'none' })
+    .metadata()
+    .catch(() => null)
+  return exifTakenAt(meta?.exif)
+}
+
+async function clean(bytes: Uint8Array, ext: string, kind: ReturnType<typeof sniff>): Promise<Omit<Cleaned, 'takenAt'>> {
   if (kind === null) return { bytes, contentType: '', ext, facts: null }
   if (kind === 'svg') return { bytes, contentType: 'image/svg+xml', ext: '.svg', facts: await imageFacts(bytes).catch(() => null) }
   if (kind === 'heic') return queued(() => fromHeic(bytes))
@@ -145,7 +169,7 @@ export async function cleanUpload(bytes: Uint8Array, ext: string): Promise<Clean
 /// which needs nothing installed on the server, and encoded by sharp. The
 /// container's rotation is applied by libheif; nothing else of its metadata
 /// is carried over.
-async function fromHeic(bytes: Uint8Array): Promise<Cleaned> {
+async function fromHeic(bytes: Uint8Array): Promise<Omit<Cleaned, 'takenAt'>> {
   // The size is read from the file's header first, so a small file that
   // decodes to something enormous is refused before it takes the memory.
   // One whose size cannot be read is not decoded either.

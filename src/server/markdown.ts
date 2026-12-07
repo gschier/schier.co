@@ -15,6 +15,7 @@ import { unified } from 'unified'
 // Relative, with the extension: test/markdown.test.ts loads this file with
 // Node alone, not through Vite.
 import { fallbackFormat, isVideoKey, mediaKey, mediaPath, resizable, sizedPath, srcset, type MediaInfo } from '../lib/media.ts'
+import { moreLine, parseGallery } from '../lib/gallery.ts'
 import { parsePin, readProps, sizeStyle, type Pin } from '../lib/widgets.ts'
 import type { Target } from './widgets.ts'
 
@@ -85,6 +86,31 @@ export function widgetInfos(markdown: string): (string | null)[] {
   }
   visit(tree)
   return infos
+}
+
+/// The storage keys of the site's own files [markdown] shows (/media/...),
+/// each once, in order, read as renderMarkdown reads it: images on their
+/// own or in text, by reference too, and a gallery's items, but not an
+/// example in code or a commented-out line.
+export function mediaKeysIn(markdown: string): string[] {
+  const source = prepare(markdown.replace(/\r\n/g, '\n'))
+  const tree = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(withoutHtmlFlow).parse(source)
+  htmlBlocks(tree, source)
+  const defs = definitions(tree)
+  const keys: string[] = []
+  const add = (url: string | undefined) => {
+    const key = url ? mediaKey(url) : null
+    if (key) keys.push(key)
+  }
+  const visit = (node: Nodes) => {
+    if (node.type === 'image') add(node.url)
+    // A reference counts only where an image uses it.
+    if (node.type === 'imageReference') add(defs.get(node.identifier)?.url)
+    if (node.type === 'code' && isGallery(node)) parseGallery(node.value).items.forEach((item) => add(item.url))
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  visit(tree)
+  return [...new Set(keys)]
 }
 
 /// HTML blocks are found the way blackfriday finds them (htmlBlocks), not
@@ -197,6 +223,12 @@ function mediaKeys(tree: Root): string[] {
   const visit = (node: Nodes) => {
     const key = (node.type === 'image' || node.type === 'definition') && mediaKey(node.url)
     if (key) keys.push(key)
+    if (node.type === 'code' && isGallery(node)) {
+      for (const item of parseGallery(node.value).items) {
+        const k = mediaKey(item.url)
+        if (k) keys.push(k)
+      }
+    }
     if ('children' in node) for (const child of node.children) visit(child)
   }
   visit(tree)
@@ -234,7 +266,7 @@ function walk(parent: Parent, ctx: Context) {
         children[i] = image(node, ctx.sp, ctx.page)
         continue
       case 'code':
-        children[i] = node.lang === 'widget' ? widget(node, ctx.page) : code(node, ctx.highlighter)
+        children[i] = node.lang === 'widget' ? widget(node, ctx.page) : isGallery(node) ? gallery(node, ctx.sp, ctx.page) : code(node, ctx.highlighter)
         continue
       case 'list':
         // blackfriday always starts a numbered list at 1.
@@ -609,8 +641,7 @@ function isRelativeLink(link: string): boolean {
 /// blackfriday writes images itself, the alt text through smartypants.
 /// With what is known of the site's media, one the site keeps is drawn for
 /// where it goes (media below); one hosted elsewhere stays as it was.
-function image(node: Image, sp: Smartypants, page: Context['page']): Html {
-  const alt = sp.process(escapeHTML(node.alt ?? ''))
+function image(node: Image, sp: Smartypants, page: Context['page'], alt = sp.process(escapeHTML(node.alt ?? ''))): Html {
   // The first image, wherever it is kept, is the one not loaded lazily.
   const first = page.media ? page.media.images++ === 0 : false
   const key = page.media ? mediaKey(node.url) : null
@@ -688,6 +719,77 @@ function video(node: Image, key: string, alt: string, info: MediaInfo | undefine
   const size = info.width && info.height ? sized(info.width, info.height) : ''
   const caption = alt ? ` data-caption="${alt}" aria-label="${alt}"` : ''
   return `<video ${play}${posterAttr}${size}${caption}${title}><source src="${escapeHTML(src)}" type="video/mp4" /></video>`
+}
+
+// ---------------------------------------------------------------------------
+// Galleries (BRIEF.md, Gallery, media tray and large view)
+
+/// A ```gallery fence: nothing after the word.
+const isGallery = (node: Code) => node.lang === 'gallery' && !node.meta
+
+/// The shape of a gallery's frame, width over height: its tallest item's,
+/// kept between 3:4 and 2:1, so mixed upright and wide photos share one
+/// frame and each fits inside it whole; 4:3 when no size is known.
+function frameRatio(sizes: { width: number; height: number }[]): number {
+  if (!sizes.length) return 4 / 3
+  return Math.min(2, Math.max(0.75, Math.min(...sizes.map((s) => s.width / s.height))))
+}
+
+/// A gallery fence: on a page, one item wide in the column, swiped with the
+/// browser's own scroll snapping (so it works before any script runs),
+/// every item in one frame whose shape is known from the items' sizes, so
+/// nothing moves as they load, each with its caption under it, and a line
+/// under the frame that the post page's script makes arrows and a "3 of
+/// 12" counter (src/lib/galleryView.ts). Images are drawn as anywhere else
+/// in a post; the first counts as the post's next image, so it is lazy
+/// unless it is the post's first, and every other is lazy. A video plays in
+/// place. In a feed: the first item (a video's poster), and a line saying
+/// how many more there are, linked to the post. Lines that are not images
+/// are left out, and the admin told which.
+function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
+  const { items, problems } = parseGallery(node.value)
+  const m = page.media
+  const notice =
+    m?.admin && m.target === 'page' && problems.length
+      ? `<ul class="gallery__notice">${problems.map((p) => `<li>Line ${p.line + 1} of the gallery ${p.reason}, so it is left out: <code>${escapeHTML(p.text.trim())}</code></li>`).join('')}</ul>`
+      : ''
+  // What each item is, leaving out a video a reader cannot play yet (the
+  // admin sees its line saying so).
+  const shown = items.flatMap((item) => {
+    const key = mediaKey(item.url)
+    const info = key ? m?.info.get(key) : undefined
+    const video = !!key && isVideoKey(key)
+    if (video && m && info && info.status !== 'ready' && !(m.admin && m.target === 'page')) return []
+    if (video && m?.target === 'feed' && !info) return []
+    return [{ item, key, info, video }]
+  })
+  if (!shown.length) return raw(notice ? `<div class="gallery gallery--empty">${notice}</div>` : '')
+
+  if (m?.target === 'feed') {
+    const [first, ...rest] = shown
+    const node: Image = { type: 'image', url: first!.item.url, alt: first!.item.alt, title: first!.item.title }
+    const drawn = image(node, sp, page)
+    const more = rest.length ? moreLine(rest) : ''
+    const line = more ? `<p>${page.url ? `<a href="${escapeHTML(page.url)}">${more}</a>` : more}</p>` : ''
+    return raw(`<p>${drawn.value}</p>${line}`)
+  }
+
+  const sizes = shown.flatMap(({ info }) => (info?.width && info.height ? [{ width: info.width, height: info.height }] : []))
+  const n = shown.length
+  const noun = shown.every((s) => s.video) ? (n === 1 ? 'video' : 'videos') : shown.some((s) => s.video) ? (n === 1 ? 'item' : 'photos and videos') : n === 1 ? 'photo' : 'photos'
+  const slides = shown.map(({ item }, i) => {
+    const alt = sp.process(escapeHTML(item.alt))
+    const drawn = image({ type: 'image', url: item.url, alt: item.alt, title: item.title }, sp, page, alt).value
+    const caption = alt ? `<figcaption>${alt}</figcaption>` : ''
+    return `<figure class="gallery__item" aria-label="${i + 1} of ${n}"><div class="gallery__frame">${drawn}</div>${caption}</figure>`
+  })
+  const bar =
+    n > 1
+      ? `<div class="gallery__bar"><button type="button" class="gallery__prev" aria-label="Previous" tabindex="-1"></button><span class="gallery__count">${n} ${noun}</span><button type="button" class="gallery__next" aria-label="Next" tabindex="-1"></button></div>`
+      : ''
+  return raw(
+    `<div class="gallery" style="--gallery-ar:${frameRatio(sizes).toFixed(4)}">${notice}<div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, ${n} ${noun}">${slides.join('')}</div>${bar}</div>`,
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -933,7 +1035,11 @@ class Smartypants {
 /// newlines as spaces and -- and --- as dashes. With [words], cut to that
 /// many words, with an ellipsis if anything was cut.
 export function summarize(markdown: string, words?: number): string {
-  const md = markdown.replace(/\r\n/g, '\n')
+  // A gallery's captions are not the post's opening; one that opens the
+  // post leaves the paragraph after it.
+  let md = markdown.replace(/\r\n/g, '\n')
+  const withoutGalleries = md.replace(/^ {0,3}(`{3,}|~{3,})[ \t]*gallery[ \t]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*(?:\n|$)|(?![\s\S]))/gm, '')
+  if (withoutGalleries !== md) md = withoutGalleries.replace(/^\s+/, '')
   const opening = md.includes('<!--more-->') ? md.split('<!--more-->')[0]! : md.split('\n\n')[0]!
   const summary = strip(opening).replace(/\n+/g, ' ').replaceAll('---', '\u2014').replaceAll('--', '\u2013').trim()
   if (words === undefined) return summary

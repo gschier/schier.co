@@ -46,10 +46,11 @@ export async function freshKey<T>(prefix: string, ext: string, use: (key: string
 /// An upload refused for what it is, with a reason to show.
 export class UploadRefusal extends Error {}
 
-/// Clean an image, put it in storage, record its size, and return the path
-/// a post uses for it, `/media/images/a/{unix}{ext}`. Throws UploadRefusal
-/// when a photo cannot be decoded.
-export async function uploadImage(bytes: Uint8Array, contentType: string, originalName: string): Promise<string> {
+/// Clean an image, put it in storage, record its size and when it was
+/// taken, attach it to the post [post] (an id) when given, and return the
+/// path a post uses for it, `/media/images/a/{unix}{ext}`. Throws
+/// UploadRefusal when a photo cannot be decoded.
+export async function uploadImage(bytes: Uint8Array, contentType: string, originalName: string, post?: string): Promise<string> {
   let cleaned
   try {
     cleaned = await cleanUpload(bytes, extension(originalName))
@@ -60,7 +61,20 @@ export async function uploadImage(bytes: Uint8Array, contentType: string, origin
   }
   return freshKey('images/a/', cleaned.ext, async (key) => {
     await storage().put(key, cleaned.bytes, cleaned.bytes.byteLength, cleaned.contentType || contentType || 'application/octet-stream')
-    await recordImage(key, cleaned.facts, cleaned.bytes.byteLength)
+    await recordImage(key, cleaned.facts, cleaned.bytes.byteLength, cleaned.takenAt)
+    if (post) await attachUpload(post, key)
     return `/media/${key}`
   })
+}
+
+/// Puts a new upload [key] in the post [post]'s tray (src/server/postMedia.ts).
+/// The file is stored by then, so a post gone meanwhile is logged, not an
+/// error to the upload.
+export async function attachUpload(post: string, key: string) {
+  try {
+    const { attachMedia } = await import('#/server/postMedia')
+    await attachMedia(post, [key])
+  } catch (error) {
+    console.error(`uploads: attaching ${key} to ${post} failed:`, error instanceof Error ? error.message : error)
+  }
 }
