@@ -279,7 +279,8 @@ other/ 5, db-backups/ 951 (6 MB, not needed).
   the left, Publish and Save on the right, riding above the on-screen
   keyboard. Write and Preview is that one control, not also in the top
   bar. Unlist, View, Delete and the newsletter move into Other Fields,
-  which opens as a sheet; a refusal floats above the bar.
+  which opens as a sheet; a refusal floats above the bar. (The bottom bar
+  is replaced by one bar at the top on 2026-12-06; see below.)
 - The newsletter's status and buttons live in Other Fields at every size.
   The editor pages have no footer.
 - The admin installs as an app: its own manifest (start `/admin`,
@@ -294,6 +295,46 @@ other/ 5, db-backups/ 951 (6 MB, not needed).
 - Left for the widget round: the widget card, the picker, Insert widget,
   fence rendering and the slash command. (Built in that round; see
   Widgets.)
+
+Phone fixes (2026-12-06), after editing a long draft with about 20 photos
+on an iPhone:
+
+- One pane (below 1000 wide: phones and an iPad upright) has one bar, at
+  the top, and none at the bottom: the way back, the post's state, Write or
+  Preview, Insert widget, Image, Other Fields, Publish (or Unpublish) and
+  Save. On a phone they are icons with Save the one word ("Save", "Saved",
+  "Saving…", "Create") and the state in small letters, in one row at 375
+  wide, each at least 40 by 40; on an iPad the way back, Write or Preview
+  and Publish carry their names too. Other Fields is no longer a row under
+  the title there; its button in the bar puts the keyboard away and opens
+  the sheet. Two panes are as they were.
+- The editor on one pane is a fixed box the size and place of what the
+  window shows, measured from `visualViewport` (`--view-h`, `--view-top`),
+  so with the keyboard up it ends at the keyboard. The bar is its first
+  part; under it the title, the body or the preview scroll on their own,
+  up and down only; the page itself never scrolls. When the keyboard comes
+  up over the cursor, the body brings it back into view. The sheets (Other
+  Fields, the widget picker) and the refusal are placed in that box, so
+  above the keyboard; a refusal floats just under the bar. The keyboard
+  height (`--kb`) is no longer tracked.
+- Nothing in the body is ever wider than it: CodeMirror's content no
+  longer grows to its widest unbreakable part, and an image's row
+  (caption, size, Replace) is as wide as its thumbnail (at least 15rem,
+  at most the column) with the caption cut short. This was the sideways
+  scrolling, and the zoom changing as such rows came into view. Pinch zoom
+  stays allowed.
+- Every image and video line is one fixed height from the moment it is
+  drawn, uploading, loaded, processing or broken (188px: the thumbnail
+  144px tall, plus its row, in pixels at every width since the site's root
+  size changes at 600 wide), and CodeMirror is told that height, so
+  scrolling a long post, or turning the phone, never moves the text as
+  pictures load. The
+  thumbnail is as wide as the picture's shape once known (from the media
+  table, or the picture itself), a grey 4:3 until then; a small picture is
+  not enlarged.
+- Checked by `scripts/editor-check.mjs` with a long post
+  (`scripts/long-post.mjs`) in Chromium and WebKit at 375 and 430 wide and
+  an iPad upright, and on the iOS Simulator's Safari with the keyboard up.
 
 ## Widgets (2026-11-09)
 

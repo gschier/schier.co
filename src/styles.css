@@ -1796,14 +1796,13 @@ details {
 /* The editor: the title, Other Fields folded, then the body and the
  * preview side by side, filling the window and each scrolling on its own.
  * Below 1200 wide the site's nav goes; below 1000 one pane shows at a time,
- * with an app bar at the top and an action bar at the bottom, and Other
- * Fields opens as a sheet. */
+ * in a box the size of what the window shows, with one bar at the top, and
+ * Other Fields opens as a sheet. */
 
 .editor {
   --mono: Monaco, ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --nav-h: 4rem;
   --appbar-h: 3.25rem;
-  --actionbar-h: 3.5rem;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --active-line: hsla(var(--hue), 62%, 50%, 0.045);
@@ -1869,18 +1868,13 @@ body:has(.editor) .top-nav .container {
   height: 1rem;
 }
 
-.editor__sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.editor__appbar {
+  display: none;
 }
 
-.editor__appbar,
-.editor__actionbar {
-  display: none;
+/* What scrolls on one pane; on two, its parts are the editor's own. */
+.editor__main {
+  display: contents;
 }
 
 /* The title, with the post's state and the way back on its label line. */
@@ -2193,7 +2187,10 @@ form .editor__upload input {
   scrollbar-color: var(--gray-400) transparent;
 }
 
+/* No wider than the body, whatever a line holds: CodeMirror's content is a
+ * flex item, which would otherwise grow to its widest unbreakable part. */
 .editor .editor__cm .cm-content {
+  min-width: 0;
   padding: 1rem 0 40vh;
   font-size: 0.8rem;
   color: var(--gray-800);
@@ -2256,14 +2253,22 @@ form .editor__upload input {
   padding: 0;
 }
 
-/* Under an image on a line of its own: its thumbnail, and Replace. */
+/* Under an image on a line of its own: its thumbnail, and Replace. The box's
+ * height and the thumbnail's are set where it is drawn
+ * (src/components/editor/codemirror.ts, LINE_HEIGHT, which counts these
+ * paddings, the gap and the row, in pixels so a change of the root size at
+ * 600 wide changes none of it), the same in every state, so nothing moves
+ * as pictures load. The thumbnail is as wide as its picture's shape; the row
+ * under it is as wide as the thumbnail (at least 15rem, at most the column)
+ * and cuts its caption short. */
 .cm-image {
   width: fit-content;
+  min-width: min(100%, 15rem);
   max-width: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  padding: 0.375rem 1.25rem 0.625rem;
+  padding: 6px 1.25rem 10px;
   font-family: var(--font-sans);
   font-size: 0.875rem;
   line-height: 1.4;
@@ -2271,8 +2276,13 @@ form .editor__upload input {
 
 .cm-image__thumb {
   position: relative;
-  display: block;
-  width: fit-content;
+  flex: none;
+  align-self: flex-start;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
   max-width: 100%;
   overflow: hidden;
   border-radius: 0.25rem;
@@ -2283,17 +2293,16 @@ form .editor__upload input {
 .cm-image__thumb img {
   display: block;
   max-width: 100%;
-  max-height: 8.5rem;
-  height: auto;
-}
-
-.cm-image__thumb--broken {
-  min-width: 6rem;
-  min-height: 4rem;
+  max-height: 100%;
 }
 
 .cm-image__row {
-  margin-top: 0.3rem;
+  flex: none;
+  margin-top: 4px;
+  height: 24px;
+  /* Adds nothing to the box's width, so a long caption never widens it. */
+  contain: inline-size;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2311,11 +2320,17 @@ form .editor__upload input {
   font-size: 0.65rem;
 }
 
+/* The size stays whole; only a long reason a video failed is cut short. */
 .cm-image__size {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cm-image .cm-image__replace {
+  flex: none;
   margin-left: auto;
 }
 
@@ -2327,6 +2342,7 @@ form .editor__upload input {
 }
 
 .cm-image__cancel {
+  flex: none;
   margin-left: auto;
   border: 0;
   border-bottom: 1px dotted var(--gray-500);
@@ -2385,8 +2401,7 @@ form .editor__upload input {
 .cm-image__thumb video {
   display: block;
   max-width: 100%;
-  max-height: 8.5rem;
-  height: auto;
+  max-height: 100%;
 }
 
 .cm-image--uploading video {
@@ -2395,11 +2410,7 @@ form .editor__upload input {
 }
 
 .cm-image__thumb--pending {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 10rem;
-  min-height: 5.5rem;
+  min-width: min(100%, 10rem);
   padding: 0 1rem;
   font-size: 0.75rem;
   color: var(--gray-600);
@@ -3194,20 +3205,36 @@ form .wpicker__search input {
 
 /* iPad upright and phones: one pane, Write or Preview. */
 @media (max-width: 999px) {
-  .editor {
-    display: block;
-    height: auto;
-    max-width: 42rem;
-    padding: calc(var(--safe-top) + var(--appbar-h) + 1rem) 1.25rem calc(var(--actionbar-h) + max(var(--safe-bottom), var(--kb, 0px)) + 1rem);
+  /* The page never scrolls: the editor is a fixed box the size and place of
+   * what the window shows (--view-h and --view-top, from visualViewport in
+   * src/components/editor.tsx), so with the on-screen keyboard up it ends at
+   * the keyboard. The bar is its first part and what is under the bar
+   * scrolls on its own. Fixed parts inside it (the sheets, the picker) are
+   * placed in the box, so above the keyboard too. */
+  html:has(.editor),
+  body:has(.editor) {
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
-  /* The app bar: the way back and the post's state. */
-  .editor__appbar {
+  .editor {
     position: fixed;
-    z-index: 30;
-    top: 0;
+    z-index: 20;
+    top: var(--view-top, 0px);
     left: 0;
     right: 0;
+    height: var(--view-h, 100dvh);
+    max-width: none;
+    padding: 0;
+    contain: layout;
+    background-color: var(--bg);
+  }
+
+  /* The one bar: the way back, the post's state, and every action. */
+  .editor__appbar {
+    flex: none;
+    position: relative;
+    z-index: 30;
     display: block;
     padding-top: var(--safe-top);
     border-bottom: 1px solid var(--gray-200);
@@ -3219,11 +3246,51 @@ form .wpicker__search input {
     height: var(--appbar-h);
     max-width: 42rem;
     margin: 0 auto;
-    padding: 0 1rem;
+    padding: 0 0.75rem 0 0.25rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.25rem;
+  }
+
+  .editor__appbar .admin-state {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .editor__tools {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+  }
+
+  .editor__appbar .editor__bar-save {
+    flex: none;
+    justify-content: center;
+    min-width: 4rem;
+    height: 2.5rem;
+    margin-left: 0.25rem;
+    padding: 0 0.875rem;
+  }
+
+  /* Under the bar: the title, Other Fields and the body or the preview,
+   * scrolling up and down and never sideways. */
+  .editor__main {
+    flex: 1 1 0;
+    min-height: 0;
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1rem max(1.25rem, calc((100% - 39.5rem) / 2));
+  }
+
+  /* No query container here, so the message is placed in the editor's box. */
+  .editor__pane--write {
+    container-type: normal;
   }
 
   .editor__title-top .editor__back,
@@ -3231,22 +3298,13 @@ form .wpicker__search input {
     display: none;
   }
 
-  /* Other Fields: a row that opens the sheet. */
-  .editor__other > summary .ico {
-    order: 3;
-    margin-left: auto;
+  /* Other Fields: a sheet, opened from the bar. */
+  .editor__other {
+    margin: 0;
   }
 
-  .editor__other[open] > summary .ico {
-    transform: none;
-  }
-
-  .editor__other-said {
-    flex: 1 1 auto;
-  }
-
-  .editor__other[open] .editor__other-said {
-    visibility: visible;
+  .editor__other > summary {
+    display: none;
   }
 
   .editor__scrim {
@@ -3264,7 +3322,7 @@ form .wpicker__search input {
     right: 0;
     bottom: 0;
     max-width: 40rem;
-    max-height: calc(100dvh - var(--safe-top) - 2.5rem);
+    max-height: calc(100% - var(--safe-top) - 2.5rem);
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -3339,7 +3397,7 @@ form .wpicker__search input {
     margin-left: auto;
   }
 
-  /* The body is the page: no box, as long as what is in it. */
+  /* The body: no box, as long as what is in it, scrolling with the rest. */
   .editor__panes {
     display: block;
     min-height: 0;
@@ -3375,7 +3433,7 @@ form .wpicker__search input {
   }
 
   .editor .editor__cm .cm-content {
-    padding: 0.25rem 0 1rem;
+    padding: 0.25rem 0 3rem;
   }
 
   .editor .editor__cm .cm-line,
@@ -3419,9 +3477,10 @@ form .wpicker__search input {
     display: block;
   }
 
+  /* Other Fields stays, so the bar opens it in Preview too; closed, it takes
+   * no room. */
   .editor[data-view="preview"] .editor__title,
   .editor[data-view="preview"] .editor__kept,
-  .editor[data-view="preview"] .editor__other,
   .editor[data-view="preview"] .editor__pane--write > :not(.editor__foot) {
     display: none;
   }
@@ -3435,13 +3494,14 @@ form .wpicker__search input {
     display: none;
   }
 
-  /* A refusal floats over the bottom bar, with a close. */
+  /* A refusal floats under the bar, with a close, where the keyboard never
+   * is. */
   .editor__message {
-    position: fixed;
+    position: absolute;
     z-index: 31;
+    top: calc(var(--safe-top) + var(--appbar-h) + 0.5rem);
     left: 0.75rem;
     right: 0.75rem;
-    bottom: calc(var(--actionbar-h) + max(var(--safe-bottom), var(--kb, 0px)) + 0.5rem);
     max-width: 40rem;
     margin: 0 auto;
     background-color: var(--bg);
@@ -3457,6 +3517,7 @@ form .wpicker__search input {
    * actions say is seen. */
   .editor--other .editor__message {
     z-index: 42;
+    top: auto;
     bottom: calc(var(--safe-bottom) + 5rem);
   }
 
@@ -3473,37 +3534,12 @@ form .wpicker__search input {
     color: inherit;
   }
 
-  /* The bottom bar: Write or Preview and an image on the left, Publish and
-   * Save on the right, above the keyboard when it is up. */
-  .editor__actionbar {
-    position: fixed;
-    z-index: 30;
-    left: 0;
-    right: 0;
-    bottom: var(--kb, 0px);
-    display: block;
-    padding-bottom: max(0px, calc(var(--safe-bottom) - var(--kb, 0px)));
-    border-top: 1px solid var(--gray-200);
-    background-color: var(--bg);
-  }
-
-  .editor__actionbar-in {
-    box-sizing: border-box;
-    height: var(--actionbar-h);
-    max-width: 42rem;
-    margin: 0 auto;
-    padding: 0 0.75rem;
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .editor__spacer {
-    flex: 1 1 auto;
-  }
-
+  /* The bar's buttons: 40 by 40 at least, an icon, and on an iPad its name
+   * too for the way back, Write or Preview, and Publish. */
   .editor__icon-btn,
   form label.editor__icon-btn {
+    flex: none;
+    box-sizing: border-box;
     margin: 0;
     display: inline-flex;
     align-items: center;
@@ -3533,21 +3569,71 @@ form .wpicker__search input {
     height: 1.2rem;
   }
 
+  .editor__icon-btn:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
   .editor__icon-btn input {
     display: none;
   }
 
-  .editor__actionbar .btn {
-    height: 2.4rem;
-    padding: 0 1rem;
+  .editor__appbar-back {
+    color: var(--txt-link);
+  }
+
+  .editor__tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .editor__icon-btn--named .editor__tool-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
   }
 }
 
 /* Phones. */
 @media (max-width: 599px) {
-  .editor {
+  .editor__main {
     padding-left: 1rem;
     padding-right: 1rem;
+  }
+
+  /* The bar fits 375 wide in one row: icons alone, Save the one word, the
+   * state in small letters. */
+  .editor__appbar-in {
+    padding: 0 0.25rem 0 0;
+    gap: 0;
+  }
+
+  .editor__appbar .admin-state {
+    padding: 0 0.5em;
+    text-transform: none;
+  }
+
+  .editor__appbar .editor__bar-save {
+    min-width: 3.75rem;
+    padding: 0 0.625rem;
+  }
+
+  .editor__icon-btn--named .editor__tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .editor__icon-btn,
+  form label.editor__icon-btn {
+    width: 2.5rem;
+    padding: 0;
   }
 
   .editor__title-top {
@@ -3567,10 +3653,6 @@ form .wpicker__search input {
 
   .editor__pair {
     display: block;
-  }
-
-  .cm-image__thumb img {
-    max-height: 9rem;
   }
 
   /* The card: icon and words, then the settings and the buttons below. */
@@ -3610,7 +3692,8 @@ form .wpicker__search input {
   }
 }
 
-/* One pane: the picker is a sheet, as the keyboard and the thumb want it. */
+/* One pane: the picker is a sheet, as the keyboard and the thumb want it,
+ * at the bottom of the editor's box, so above the keyboard. */
 @media (max-width: 999px) {
   .wpicker-scrim--sheet {
     background-color: var(--scrim);
@@ -3619,9 +3702,9 @@ form .wpicker__search input {
   .wpicker--sheet {
     left: 0;
     right: 0;
-    bottom: calc(var(--kb, 0px));
+    bottom: 0;
     max-width: 40rem;
-    max-height: calc(100dvh - var(--safe-top) - var(--kb, 0px) - 2.5rem);
+    max-height: calc(100% - var(--safe-top) - 2.5rem);
     margin: 0 auto;
     border: 0;
     border-radius: 0.875rem 0.875rem 0 0;

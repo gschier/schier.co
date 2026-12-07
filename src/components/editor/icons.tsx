@@ -14,6 +14,9 @@ const PATHS = {
   plus: 'M8 2.5v11M2.5 8h11',
   search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.25 10.25 13.5 13.5',
   upload: 'M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3',
+  publish: 'M8 13.5V5M4.5 8.5 8 5l3.5 3.5M2.5 2.5h11',
+  unpublish: 'M8 2.5V11M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11',
+  sliders: 'M2.5 4.5h11M2.5 11.5h11M5.5 3v3M10.5 10v3',
 }
 
 export type IconName = keyof typeof PATHS

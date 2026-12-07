@@ -352,7 +352,9 @@ describe('the admin over HTTP, from a dev server', () => {
       // The text alone until CodeMirror takes over in the browser.
       assert.match(html, /<pre class="editor__loading"[^>]*>## A heading\n\nSome &lt;words&gt; &amp; more.\n<\/pre>/)
       assert.match(html, /class="editor__appbar"/)
-      assert.match(html, /class="editor__actionbar"/)
+      assert.match(html, /class="editor__tools"/)
+      assert.match(html, /class="editor__main"/)
+      assert.doesNotMatch(html, /editor__actionbar/, 'one bar, at the top')
       assert.match(html, /<details class="editor__other"/)
       assert.match(html, /<link rel="manifest" href="\/admin.webmanifest"/)
       assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes"/)

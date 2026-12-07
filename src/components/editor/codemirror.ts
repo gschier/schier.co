@@ -226,15 +226,49 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node
 }
 
+/// An image or video line's box, in pixels: the thumbnail's height, and the
+/// room around it (6 above, a gap of 4, the row under it of 24, and 10
+/// below; src/styles.css lays the parts out with the same numbers). The box
+/// is this tall from the moment it is drawn, whatever it holds or however
+/// long its picture takes, so scrolling past one never moves the text;
+/// CodeMirror is told the same height (estimatedHeight), so nothing moves
+/// when one comes into view either. In pixels, not rem, and the same at
+/// every width: the site's root size changes at 600 wide, and a window
+/// resized or a phone turned must leave the lines already drawn as tall as
+/// new ones.
+const THUMB_HEIGHT = 144
+const LINE_HEIGHT = THUMB_HEIGHT + 6 + 4 + 24 + 10
+
+/// An image line's box, its height fixed.
+function imageBox() {
+  const wrap = el('div', 'cm-image')
+  wrap.style.height = `${LINE_HEIGHT}px`
+  return wrap
+}
+
+/// The thumbnail's frame: its height fixed, as wide as the picture's shape
+/// once that is known, a neutral 4:3 until then.
+function frame(className = 'cm-image__thumb') {
+  const box = el('span', className)
+  box.style.height = `${THUMB_HEIGHT}px`
+  return box
+}
+
+/// Shapes [box] as [width] by [height].
+function shape(box: HTMLElement, width: number | null | undefined, height: number | null | undefined) {
+  if (width && height) box.style.aspectRatio = `${width} / ${height}`
+}
+
 /// The thumbnail, with the image's size once it has loaded unless
 /// [measure] is false (a small variant is not the image's size).
 function thumb(view: EditorView, src: string, alt: string, size?: HTMLElement, measure = true) {
-  const box = el('span', 'cm-image__thumb')
+  const box = frame()
   const img = el('img', '')
   img.alt = alt
   img.decoding = 'async'
   img.onload = () => {
     if (size && measure) size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`
+    if (!box.style.aspectRatio) shape(box, img.naturalWidth, img.naturalHeight)
     view.requestMeasure()
   }
   img.onerror = () => box.classList.add('cm-image__thumb--broken')
@@ -245,11 +279,12 @@ function thumb(view: EditorView, src: string, alt: string, size?: HTMLElement, m
 
 /// A video file's first frame, for one being uploaded.
 function videoThumb(view: EditorView, src: string) {
-  const box = el('span', 'cm-image__thumb')
+  const box = frame()
   const video = el('video', '')
   video.muted = true
   video.playsInline = true
   video.preload = 'metadata'
+  video.onloadedmetadata = () => shape(box, video.videoWidth, video.videoHeight)
   video.onloadeddata = () => view.requestMeasure()
   video.onerror = () => box.classList.add('cm-image__thumb--broken')
   video.src = src
@@ -276,17 +311,19 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.ro
 /// A stored image's thumbnail, a small variant of it (src/lib/media.ts),
 /// with its real size from the site.
 function storedImage(view: EditorView, url: string, key: string, alt: string, size: HTMLElement) {
+  const box = thumb(view, variantPath(key, 320, 'webp'), alt, size, false)
   void info(url).then((found) => {
     if (found?.width && found.height) size.textContent = `${found.width} × ${found.height}`
+    shape(box, found?.width, found?.height)
   })
-  return thumb(view, variantPath(key, 320, 'webp'), alt, size, false)
+  return box
 }
 
 /// A stored video's thumbnail: its poster once converted, or a box saying
 /// how its conversion is going, asked again every few seconds until it is
 /// done.
 function storedVideo(view: EditorView, wrap: HTMLElement, url: string, size: HTMLElement) {
-  const box = el('span', 'cm-image__thumb cm-image__thumb--video')
+  const box = frame('cm-image__thumb cm-image__thumb--video')
   let was: string | undefined
   const show = (found: MediaInfo | null) => {
     // Done converting since it was first shown: the preview is out of date.
@@ -294,6 +331,7 @@ function storedVideo(view: EditorView, wrap: HTMLElement, url: string, size: HTM
     was = found?.status
     box.replaceChildren()
     box.classList.remove('cm-image__thumb--pending')
+    shape(box, found?.width, found?.height)
     if (found?.status === 'ready' && found.poster) {
       const img = el('img', '')
       img.decoding = 'async'
@@ -355,10 +393,10 @@ class ImageWidget extends WidgetType {
     return other.alt === this.alt && other.url === this.url && other.pending?.id === this.pending?.id
   }
   get estimatedHeight() {
-    return 170
+    return LINE_HEIGHT
   }
   toDOM(view: EditorView) {
-    const wrap = el('div', 'cm-image')
+    const wrap = imageBox()
     if (this.pending) {
       uploading(view, wrap, this.pending)
       return wrap
@@ -384,10 +422,10 @@ class PendingWidget extends WidgetType {
     return other.upload.id === this.upload.id
   }
   get estimatedHeight() {
-    return 170
+    return LINE_HEIGHT
   }
   toDOM(view: EditorView) {
-    const wrap = el('div', 'cm-image')
+    const wrap = imageBox()
     uploading(view, wrap, this.upload)
     return wrap
   }
@@ -785,8 +823,8 @@ export type BodyOptions = {
   actions: ImageActions
   /// The id of the element that labels the body.
   labelledBy?: string
-  /// What covers the window's top and bottom edges (fixed bars, the
-  /// keyboard), so the cursor is kept clear of them.
+  /// How far to keep the cursor from the top and bottom of the space the
+  /// body scrolls in.
   margins?: () => { top: number; bottom: number } | null
   /// Where widget fences' cards are drawn.
   cards?: CardHost
@@ -833,6 +871,12 @@ export function createBody(options: BodyOptions): EditorView {
 export function revealCursor(view: EditorView) {
   view.focus()
   view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) })
+}
+
+/// Scrolls the least it takes to show the cursor, as when the space for the
+/// body shrinks under it (the on-screen keyboard coming up).
+export function keepCursorInView(view: EditorView) {
+  view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) })
 }
 
 /// Puts [text] in place of the whole body, as one step undo can take back.

@@ -17,17 +17,33 @@
 // publishes, checks the preview follows the cursor to a heading, goes full
 // screen, and reloads with an unsaved change to restore it from the
 // browser's copy. At phone size it switches Write and Preview from the
-// bottom bar, opens Other Fields as a sheet, shows a refusal over it and
-// saves from the bar. Last it opens the public post, deletes it,
-// signs out and deletes the user, so the database is left as it was (the
-// uploaded files are removed from ASSETS_DIR too).
+// top bar, opens Other Fields as a sheet from it, shows a refusal over it
+// and saves from the bar.
+//
+// Then a long post written on a phone (scripts/long-post.mjs: 22 photos,
+// a video, long captions, a long address, headings and a widget fence), in
+// Chromium and WebKit at 375 and 430 wide and on an iPad held upright: the
+// top bar holds every control in one row, and at every scroll position
+// through the post nothing is wider than the window, the page itself never
+// scrolls, the zoom stays at 1, and a paragraph on screen does not move
+// when the thumbnails around it finish loading (they are held back a
+// moment to make sure they load after it is measured). Every image line's
+// box is one height, uploading, loaded, processing or broken. At desktop
+// size the long post's lines stay inside the body, and the two panes and
+// the buttons under the body are where they were.
+//
+// Last it opens the public post, deletes it, signs out and deletes the
+// user, so the database is left as it was (the uploaded files are removed
+// from ASSETS_DIR too).
 //
 // Screenshots go to SHOTS_DIR (default shots/, gitignored): /login, the
 // list, and the editor at 1280 by 860 and 390 by 844, light and dark, with
-// the upload, full screen, Other Fields and the restore notice.
+// the upload, full screen, Other Fields and the restore notice, and the
+// long post at each phone and iPad size, top and middle.
 //
-// The browser is Playwright's headless shell (never Google Chrome.app; see
-// AGENTS.md), one at a time, closed however the run ends.
+// The browsers are Playwright's Chromium headless shell (never Google
+// Chrome.app; see AGENTS.md) and its WebKit, one at a time, closed however
+// the run ends.
 
 import assert from 'node:assert/strict'
 import { mkdirSync, readdirSync, rmSync } from 'node:fs'
@@ -36,7 +52,8 @@ import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import bcrypt from 'bcryptjs'
 import pg from 'pg'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
+import { longPost } from './long-post.mjs'
 
 const [BASE = 'http://localhost:3200'] = process.argv.slice(2)
 const root = new URL('..', import.meta.url).pathname
@@ -139,6 +156,7 @@ try {
 }
 const errors = []
 let created = null
+let longId = null
 const uploads = []
 let current = null
 let signedOut = false
@@ -153,6 +171,9 @@ async function context(mode, size = DESKTOP, mobile = false) {
   page.on('console', (m) => {
     // The admin is a 404 once signed out, which the check asks for.
     if (m.type() !== 'error' || (signedOut && /status of 404/.test(m.text()))) return
+    // The long post's widget is a published version, which is in the
+    // bucket, not in local storage; its preview says it did not load.
+    if (/\/media\/widgets\//.test(`${m.location()?.url ?? ''} ${m.text()}`)) return
     errors.push(`${mode} console: ${m.text()}`)
   })
   page.on('dialog', (d) => d.accept())
@@ -514,20 +535,21 @@ try {
   await dark.ctx.close()
   step('desktop screenshots taken, light and dark')
 
-  // The phone: one pane, the bottom bar, Other Fields as a sheet.
+  // The phone: one pane, the one bar at the top, Other Fields as a sheet.
   for (const mode of ['light', 'dark']) {
     const phone = await context(mode, PHONE, true)
     await phone.ctx.addCookies([{ ...cookie }])
     await phone.page.goto(`${BASE}/admin/edit/${created}`)
     await ready(phone.page)
     const p = phone.page
-    const bar = p.locator('.editor__actionbar')
+    const bar = p.locator('.editor__appbar')
     await bar.waitFor()
     assert.equal(await p.locator('.editor__pane--preview').isVisible(), false, 'one pane: the preview is hidden while writing')
     assert.equal(await p.locator('.top-nav').isVisible(), false, "the site's nav is gone")
     assert.equal(await p.locator('.editor__actions').isVisible(), false, 'the buttons under the body give way to the bar')
+    assert.equal(await p.locator('.editor__other > summary').isVisible(), false, 'Other Fields opens from the bar')
     const box = await bar.boundingBox()
-    assert.ok(Math.abs(box.y + box.height - PHONE.height) < 2, 'the bar sits at the bottom of the window')
+    assert.ok(Math.abs(box.y) < 1, 'the bar sits at the top of the window')
     await shot(p, `editor-390-${mode}`)
 
     await bar.getByRole('button', { name: 'Preview' }).click()
@@ -536,22 +558,28 @@ try {
     await bar.getByRole('button', { name: 'Write' }).waitFor()
     await p.waitForTimeout(300)
     await shot(p, `editor-390-${mode}-preview`)
+    // Other Fields opens from the bar in Preview too.
+    await bar.getByRole('button', { name: 'Other Fields' }).click()
+    await p.locator('.editor__sheet').waitFor()
+    await p.locator('.editor__sheet').getByRole('button', { name: 'Done' }).click()
+    await p.locator('.editor__sheet').waitFor({ state: 'hidden' })
     await bar.getByRole('button', { name: 'Write' }).click()
     await p.locator('.editor .cm-content').waitFor()
     if (mode === 'light') {
       // Back from Preview, the cursor is where it was, in view.
       await cursorAt(p, 'The end.')
       await bar.getByRole('button', { name: 'Preview' }).click()
-      await p.evaluate(() => window.scrollTo(0, 0))
+      await p.evaluate(() => document.querySelector('.editor__main').scrollTo(0, 0))
       await bar.getByRole('button', { name: 'Write' }).click()
       await p.waitForFunction(() => {
         const line = [...document.querySelectorAll('.editor .cm-line')].find((l) => l.textContent.startsWith('The end.'))
         const top = line?.getBoundingClientRect().top
-        return top !== undefined && top > 0 && top < window.innerHeight - 60
+        const below = document.querySelector('.editor__appbar').getBoundingClientRect().bottom
+        return top !== undefined && top > below && top < window.innerHeight - 40
       })
     }
 
-    await p.locator('.editor__other > summary').click()
+    await bar.getByRole('button', { name: 'Other Fields' }).click()
     const sheet = p.locator('.editor__sheet')
     await sheet.waitFor()
     assert.equal(await sheet.evaluate((el) => getComputedStyle(el).position), 'fixed', 'Other Fields opens as a sheet')
@@ -576,13 +604,15 @@ try {
     assert.equal(await sheet.isVisible(), false, 'Done closes the sheet')
     if (mode === 'light') {
       const notice = await p.locator('.editor__message').boundingBox()
-      const top = (await bar.boundingBox()).y
-      assert.ok(notice.y + notice.height <= top, 'the refusal sits above the bar')
+      const under = await bar.boundingBox()
+      assert.ok(notice.y >= under.y + under.height && notice.y < under.y + under.height + 20, 'the refusal sits just under the bar')
       await shot(p, `editor-390-${mode}-refusal`)
       await p.locator('.editor__message').getByRole('button', { name: 'Close' }).click()
       assert.equal(await p.locator('.editor__message').count(), 0)
     }
-    assert.ok((await p.locator('.editor__body').boundingBox()).height > PHONE.height, 'the body is as long as the post, and the page scrolls')
+    assert.ok((await p.locator('.editor__body').boundingBox()).height > PHONE.height, 'the body is as long as the post')
+    const scrolls = await p.evaluate(() => ({ page: document.scrollingElement.scrollHeight - window.innerHeight, main: document.querySelector('.editor__main').scrollHeight - document.querySelector('.editor__main').clientHeight }))
+    assert.ok(scrolls.page <= 0 && scrolls.main > 0, `the page never scrolls, what is under the bar does (${JSON.stringify(scrolls)})`)
 
     if (mode === 'light') {
       await p.locator('.editor .cm-content').tap()
@@ -596,7 +626,210 @@ try {
     await phone.ctx.close()
     current = page
   }
-  step('phone, light and dark: one pane, the bottom bar flips Write and Preview and saves, Other Fields is a sheet holding View, Unlist, Delete and the newsletter')
+  step('phone, light and dark: one pane, the top bar flips Write and Preview and saves, Other Fields is a sheet holding View, Unlist, Delete and the newsletter, and only what is under the bar scrolls')
+
+  // A long post written on a phone, published so its state is the widest.
+  const long = await longPost(ctx.request, BASE)
+  uploads.push(...long.keys)
+  await page.goto(`${BASE}/admin/new`)
+  await ready(page)
+  await page.fill('#i-title', `Long Post Check ${Date.now()}`)
+  await page.evaluate((text) => {
+    const view = document.querySelector('.editor .cm-content').cmTile.root.view
+    view.dispatch({ changes: { from: 0, insert: text } })
+  }, long.markdown)
+  await page.locator('.editor__actions .editor__save', { hasText: 'Create' }).click()
+  await page.waitForFunction(() => /\/admin\/edit\/pst_/.test(location.pathname))
+  longId = new URL(page.url()).pathname.split('/').pop()
+  await page.locator('.editor__actions .editor__save', { hasText: 'Saved' }).waitFor()
+  await page.locator('.editor__actions').getByRole('button', { name: 'Publish' }).click()
+  await page.getByText('Published and dated now').waitFor()
+  assert.equal((await database.query('SELECT content FROM blog_posts WHERE id = $1', [longId])).rows[0].content, long.markdown)
+  step(`a long post of ${long.keys.length - 1} photos and a video, saved and published as ${longId}`)
+
+  // At desktop size its lines stay inside the body: nothing scrolls sideways.
+  await page.waitForTimeout(500)
+  const sideways = await page.evaluate(() => {
+    const scroller = document.querySelector('.editor .cm-scroller')
+    return { scroller: scroller.scrollWidth - scroller.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+  })
+  assert.deepEqual(sideways, { scroller: 0, page: 0 }, 'nothing in the desktop body is wider than it')
+  assert.equal(await page.locator('.editor__appbar').isVisible(), false, 'two panes: no top bar')
+  assert.ok(await page.locator('.editor__actions .editor__save').isVisible(), 'two panes: the buttons under the body')
+  step('desktop: the long post scrolls only up and down, with the buttons under the body as before')
+
+  const SIZES = [
+    { name: 'phone 375', viewport: { width: 375, height: 667 }, mobile: true },
+    { name: 'phone 430', viewport: { width: 430, height: 932 }, mobile: true },
+    { name: 'iPad upright', viewport: { width: 768, height: 1024 }, mobile: true },
+  ]
+  for (const [engine, type] of [
+    ['chromium', chromium],
+    ['webkit', webkit],
+  ]) {
+    const other = engine === 'chromium' ? browser : await type.launch({ headless: true })
+    try {
+      for (const size of SIZES) {
+        const ctx2 = await other.newContext({ viewport: size.viewport, deviceScaleFactor: 2, isMobile: size.mobile, hasTouch: true })
+        await ctx2.addCookies([{ ...cookie }])
+        const p = await ctx2.newPage()
+        current = p
+        p.on('pageerror', (e) => errors.push(`${engine} ${size.name}: ${e.message}`))
+        // The thumbnails are held back a moment, so they load after the
+        // text around them has been measured.
+        await p.route('**/media/variants/**', async (route) => {
+          await new Promise((r) => setTimeout(r, 400))
+          await route.continue()
+        })
+        await p.goto(`${BASE}/admin/edit/${longId}`)
+        await ready(p)
+        const label = `${engine}-${size.viewport.width}`
+
+        // The bar: every control in one row inside the window, each one 40
+        // by 40 at least, Save the one button, with the widest words it says.
+        const row = async () =>
+          p.evaluate(() => {
+            const bar = document.querySelector('.editor__appbar-in')
+            const parts = [...bar.querySelectorAll('.editor__icon-btn, .editor__bar-save, .admin-state')].map((el) => {
+              const r = el.getBoundingClientRect()
+              return { name: el.title || el.textContent.trim(), left: r.left, right: r.right, top: r.top, width: r.width, height: r.height, target: !el.classList.contains('admin-state') }
+            })
+            return { parts, width: window.innerWidth, barHeight: bar.getBoundingClientRect().height }
+          })
+        for (const saying of [null, 'Saving…', 'Create']) {
+          if (saying) await p.evaluate((saying) => (document.querySelector('.editor__bar-save').textContent = saying), saying)
+          const { parts, width } = await row()
+          assert.equal(parts.length, 8, `${label}: back, the state, Preview, Insert widget, Image, Other Fields, Publish and Save`)
+          const middle = parts[0].top + parts[0].height / 2
+          for (const part of parts) {
+            assert.ok(Math.abs(part.top + part.height / 2 - middle) < 1.5, `${label}: ${part.name} is in the one row`)
+            assert.ok(part.left >= 0 && part.right <= width + 0.5, `${label}: ${part.name} is inside the window (${part.left}-${part.right} of ${width})`)
+            if (part.target) assert.ok(part.width >= 40 && part.height >= 40, `${label}: ${part.name} is at least 40 by 40 (${part.width} by ${part.height})`)
+          }
+          for (let i = 1; i < parts.length; i++) assert.ok(parts[i].left >= parts[i - 1].right - 0.5, `${label}: ${parts[i].name} does not overlap ${parts[i - 1].name}`)
+          // Published, the widest state, is whole beside Saved (it may be
+          // cut short for the moment Save says Saving…).
+          if (!saying) assert.ok(await p.evaluate(() => { const pill = document.querySelector('.editor__appbar .admin-state'); return pill.scrollWidth <= pill.clientWidth }), `${label}: the state is not cut short`)
+        }
+        await p.reload()
+        await ready(p)
+        await shot(p, `long-${label}-top`)
+
+        // Through the whole post: nothing wider than the window, the page
+        // never scrolled, the zoom at 1, and the text still as the
+        // thumbnails come in.
+        const walked = await p.evaluate(async () => {
+          const frames = (n = 2) => new Promise((r) => { const go = () => (n-- ? requestAnimationFrame(go) : r()); go() })
+          const main = document.querySelector('.editor__main')
+          const barBottom = document.querySelector('.editor__appbar').getBoundingClientRect().bottom
+          const problems = []
+          let steps = 0
+          let moved = 0
+          for (let y = 0; ; y += Math.round(main.clientHeight * 0.7)) {
+            main.scrollTop = y
+            await frames(3)
+            steps++
+            const doc = document.documentElement
+            if (doc.scrollWidth !== doc.clientWidth) problems.push(`at ${y}: the page is ${doc.scrollWidth} wide in ${doc.clientWidth}`)
+            if (main.scrollWidth !== main.clientWidth) problems.push(`at ${y}: the scroller is ${main.scrollWidth} wide in ${main.clientWidth}`)
+            if (window.scrollX || window.scrollY) problems.push(`at ${y}: the page scrolled to ${window.scrollX},${window.scrollY}`)
+            if (window.visualViewport && window.visualViewport.scale !== 1) problems.push(`at ${y}: zoom ${window.visualViewport.scale}`)
+            const line = [...document.querySelectorAll('.editor .cm-line')].find((l) => {
+              const r = l.getBoundingClientRect()
+              return r.top > barBottom && r.bottom < window.innerHeight && l.textContent.length > 30
+            })
+            const pending = () => [...document.querySelectorAll('.editor .cm-image img')].filter((img) => {
+              const r = img.getBoundingClientRect()
+              return r.bottom > 0 && r.top < window.innerHeight && !img.complete
+            })
+            if (line && pending().length) {
+              const before = line.getBoundingClientRect().top
+              const until = Date.now() + 4000
+              while (pending().length && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+              await frames(3)
+              const after = line.getBoundingClientRect().top
+              moved++
+              if (Math.abs(after - before) > 0.5) problems.push(`at ${y}: "${line.textContent.slice(0, 30)}" moved ${after - before}px as thumbnails loaded`)
+            }
+            const heights = new Set([...document.querySelectorAll('.editor .cm-image')].map((el) => el.getBoundingClientRect().height))
+            if (heights.size > 1) problems.push(`at ${y}: image lines of heights ${[...heights].join(', ')}`)
+            if (y >= main.scrollHeight - main.clientHeight) break
+          }
+          return { problems, steps, moved }
+        })
+        assert.deepEqual(walked.problems, [], `${label}: through the long post`)
+        assert.ok(walked.moved >= 3, `${label}: thumbnails were seen loading under a measured paragraph (${walked.moved} times)`)
+        await p.evaluate(() => (document.querySelector('.editor__main').scrollTop = document.querySelector('.editor__main').scrollHeight * 0.3))
+        await p.waitForTimeout(800)
+        await shot(p, `long-${label}-middle`)
+
+        if (engine === 'chromium' && size.viewport.width === 375) {
+          // Turned sideways: the lines drawn before are as tall as new ones.
+          await p.setViewportSize({ width: 700, height: 375 })
+          const turned = await p.evaluate(async () => {
+            const main = document.querySelector('.editor__main')
+            const heights = new Set()
+            for (let y = 0; y <= main.scrollHeight; y += main.clientHeight) {
+              main.scrollTop = y
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+              for (const el of document.querySelectorAll('.editor .cm-image')) heights.add(el.getBoundingClientRect().height)
+            }
+            return [...heights]
+          })
+          assert.equal(turned.length, 1, `turned sideways, every image line is one height (${turned.join(', ')})`)
+          await p.setViewportSize(size.viewport)
+          step(`${label}: turned sideways, every image line is still ${turned[0]}px`)
+
+          // Uploading and broken image lines are as tall as a loaded one.
+          let release
+          const held = new Promise((r) => (release = r))
+          await p.route('**/api/admin/upload', async (route) => {
+            await held
+            await route.continue()
+          })
+          await cursorAt(p, 'That is the board.')
+          await p.evaluate((bytes) => {
+            const view = document.querySelector('.editor .cm-content').cmTile.root.view
+            view.dispatch({ changes: { from: view.state.doc.length, insert: '\n![missing](/static/editor-check-missing.png)\n' } })
+            const data = new DataTransfer()
+            data.items.add(new File([new Uint8Array(bytes)], 'held.png', { type: 'image/png' }))
+            document.querySelector('.editor .cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+          }, [...png(120, 240)])
+          await p.waitForSelector('.cm-image--uploading')
+          await p.waitForSelector('.cm-image__thumb--broken')
+          await p.locator('.cm-image--uploading').scrollIntoViewIfNeeded()
+          const heights = await p.evaluate(() => {
+            const of = (sel) => document.querySelector(sel).closest('.cm-image').getBoundingClientRect().height
+            return { uploading: of('.cm-image--uploading .cm-image__thumb'), broken: of('.cm-image__thumb--broken'), loaded: of('.cm-image:not(.cm-image--uploading) img[src^="/media/variants/"]') }
+          })
+          assert.ok(heights.uploading === heights.loaded && heights.broken === heights.loaded, `uploading, broken and loaded image lines are one height (${JSON.stringify(heights)})`)
+          await shot(p, `long-${label}-uploading`)
+          await p.evaluate(() => document.querySelector('.cm-image__cancel').click())
+          release()
+          await p.unroute('**/api/admin/upload')
+          step(`${label}: an uploading and a broken image line are as tall as a loaded one (${heights.loaded}px)`)
+        }
+        await ctx2.close()
+        current = page
+        step(`${engine} ${size.name}: the bar holds every control in one row; through the post (${walked.steps} places) nothing wider than the window, the page never scrolled, zoom 1, and text held still as thumbnails loaded ${walked.moved} times`)
+      }
+    } finally {
+      if (other !== browser) await other.close()
+    }
+  }
+  await page.goto(`${BASE}/admin/edit/${created}`)
+  await database.query('DELETE FROM blog_posts WHERE id = $1', [longId])
+  longId = null
+  // The video's conversion done, so nothing is written after the clean-up.
+  const video = long.keys.find((k) => k.startsWith('video/'))
+  for (let tries = 0; tries < 120; tries++) {
+    const { rows } = await database.query('SELECT status FROM media WHERE key = $1', [video])
+    if (rows[0]?.status !== 'processing') break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  const { rows: made } = await database.query('SELECT poster, source FROM media WHERE key = $1', [video])
+  for (const row of made) uploads.push(...[row.poster, row.source].filter(Boolean))
+  step('the long post deleted')
 
   // The public post, as a reader sees it.
   const reader = await browser.newContext({ viewport: DESKTOP })
@@ -646,6 +879,9 @@ try {
     console.error(`at ${current.url()}; screenshot in ${join(out, 'editor-check-failed.png')}`)
   }
 } finally {
+  if (longId) {
+    await database.query('DELETE FROM blog_posts WHERE id = $1', [longId]).catch((error) => console.error(`left behind: post ${longId} (${error.message})`))
+  }
   if (created) {
     await database.query('DELETE FROM blog_posts WHERE id = $1', [created]).catch((error) => console.error(`left behind: post ${created} (${error.message})`))
   }

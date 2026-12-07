@@ -19,8 +19,10 @@
 //   on a line, opens the picker; on the dev server, Prepare for publish
 //   publishes the post's local builds and pins the versions.
 // On a wide window the body and the preview are side by side and fill it;
-// on an iPad held upright or a phone one shows at a time, with a bar at the
-// bottom (riding above the on-screen keyboard) and Other Fields as a sheet.
+// on an iPad held upright or a phone one shows at a time, in a box the size
+// of what the window shows above the on-screen keyboard: one bar at the top
+// holding every action, the body (or the preview) scrolling under it, and
+// Other Fields as a sheet.
 // Saving keeps you on the page (Cmd or Ctrl-S too); the first save of a new
 // post gives the page its /admin/edit/{id} address. Every change is kept in
 // the browser until it is saved (src/components/editor/draft.ts). Leaving
@@ -230,6 +232,7 @@ export function Editor({ data }: { data: EditorData }) {
   const body = useRef<EditorView | null>(null)
   const cm = useRef<Body | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const main = useRef<HTMLDivElement>(null)
   const article = useRef<HTMLElement>(null)
   const replacing = useRef<number | null>(null)
   const replacer = useRef<HTMLInputElement>(null)
@@ -271,14 +274,9 @@ export function Editor({ data }: { data: EditorData }) {
       doc: current.current.content,
       parent,
       labelledBy: 'l-content',
-      // One pane: the app bar above, and the bottom bar (with the keyboard
-      // under it) below.
-      margins: () => {
-        if (!window.matchMedia(ONE_PANE).matches) return null
-        const top = document.querySelector('.editor__appbar')?.getBoundingClientRect().bottom ?? 0
-        const bar = document.querySelector('.editor__actionbar')?.getBoundingClientRect().top
-        return { top: top + 8, bottom: bar === undefined ? 0 : window.innerHeight - bar + 8 }
-      },
+      // One pane: the body scrolls under the bar and ends at the keyboard;
+      // the cursor keeps a little clear of both.
+      margins: () => (window.matchMedia(ONE_PANE).matches ? { top: 8, bottom: 24 } : null),
       onChange: (text) => setFields((f) => (f.content === text ? f : { ...f, content: text })),
       onCursor: (state) => follow(mod.headingAt(state, state.selection.main.head)),
       onFiles: (files, pos) => void mod.uploadImages(editor, files, pos, upload, fail),
@@ -354,19 +352,32 @@ export function Editor({ data }: { data: EditorData }) {
     return () => query.removeEventListener('change', read)
   }, [])
 
-  // The on-screen keyboard's height, so the bottom bar rides above it.
+  // One pane: the editor is a fixed box the size and place of what the
+  // window shows (src/styles.css), so with the on-screen keyboard up it ends
+  // at the keyboard, its bar stays at the top, and only the body scrolls,
+  // however iOS moves the page to show the cursor. When the box shrinks
+  // under the cursor, the body brings it back into view.
   useEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
     const root = document.documentElement
-    const measure = () => root.style.setProperty('--kb', `${Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))}px`)
-    measure()
-    viewport.addEventListener('resize', measure)
-    viewport.addEventListener('scroll', measure)
+    let height = viewport.height
+    const fit = () => {
+      root.style.setProperty('--view-h', `${viewport.height}px`)
+      root.style.setProperty('--view-top', `${viewport.offsetTop}px`)
+      const shrank = viewport.height < height
+      height = viewport.height
+      const editor = body.current
+      if (shrank && editor?.hasFocus && window.matchMedia(ONE_PANE).matches) requestAnimationFrame(() => cm.current?.keepCursorInView(editor))
+    }
+    fit()
+    viewport.addEventListener('resize', fit)
+    viewport.addEventListener('scroll', fit)
     return () => {
-      viewport.removeEventListener('resize', measure)
-      viewport.removeEventListener('scroll', measure)
-      root.style.removeProperty('--kb')
+      viewport.removeEventListener('resize', fit)
+      viewport.removeEventListener('scroll', fit)
+      root.style.removeProperty('--view-h')
+      root.style.removeProperty('--view-top')
     }
   }, [])
 
@@ -488,13 +499,10 @@ export function Editor({ data }: { data: EditorData }) {
     unaligned.current = heading.current >= 0 && !target
     if (unaligned.current) return
     const behavior = smooth ? 'smooth' : 'instant'
-    if (window.matchMedia(ONE_PANE).matches) {
-      // One pane: the page scrolls, under the app bar.
-      const bar = document.querySelector<HTMLElement>('.editor__appbar')?.offsetHeight ?? 0
-      window.scrollTo({ top: target ? target.getBoundingClientRect().top + window.scrollY - bar - 12 : 0, behavior })
-    } else {
-      box.scrollTo({ top: target ? target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 12 : 0, behavior })
-    }
+    // One pane: the preview scrolls with the rest, under the bar.
+    const scrolls = window.matchMedia(ONE_PANE).matches ? main.current : box
+    if (!scrolls) return
+    scrolls.scrollTo({ top: target ? target.getBoundingClientRect().top - scrolls.getBoundingClientRect().top + scrolls.scrollTop - 12 : 0, behavior })
   }
 
   /// The preview follows the cursor from heading to heading.
@@ -747,6 +755,13 @@ export function Editor({ data }: { data: EditorData }) {
     },
   })
 
+  /// Opens Other Fields from the bar, the keyboard put away first so the
+  /// sheet is seen whole.
+  function openOther() {
+    body.current?.contentDOM.blur()
+    setOther(true)
+  }
+
   function toggleTag(tag: string) {
     set('tags', fields.tags.includes(tag) ? fields.tags.filter((t) => t !== tag) : [...fields.tags, tag])
   }
@@ -812,265 +827,273 @@ export function Editor({ data }: { data: EditorData }) {
           save()
         }}
       >
-        {/* One pane: the way back and the post's state, at the top. */}
+        {/* One pane: the one bar, at the top, holding the way back, the
+            post's state and every action; icons where the width is short. */}
         <div className="editor__appbar">
           <div className="editor__appbar-in">
-            <a href={adminLinks.drafts} className="editor__back">
+            <a href={adminLinks.drafts} className="editor__icon-btn editor__icon-btn--named editor__appbar-back" title="Posts">
               <Ico name="back" />
-              Posts
+              <span className="editor__tool-label">Posts</span>
             </a>
             {pill}
+            <div className="editor__tools" inert={!!kept}>
+              <button type="button" className="editor__icon-btn editor__icon-btn--named" title={view === 'write' ? 'Preview' : 'Write'} onClick={() => setView(view === 'write' ? 'preview' : 'write')}>
+                <Ico name={view === 'write' ? 'eye' : 'pencil'} />
+                <span className="editor__tool-label">{view === 'write' ? 'Preview' : 'Write'}</span>
+              </button>
+              <button type="button" className="editor__icon-btn" title="Insert widget" disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={insertWidget}>
+                <Ico name="widget" />
+                <span className="editor__tool-label">Insert widget</span>
+              </button>
+              <label className="editor__icon-btn" title="Upload an image or video">
+                <Ico name="image" />
+                <span className="editor__tool-label">Upload image</span>
+                <input type="file" accept={ACCEPT_MEDIA} multiple onChange={(e) => pickImages(e, uploadToBody)} />
+              </label>
+              <button type="button" className="editor__icon-btn" title="Other Fields" aria-expanded={other} onClick={openOther}>
+                <Ico name="sliders" />
+                <span className="editor__tool-label">Other Fields</span>
+              </button>
+              <button type="button" className="editor__icon-btn editor__icon-btn--named" title={saved?.published ? 'Unpublish' : 'Publish'} disabled={!can} onClick={publish}>
+                <Ico name={saved?.published ? 'unpublish' : 'publish'} />
+                <span className="editor__tool-label">{saved?.published ? 'Unpublish' : 'Publish'}</span>
+              </button>
+              <button type="button" className={`btn editor__save editor__bar-save${clean ? ' editor__save--clean' : ''}`} disabled={!can} onClick={save}>
+                {busy === 'save' ? 'Saving…' : !saved ? 'Create' : dirty ? 'Save' : 'Saved'}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="editor__title">
-          <div className="editor__title-top">
-            <label htmlFor="i-title">Title</label>
-            {pill}
-            <a href={adminLinks.drafts} className="editor__back">
-              <Ico name="back" />
-              All posts
-            </a>
-          </div>
-          <input id="i-title" name="title" type="text" value={fields.title} placeholder="My Blog Post" autoFocus={!saved} readOnly={!!kept} onChange={(e) => set('title', e.target.value)} />
-        </div>
-
-        {kept && (
-          <div className="notice notice--info editor__kept" role="status">
-            <p>This browser kept changes from {keptAt(kept.at)} that were not saved. Restore or discard them to go on writing.</p>
-            <div>
-              <button type="button" className="btn btn--sm" onClick={restore}>
-                Restore
-              </button>
-              <button type="button" className="btn btn--sm btn--gray" onClick={discard}>
-                Discard
-              </button>
+        {/* What scrolls on one pane: everything under the bar. On two panes
+            it is not a box of its own. */}
+        <div ref={main} className="editor__main">
+          <div className="editor__title">
+            <div className="editor__title-top">
+              <label htmlFor="i-title">Title</label>
+              {pill}
+              <a href={adminLinks.drafts} className="editor__back">
+                <Ico name="back" />
+                All posts
+              </a>
             </div>
+            <input id="i-title" name="title" type="text" value={fields.title} placeholder="My Blog Post" autoFocus={!saved} readOnly={!!kept} onChange={(e) => set('title', e.target.value)} />
           </div>
-        )}
 
-        {data.dev && devPins.length > 0 && !kept && (
-          <div className="notice notice--info editor__kept editor__prepare" role="status">
-            <p>
-              This post runs the local {devPins.length === 1 ? 'build' : 'builds'} of {devPins.map((name, i) => [i > 0 && ', ', <code key={name}>{name}@dev</code>])}, which only the dev server has.
-              Prepare for publish publishes {devPins.length === 1 ? 'it' : 'each'} and pins the new version.
-            </p>
-            <div>
-              <button type="button" className="btn btn--sm" disabled={!!busy} onClick={prepare}>
-                {busy === 'prepare' ? 'Publishing…' : 'Prepare for publish'}
-              </button>
+          {kept && (
+            <div className="notice notice--info editor__kept" role="status">
+              <p>This browser kept changes from {keptAt(kept.at)} that were not saved. Restore or discard them to go on writing.</p>
+              <div>
+                <button type="button" className="btn btn--sm" onClick={restore}>
+                  Restore
+                </button>
+                <button type="button" className="btn btn--sm btn--gray" onClick={discard}>
+                  Discard
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Nothing can be changed while a kept copy waits for Restore or
-            Discard, so no change goes unkept. */}
-        <details className="editor__other" open={other} inert={!!kept} onToggle={(e) => setOther(e.currentTarget.open)}>
-          <summary>
-            <Ico name="chevron" />
-            <span className="editor__other-name">Other Fields</span>
-            <span className="editor__other-said">{said}</span>
-          </summary>
-          <div className="editor__scrim" onClick={() => setOther(false)} />
-          <div className="editor__sheet" role={onePane ? 'dialog' : undefined} aria-label={onePane ? 'Other Fields' : undefined}>
-            <div className="editor__sheet-head">
-              <span className="editor__grabber" />
-              <h2>Other Fields</h2>
-              <button type="button" onClick={() => setOther(false)}>
-                Done
-              </button>
+          {data.dev && devPins.length > 0 && !kept && (
+            <div className="notice notice--info editor__kept editor__prepare" role="status">
+              <p>
+                This post runs the local {devPins.length === 1 ? 'build' : 'builds'} of {devPins.map((name, i) => [i > 0 && ', ', <code key={name}>{name}@dev</code>])}, which only the dev server has.
+                Prepare for publish publishes {devPins.length === 1 ? 'it' : 'each'} and pins the new version.
+              </p>
+              <div>
+                <button type="button" className="btn btn--sm" disabled={!!busy} onClick={prepare}>
+                  {busy === 'prepare' ? 'Publishing…' : 'Prepare for publish'}
+                </button>
+              </div>
             </div>
-            <div className="editor__fields">
-              <div className="form-row f-slug">
-                <label htmlFor="i-slug">Slug</label>
-                <input
-                  id="i-slug"
-                  name="slug"
-                  type="text"
-                  value={fields.slug}
-                  placeholder="Made from the title when empty"
-                  readOnly={!!saved?.published}
-                  title={saved?.published ? 'A published post keeps its slug; unpublish it to change it' : undefined}
-                  onChange={(e) => set('slug', e.target.value)}
-                />
-                {saved?.published && <small className="editor__hint">Published, so the slug stays; unpublish to change it.</small>}
+          )}
+
+          {/* Nothing can be changed while a kept copy waits for Restore or
+              Discard, so no change goes unkept. */}
+          <details className="editor__other" open={other} inert={!!kept} onToggle={(e) => setOther(e.currentTarget.open)}>
+            <summary>
+              <Ico name="chevron" />
+              <span className="editor__other-name">Other Fields</span>
+              <span className="editor__other-said">{said}</span>
+            </summary>
+            <div className="editor__scrim" onClick={() => setOther(false)} />
+            <div className="editor__sheet" role={onePane ? 'dialog' : undefined} aria-label={onePane ? 'Other Fields' : undefined}>
+              <div className="editor__sheet-head">
+                <span className="editor__grabber" />
+                <h2>Other Fields</h2>
+                <button type="button" onClick={() => setOther(false)}>
+                  Done
+                </button>
               </div>
-              <div className="form-row f-summary">
-                <label htmlFor="i-summary">Summary</label>
-                <input id="i-summary" name="summary" type="text" value={fields.summary} placeholder="The opening paragraph when empty" onChange={(e) => set('summary', e.target.value)} />
-              </div>
-              <div className="form-row f-tags">
-                <label>Tags</label>
-                <div className="checkbox-buttons">
-                  {tagsShown.map((tag) => (
-                    <div key={tag} className="checkbox-buttons__button">
-                      <input type="checkbox" id={`tag-${tag}`} name="tags" value={tag} checked={fields.tags.includes(tag)} onChange={() => toggleTag(tag)} />
-                      <label htmlFor={`tag-${tag}`}>{tag}</label>
-                    </div>
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  className="editor__new-tag"
-                  aria-label="New tags"
-                  value={newTag}
-                  placeholder="Another tag, then Enter"
-                  onChange={(e) => (e.target.value.endsWith(',') ? addTags(e.target.value) : setNewTag(e.target.value))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      addTags(newTag)
-                    }
-                  }}
-                  onBlur={() => addTags(newTag)}
-                />
-              </div>
-              <div className="form-row f-image">
-                <label htmlFor="i-image">Social Image</label>
-                <div className="editor__image-field">
-                  {fields.image && <img className="editor__image-thumb" src={thumbnail(fields.image)} alt="" />}
+              <div className="editor__fields">
+                <div className="form-row f-slug">
+                  <label htmlFor="i-slug">Slug</label>
                   <input
-                    id="i-image"
-                    name="image"
+                    id="i-slug"
+                    name="slug"
                     type="text"
-                    value={fields.image}
-                    placeholder="A URL, or paste or drop an image here"
-                    onChange={(e) => set('image', e.target.value)}
-                    {...imageEvents(uploadToImage)}
+                    value={fields.slug}
+                    placeholder="Made from the title when empty"
+                    readOnly={!!saved?.published}
+                    title={saved?.published ? 'A published post keeps its slug; unpublish it to change it' : undefined}
+                    onChange={(e) => set('slug', e.target.value)}
+                  />
+                  {saved?.published && <small className="editor__hint">Published, so the slug stays; unpublish to change it.</small>}
+                </div>
+                <div className="form-row f-summary">
+                  <label htmlFor="i-summary">Summary</label>
+                  <input id="i-summary" name="summary" type="text" value={fields.summary} placeholder="The opening paragraph when empty" onChange={(e) => set('summary', e.target.value)} />
+                </div>
+                <div className="form-row f-tags">
+                  <label>Tags</label>
+                  <div className="checkbox-buttons">
+                    {tagsShown.map((tag) => (
+                      <div key={tag} className="checkbox-buttons__button">
+                        <input type="checkbox" id={`tag-${tag}`} name="tags" value={tag} checked={fields.tags.includes(tag)} onChange={() => toggleTag(tag)} />
+                        <label htmlFor={`tag-${tag}`}>{tag}</label>
+                      </div>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    className="editor__new-tag"
+                    aria-label="New tags"
+                    value={newTag}
+                    placeholder="Another tag, then Enter"
+                    onChange={(e) => (e.target.value.endsWith(',') ? addTags(e.target.value) : setNewTag(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addTags(newTag)
+                      }
+                    }}
+                    onBlur={() => addTags(newTag)}
                   />
                 </div>
-                {uploading > 0 && <small className="editor__hint">Uploading&hellip;</small>}
-              </div>
-              <div className="editor__pair">
-                <div className="form-row f-date">
-                  <label htmlFor="i-date">Date, UTC</label>
-                  <input id="i-date" name="date" type="datetime-local" value={fields.date} onChange={(e) => set('date', e.target.value)} />
-                  <small className="editor__hint">{saved?.published ? 'When it was published.' : 'A draft is dated when saved; publishing dates it now.'}</small>
+                <div className="form-row f-image">
+                  <label htmlFor="i-image">Social Image</label>
+                  <div className="editor__image-field">
+                    {fields.image && <img className="editor__image-thumb" src={thumbnail(fields.image)} alt="" />}
+                    <input
+                      id="i-image"
+                      name="image"
+                      type="text"
+                      value={fields.image}
+                      placeholder="A URL, or paste or drop an image here"
+                      onChange={(e) => set('image', e.target.value)}
+                      {...imageEvents(uploadToImage)}
+                    />
+                  </div>
+                  {uploading > 0 && <small className="editor__hint">Uploading&hellip;</small>}
                 </div>
-                <div className="form-row f-stage">
-                  <label htmlFor="i-stage">Stage</label>
-                  <input id="i-stage" name="stage" type="number" step={1} value={fields.stage} onChange={(e) => set('stage', e.target.value)} />
-                  <small className="editor__hint">How far along a draft is; the list puts the furthest first.</small>
-                </div>
-              </div>
-              <div className="form-row f-unlisted">
-                <label>Listing</label>
-                <div className="checkbox-buttons">
-                  <div className="checkbox-buttons__button">
-                    <input type="checkbox" id="i-unlisted" name="unlisted" checked={fields.unlisted} onChange={(e) => set('unlisted', e.target.checked)} />
-                    <label htmlFor="i-unlisted">Unlisted</label>
+                <div className="editor__pair">
+                  <div className="form-row f-date">
+                    <label htmlFor="i-date">Date, UTC</label>
+                    <input id="i-date" name="date" type="datetime-local" value={fields.date} onChange={(e) => set('date', e.target.value)} />
+                    <small className="editor__hint">{saved?.published ? 'When it was published.' : 'A draft is dated when saved; publishing dates it now.'}</small>
+                  </div>
+                  <div className="form-row f-stage">
+                    <label htmlFor="i-stage">Stage</label>
+                    <input id="i-stage" name="stage" type="number" step={1} value={fields.stage} onChange={(e) => set('stage', e.target.value)} />
+                    <small className="editor__hint">How far along a draft is; the list puts the furthest first.</small>
                   </div>
                 </div>
-                <small className="editor__hint">At its address, but left out of lists, feeds and search.</small>
+                <div className="form-row f-unlisted">
+                  <label>Listing</label>
+                  <div className="checkbox-buttons">
+                    <div className="checkbox-buttons__button">
+                      <input type="checkbox" id="i-unlisted" name="unlisted" checked={fields.unlisted} onChange={(e) => set('unlisted', e.target.checked)} />
+                      <label htmlFor="i-unlisted">Unlisted</label>
+                    </div>
+                  </div>
+                  <small className="editor__hint">At its address, but left out of lists, feeds and search.</small>
+                </div>
+                {saved && (
+                  <Newsletter view={newsletter} published={saved.published}>
+                    <div className="button-input">
+                      <input type="email" aria-label="Test address" placeholder="A subscriber's address" value={testTo} onChange={(e) => setTestTo(e.target.value)} />
+                      <button type="button" className="btn" disabled={!can || !saved.published || !testTo.trim()} onClick={testSend}>
+                        Test send
+                      </button>
+                    </div>
+                    <button type="button" className="btn" disabled={!can || !newsletter?.canSend} onClick={send}>
+                      Send to {subscribers(newsletter?.subscribers ?? 0)}
+                    </button>
+                  </Newsletter>
+                )}
               </div>
               {saved && (
-                <Newsletter view={newsletter} published={saved.published}>
-                  <div className="button-input">
-                    <input type="email" aria-label="Test address" placeholder="A subscriber's address" value={testTo} onChange={(e) => setTestTo(e.target.value)} />
-                    <button type="button" className="btn" disabled={!can || !saved.published || !testTo.trim()} onClick={testSend}>
-                      Test send
-                    </button>
-                  </div>
-                  <button type="button" className="btn" disabled={!can || !newsletter?.canSend} onClick={send}>
-                    Send to {subscribers(newsletter?.subscribers ?? 0)}
-                  </button>
-                </Newsletter>
-              )}
-            </div>
-            {saved && (
-              <div className="editor__sheet-actions">
-                {viewLink}
-                {listButton}
-                {deleteButton}
-              </div>
-            )}
-          </div>
-        </details>
-
-        <div className="editor__panes" inert={!!kept}>
-          <section className="editor__pane editor__pane--write">
-            <div className="editor__bar">
-              <span id="l-content" className="editor__label">
-                Content
-              </span>
-              <span className="editor__count">
-                {preview.words} words &middot; {preview.readMinutes} min read
-              </span>
-              <button type="button" className="btn btn--sm btn--gray editor__insert" title="Insert widget" disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={insertWidget}>
-                <Ico name="widget" />
-                <span className="editor__btn-label">Insert widget</span>
-              </button>
-              <label className="btn btn--sm btn--gray editor__upload" title="Upload an image or video">
-                <Ico name="image" />
-                <span className="editor__btn-label">Upload image</span>
-                <input type="file" accept={ACCEPT_MEDIA} multiple aria-label="Upload image or video" onChange={(e) => pickImages(e, uploadToBody)} />
-              </label>
-              <button type="button" className="btn btn--sm btn--gray editor__full" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'} onClick={() => setFull(!full)}>
-                <Ico name={full ? 'shrink' : 'expand'} />
-                <span className="editor__btn-label">{full ? 'Exit full screen' : 'Full screen'}</span>
-              </button>
-            </div>
-            <div className="editor__body">
-              <div ref={host} className="editor__cm" />
-              {!ready && <pre className="editor__loading">{fields.content}</pre>}
-            </div>
-            <input ref={replacer} type="file" accept={ACCEPT_MEDIA} hidden onChange={(e) => pickImages(e, replaceWith)} />
-
-            <div className="editor__foot">
-              {message && (
-                <div className={`notice notice--${message.kind === 'error' ? 'danger' : 'info'} editor__message`} role={message.kind === 'error' ? 'alert' : 'status'}>
-                  <p>{message.text}</p>
-                  <button type="button" className="editor__message-close" aria-label="Close" onClick={() => setMessage(null)}>
-                    &times;
-                  </button>
-                </div>
-              )}
-              <div className="editor__actions">
-                <div>
+                <div className="editor__sheet-actions">
                   {viewLink}
+                  {listButton}
                   {deleteButton}
                 </div>
-                <div>
-                  {listButton}
-                  {publishButton}
-                  {saveButton}
+              )}
+            </div>
+          </details>
+
+          <div className="editor__panes" inert={!!kept}>
+            <section className="editor__pane editor__pane--write">
+              <div className="editor__bar">
+                <span id="l-content" className="editor__label">
+                  Content
+                </span>
+                <span className="editor__count">
+                  {preview.words} words &middot; {preview.readMinutes} min read
+                </span>
+                <button type="button" className="btn btn--sm btn--gray editor__insert" title="Insert widget" disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={insertWidget}>
+                  <Ico name="widget" />
+                  <span className="editor__btn-label">Insert widget</span>
+                </button>
+                <label className="btn btn--sm btn--gray editor__upload" title="Upload an image or video">
+                  <Ico name="image" />
+                  <span className="editor__btn-label">Upload image</span>
+                  <input type="file" accept={ACCEPT_MEDIA} multiple aria-label="Upload image or video" onChange={(e) => pickImages(e, uploadToBody)} />
+                </label>
+                <button type="button" className="btn btn--sm btn--gray editor__full" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'} onClick={() => setFull(!full)}>
+                  <Ico name={full ? 'shrink' : 'expand'} />
+                  <span className="editor__btn-label">{full ? 'Exit full screen' : 'Full screen'}</span>
+                </button>
+              </div>
+              <div className="editor__body">
+                <div ref={host} className="editor__cm" />
+                {!ready && <pre className="editor__loading">{fields.content}</pre>}
+              </div>
+              <input ref={replacer} type="file" accept={ACCEPT_MEDIA} hidden onChange={(e) => pickImages(e, replaceWith)} />
+
+              <div className="editor__foot">
+                {message && (
+                  <div className={`notice notice--${message.kind === 'error' ? 'danger' : 'info'} editor__message`} role={message.kind === 'error' ? 'alert' : 'status'}>
+                    <p>{message.text}</p>
+                    <button type="button" className="editor__message-close" aria-label="Close" onClick={() => setMessage(null)}>
+                      &times;
+                    </button>
+                  </div>
+                )}
+                <div className="editor__actions">
+                  <div>
+                    {viewLink}
+                    {deleteButton}
+                  </div>
+                  <div>
+                    {listButton}
+                    {publishButton}
+                    {saveButton}
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <section className="editor__pane editor__pane--preview">
-            <div className="editor__bar">
-              <span className="editor__label">Preview</span>
-              <span className="editor__count editor__count--end">Follows the cursor</span>
-            </div>
-            <div ref={scroller} className="editor__preview">
-              <article ref={article} className="content blog-post" dangerouslySetInnerHTML={{ __html: firstHtml.current }} />
-              <Tags tags={fields.tags} />
-            </div>
-          </section>
-        </div>
-
-        {/* One pane: Write or Preview, an image, Publish and Save, at the
-            thumb and above the keyboard. */}
-        <div className="editor__actionbar" inert={!!kept}>
-          <div className="editor__actionbar-in">
-            <button type="button" className="editor__icon-btn" onClick={() => setView(view === 'write' ? 'preview' : 'write')}>
-              <Ico name={view === 'write' ? 'eye' : 'pencil'} />
-              {view === 'write' ? 'Preview' : 'Write'}
-            </button>
-            <button type="button" className="editor__icon-btn" title="Insert widget" disabled={!ready} onMouseDown={(e) => e.preventDefault()} onClick={insertWidget}>
-              <Ico name="plus" />
-              <span className="editor__sr">Insert widget</span>
-            </button>
-            <label className="editor__icon-btn" title="Upload an image or video">
-              <Ico name="image" />
-              <span className="editor__sr">Upload image</span>
-              <input type="file" accept={ACCEPT_MEDIA} multiple onChange={(e) => pickImages(e, uploadToBody)} />
-            </label>
-            <span className="editor__spacer" />
-            {publishButton}
-            {saveButton}
+            <section className="editor__pane editor__pane--preview">
+              <div className="editor__bar">
+                <span className="editor__label">Preview</span>
+                <span className="editor__count editor__count--end">Follows the cursor</span>
+              </div>
+              <div ref={scroller} className="editor__preview">
+                <article ref={article} className="content blog-post" dangerouslySetInnerHTML={{ __html: firstHtml.current }} />
+                <Tags tags={fields.tags} />
+              </div>
+            </section>
           </div>
         </div>
 

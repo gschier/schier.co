@@ -392,14 +392,14 @@ try {
     await shot(p, `phone-open-${mode}`)
     await c.getByRole('radio', { name: 'Diamonds' }).tap()
     assert.match(await bodyText(p), /shape: diamonds\n/)
-    await p.locator('.editor__actionbar').getByRole('button', { name: 'Insert widget' }).tap()
+    await p.locator('.editor__appbar').getByRole('button', { name: 'Insert widget' }).tap()
     await p.locator('.wpicker--sheet').waitFor()
     await shot(p, `phone-picker-${mode}`)
     await p.locator('.wpicker--sheet').getByRole('button', { name: 'Cancel' }).tap()
     await p.locator('.wpicker').waitFor({ state: 'detached' })
     await phone.close()
   }
-  step('at phone size: the card closed and open, Diamonds written from the form, and the picker as a sheet from the bottom bar, light and dark')
+  step('at phone size: the card closed and open, Diamonds written from the form, and the picker as a sheet from the top bar, light and dark')
 
   // A widget whose mount throws leaves a reader the fallback line.
   mkdirSync(join(widgetsDir, 'boom/dist'), { recursive: true })
