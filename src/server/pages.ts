@@ -30,6 +30,28 @@ export function textError(status: number, message: string): Response {
 export function sameOrigin(request: Request): boolean {
   const origin = request.headers.get('origin')
   if (!origin) return true
+  return originIsOurs(request, origin)
+}
+
+/// Whether a browser sent this from the site's own page, strictly: as
+/// sameOrigin, but a request with no Origin at all is turned away too, as a
+/// script's would be. Every browser sends Origin with a form's POST.
+export function fromOwnPage(request: Request): boolean {
+  const origin = request.headers.get('origin')
+  return !!origin && originIsOurs(request, origin)
+}
+
+/// The client's IP address, as the proxy in front of the site saw it:
+/// X-Real-IP, else the last X-Forwarded-For entry (the one the nearest proxy
+/// added), else "unknown".
+export function clientAddress(request: Request): string {
+  const real = request.headers.get('x-real-ip')?.trim()
+  if (real) return real
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',').map((a) => a.trim()).filter(Boolean)
+  return forwarded?.length ? forwarded[forwarded.length - 1] : 'unknown'
+}
+
+function originIsOurs(request: Request, origin: string): boolean {
   const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
   try {
     return new URL(origin).host === host

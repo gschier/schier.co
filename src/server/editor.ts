@@ -13,8 +13,8 @@
 import { z } from 'zod'
 import type { BlogPost } from '#/generated/prisma/client'
 import { isAdmin } from '#/server/admin'
-import { db } from '#/server/db'
-import { MAX_POST_AGE_MS, sendPost, sendStatus } from '#/server/newsletter'
+import { mailConfigured } from '#/server/mail'
+import { MAIL_OFF, MAX_POST_AGE_MS, sendPost, sendStatus, subscriberCounts, testSendRefusal } from '#/server/newsletter'
 import {
   createPost,
   deletePost,
@@ -148,17 +148,22 @@ export type NewsletterView = {
   reason: string | null
   /// The send that took it out, if one did.
   sent: { at: string; recipients: number } | null
-  /// Who a send would go to now.
+  /// Who a send would go to now: confirmed, not unsubscribed, not suppressed.
   subscribers: number
+  /// Whether the post could go but for email not being set up (no
+  /// RESEND_API_KEY): canSend is then false, with MAIL_OFF as the reason.
+  mailOff: boolean
 }
 
 async function newsletterView(post: BlogPost): Promise<NewsletterView> {
-  const [status, subscribers] = await Promise.all([sendStatus(post), db.newsletterSubscriber.count({ where: { unsubscribed: false } })])
+  const [status, counts] = await Promise.all([sendStatus(post), subscriberCounts()])
+  const mailOff = status.canSend && !mailConfigured()
   return {
-    canSend: status.canSend,
-    reason: status.reason,
+    canSend: status.canSend && !mailOff,
+    reason: mailOff ? MAIL_OFF : status.reason,
     sent: status.send ? { at: status.send.createdAt.toISOString(), recipients: status.send.recipients } : null,
-    subscribers,
+    subscribers: counts.confirmed,
+    mailOff,
   }
 }
 
@@ -385,13 +390,13 @@ export async function sendNewsletter(input: { id: string; to?: string; dryRun?: 
     if (address) {
       if (!post.published) throw new PostActionError(`"${post.slug}" is not published`)
       if (Date.now() - post.date.getTime() > MAX_POST_AGE_MS) throw new PostActionError(`"${post.slug}" is dated more than a day ago; only a new post goes to the newsletter`)
-      const subscriber = await db.newsletterSubscriber.findFirst({ where: { email: { equals: address, mode: 'insensitive' } } })
-      if (!subscriber) throw new PostActionError(`No subscriber has the address ${address}; subscribe it first at /newsletter`)
-      if (subscriber.unsubscribed) throw new PostActionError(`${subscriber.email} has unsubscribed`)
+      const why = await testSendRefusal(address)
+      if (why) throw new PostActionError(why.startsWith('No subscriber') ? `${why}; subscribe it first at /newsletter` : why)
     } else {
       const status = await sendStatus(post)
       if (!status.canSend) throw new PostActionError(status.reason ?? `"${post.slug}" cannot be sent`)
     }
+    if (!dryRun && !mailConfigured()) throw new PostActionError(MAIL_OFF)
     const result = await sendPost(post.slug, { to: address || undefined, dryRun: !!dryRun })
     const sample = result.sample
     return {

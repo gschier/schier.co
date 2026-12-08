@@ -67,15 +67,53 @@ model Session {
   @@map("sessions")
 }
 
+/// Someone on the newsletter's list, or asking to be (BRIEF.md, Newsletter
+/// protection). Mail goes only to one confirmed, not unsubscribed and not
+/// suppressed.
 model NewsletterSubscriber {
-  id           String   @id @db.VarChar(25)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
-  email        String   @unique
-  name         String
-  unsubscribed Boolean  @default(false)
+  id               String    @id @db.VarChar(25)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at")
+  email            String    @unique
+  name             String
+  unsubscribed     Boolean   @default(false)
+  /// Signed up and not yet confirmed. Everyone from before confirmation
+  /// existed is false, so counts as confirmed.
+  pending          Boolean   @default(false)
+  /// When the confirmation link was used; null for those from before.
+  confirmedAt      DateTime? @map("confirmed_at")
+  /// The SHA-256 (hex) of the token in the latest confirmation email, until
+  /// it is used or expires.
+  confirmToken     String?   @unique @map("confirm_token")
+  /// When the latest confirmation email was sent.
+  confirmSentAt    DateTime? @map("confirm_sent_at")
+  /// A hard bounce or a spam complaint, from Resend's webhook: no more mail.
+  suppressedAt     DateTime? @map("suppressed_at")
+  suppressedReason String    @default("") @map("suppressed_reason")
+  /// Temporary bounces, counted and not acted on.
+  softBounces      Int       @default(0) @map("soft_bounces")
 
   @@map("newsletter_subscribers")
+}
+
+/// Each signup the form accepted, kept a week, so the confirmation emails
+/// can be throttled per address, per client and site-wide across restarts.
+model NewsletterSignup {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now()) @map("created_at")
+  /// The address, lower case.
+  email     String
+  /// The client's IP address, as the proxy reported it.
+  client    String
+  /// Whether a confirmation email was sent for it.
+  sent      Boolean
+  /// Why not, when not: subscribed, suppressed, address, client or site.
+  held      String   @default("")
+
+  @@index([createdAt])
+  @@index([email, createdAt])
+  @@index([client, createdAt])
+  @@map("newsletter_signups")
 }
 
 /// One send of the newsletter; `key` (post:{slug}) keeps a post from going

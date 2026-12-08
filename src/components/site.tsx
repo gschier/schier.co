@@ -5,7 +5,7 @@
 // stylesheet (src/styles.css) applies as it did.
 
 import { getRouteApi, useLocation } from '@tanstack/react-router'
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { svgs, type IconName } from '#/lib/icons'
 import { metaInner, sanitizeTitle, type MetaOptions } from '#/lib/html'
 import type { CardView, HeadView, MetaView, PreviewView } from '#/lib/views'
@@ -26,9 +26,9 @@ const DEFAULT_DESCRIPTION = 'Thoughts on software, technology, and life.'
 
 const rootApi = getRouteApi('__root__')
 
-/// What the root route knows of this visit: whether it is the admin's, and
-/// the site's address for absolute links.
-export function useSite(): { admin: boolean; baseUrl: string } {
+/// What the root route knows of this visit: whether it is the admin's, the
+/// site's address for absolute links, and Turnstile's site key, if set.
+export function useSite(): { admin: boolean; baseUrl: string; turnstileSiteKey: string | null } {
   return rootApi.useLoaderData()
 }
 
@@ -312,16 +312,108 @@ export function PostPreview({ post }: { post: PreviewView }) {
 // ---------------------------------------------------------------------------
 // Newsletter
 
+/// Cloudflare Turnstile's script, rendering only where asked.
+const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+type Turnstile = { render: (container: HTMLElement, options: Record<string, unknown>) => string }
+
+let turnstileLoading: Promise<Turnstile> | null = null
+
+/// Loads Turnstile's script once per page, on the first form that asks.
+function loadTurnstile(): Promise<Turnstile> {
+  turnstileLoading ??= new Promise<Turnstile>((resolve, reject) => {
+    const loaded = () => (window as { turnstile?: Turnstile }).turnstile
+    if (loaded()) return resolve(loaded()!)
+    const script = document.createElement('script')
+    script.src = TURNSTILE_SCRIPT
+    script.onload = () => (loaded() ? resolve(loaded()!) : reject(new Error('Turnstile did not load')))
+    script.onerror = () => reject(new Error('Turnstile did not load'))
+    document.head.appendChild(script)
+  }).catch((error) => {
+    turnstileLoading = null
+    throw error
+  })
+  return turnstileLoading
+}
+
 /// templates/partials/subscription-form.html. The username field is a trap
-/// for bots, moved off the page by the stylesheet.
+/// for bots, moved off the page by the stylesheet. With a Turnstile site key
+/// (BRIEF.md, Newsletter protection), Cloudflare's challenge runs in the
+/// form, unseen unless it needs a click; its script is fetched only once the
+/// form is focused or scrolled near, so a page does not load it up front.
+/// Subscribing before the challenge has answered waits for it, then sends.
 export function SubscriptionForm() {
+  const { turnstileSiteKey: siteKey } = useSite()
+  const form = useRef<HTMLFormElement>(null)
+  const challenge = useRef<HTMLDivElement>(null)
+  const state = useRef({ started: false, token: '', waiting: false, failed: false })
+
+  const send = () => {
+    state.current.waiting = false
+    form.current?.requestSubmit()
+  }
+
+  const start = () => {
+    const s = state.current
+    if (!siteKey || s.started || !challenge.current) return
+    s.started = true
+    loadTurnstile()
+      .then((turnstile) =>
+        turnstile.render(challenge.current!, {
+          sitekey: siteKey,
+          appearance: 'interaction-only',
+          callback: (token: string) => {
+            s.token = token
+            s.failed = false
+            if (s.waiting) send()
+          },
+          'expired-callback': () => (s.token = ''),
+          // A form whose challenge failed, now or before Subscribe is
+          // pressed, is sent anyway: the server says what went wrong rather
+          // than the button doing nothing.
+          'error-callback': () => {
+            s.token = ''
+            s.failed = true
+            if (s.waiting) form.current?.submit()
+          },
+        }),
+      )
+      .catch(() => {
+        s.started = false
+        if (s.waiting) form.current?.submit()
+      })
+  }
+
+  useEffect(() => {
+    if (!siteKey || !form.current || typeof IntersectionObserver === 'undefined') return
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return
+        near.disconnect()
+        start()
+      },
+      { rootMargin: '200px' },
+    )
+    near.observe(form.current)
+    return () => near.disconnect()
+    // start reads only refs and siteKey.
+  }, [siteKey])
+
+  const submit = (e: FormEvent) => {
+    if (!siteKey || state.current.token || state.current.failed) return
+    e.preventDefault()
+    state.current.waiting = true
+    start()
+  }
+
   return (
-    <form action="/forms/newsletter/subscribe" method="post" className="subscription-form">
+    <form ref={form} action="/forms/newsletter/subscribe" method="post" className="subscription-form" onFocus={start} onSubmit={submit}>
       <div className="button-input">
         <input id="subscription-email" name="email" type="email" placeholder="me@example.com" />
         <input id="subscription-username" name="username" type="text" placeholder="username" />
         <button className="btn">Subscribe</button>
       </div>
+      {siteKey && <div ref={challenge} className="subscription-form__challenge" />}
     </form>
   )
 }

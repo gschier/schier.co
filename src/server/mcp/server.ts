@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { captureException } from '@sentry/tanstackstart-react'
 import { z } from 'zod'
 import { db } from '#/server/db'
-import { MAX_POST_AGE_MS, sendKey, sendPost, sendStatus } from '#/server/newsletter'
+import { mailConfigured } from '#/server/mail'
+import { MAIL_OFF, MAX_POST_AGE_MS, sendKey, sendPost, sendStatus, subscriberCounts, testSendRefusal } from '#/server/newsletter'
 import {
   PostActionError,
   createPost,
@@ -360,7 +361,7 @@ export function createAdminServer(): McpServer {
     {
       title: 'Send a post to the newsletter',
       description:
-        'Email a published post to every subscriber. dryRun (the default) sends and records nothing and returns who would get it (recipients) and the email the first of them would get (email: to, subject, text, html): look at that first, then send with dryRun false. A post goes out once: a second send is refused. Only a published post dated in the last day can be sent (publish_post dates it now). to sends it to that one subscriber\'s address only, as a test, which does not stop the real send later. Returns recipients (sent, or that would be), failed, dryRun and email.',
+        'Email a published post to every confirmed subscriber (not pending, unsubscribed or suppressed by a bounce or complaint). dryRun (the default) sends and records nothing and returns who would get it (recipients) and the email the first of them would get (email: to, subject, text, html, headers): look at that first, then send with dryRun false. A post goes out once: a second send is refused. Only a published post dated in the last day can be sent (publish_post dates it now). A real send, test sends included, is refused while email is not set up on the site (newsletter_status says mail.configured); a dry run still works. to sends it to that one confirmed subscriber\'s address only, as a test, which does not stop the real send later. Returns recipients (sent, or that would be), failed, dryRun and email.',
       inputSchema: {
         post: POST,
         dryRun: z.boolean().default(true).describe('Send nothing; return the rendered email. Default true'),
@@ -374,13 +375,13 @@ export function createAdminServer(): McpServer {
       if (to?.trim()) {
         if (!post.published) throw new PostActionError(`"${post.slug}" is not published`)
         if (Date.now() - post.date.getTime() > MAX_POST_AGE_MS) throw new PostActionError(`"${post.slug}" is dated more than a day ago (${post.date.toISOString()}); only a new post goes to the newsletter`)
-        const subscriber = await db.newsletterSubscriber.findFirst({ where: { email: { equals: to.trim(), mode: 'insensitive' } } })
-        if (!subscriber) throw new PostActionError(`No subscriber has the address ${to.trim()}`)
-        if (subscriber.unsubscribed) throw new PostActionError(`${subscriber.email} has unsubscribed`)
+        const why = await testSendRefusal(to)
+        if (why) throw new PostActionError(why)
       } else {
         const status = await sendStatus(post)
         if (!status.canSend) throw new PostActionError(status.reason ?? `"${post.slug}" cannot be sent`)
       }
+      if (!dryRun && !mailConfigured()) throw new PostActionError(MAIL_OFF)
       const result = await sendPost(post.slug, { dryRun, to: to?.trim() || undefined })
       return text({ recipients: result.recipients, failed: result.failed, dryRun: result.dryRun, email: result.sample })
     },
@@ -391,18 +392,15 @@ export function createAdminServer(): McpServer {
     {
       title: 'Newsletter status',
       description:
-        'Subscribers (subscribed, and unsubscribed apart) and, for a post, whether it can be sent (canSend, and reason when not) and its sends: the real one (key post:{slug}, or the post\'s id for one the old site made) and test sends (keys starting TEST:), each with when and how many recipients. Without a post, the ten latest sends.',
+        'Whether email is set up (mail.configured: false means RESEND_API_KEY is not set, so real sends are refused and only dry runs work), subscribers counted by state (confirmed, who a send goes to; pending, signed up and not yet confirmed; unsubscribed; suppressed by a hard bounce or spam complaint) and, for a post, whether it can be sent (canSend, and reason when not; email not being set up is not counted here) and its sends: the real one (key post:{slug}, or the post\'s id for one the old site made) and test sends (keys starting TEST:), each with when and how many recipients. Without a post, the ten latest sends.',
       inputSchema: { post: POST.optional() },
     },
     async ({ post: slugOrId }) => {
-      const [subscribed, unsubscribed] = await Promise.all([
-        db.newsletterSubscriber.count({ where: { unsubscribed: false } }),
-        db.newsletterSubscriber.count({ where: { unsubscribed: true } }),
-      ])
-      const subscribers = { subscribed, unsubscribed }
+      const subscribers = await subscriberCounts()
+      const mail = { configured: mailConfigured() }
       if (!slugOrId) {
         const recent = await db.newsletterSend.findMany({ orderBy: { createdAt: 'desc' }, take: 10 })
-        return text({ subscribers, recentSends: recent })
+        return text({ mail, subscribers, recentSends: recent })
       }
       const post = await getPost(slugOrId)
       const [status, sends] = await Promise.all([
@@ -419,6 +417,7 @@ export function createAdminServer(): McpServer {
         }),
       ])
       return text({
+        mail,
         subscribers,
         post: { id: post.id, slug: post.slug, title: post.title, published: post.published, date: post.date },
         canSend: status.canSend,

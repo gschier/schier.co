@@ -17,8 +17,9 @@ export const RESEND_URL = 'https://api.resend.com/emails'
 /// How long one send may take before it is given up as failed.
 const TIMEOUT_MS = 15_000
 
-/// One email, as plain text and as HTML.
-export type Email = { to: string; subject: string; text: string; html: string }
+/// One email, as plain text and as HTML, with any headers of its own (a
+/// newsletter's List-Unsubscribe).
+export type Email = { to: string; subject: string; text: string; html: string; headers?: Record<string, string> }
 
 /// Whatever sends email. A failure throws an Error whose message is the
 /// reason, for the log.
@@ -55,7 +56,15 @@ export class ResendMailer implements Mailer {
   }
 
   async send(email: Email): Promise<void> {
-    const body = { from: this.from, reply_to: this.replyTo, to: [email.to], subject: email.subject, text: email.text, html: email.html }
+    const body = {
+      from: this.from,
+      reply_to: this.replyTo,
+      to: [email.to],
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      ...(email.headers && { headers: email.headers }),
+    }
     let response: Response
     try {
       response = await this.fetch(this.url, {
@@ -108,6 +117,13 @@ let current: Mailer | null = null
 export function mailer(): Mailer {
   current ??= mailerFromEnv()
   return current
+}
+
+/// Whether email really goes anywhere: false when it would only be written
+/// to the console (no RESEND_API_KEY), so a newsletter send would reach
+/// nobody. A mailer put in place with setMailer counts as real.
+export function mailConfigured(): boolean {
+  return !(mailer() instanceof LogMailer)
 }
 
 /// Puts [m] in place of the environment's mailer (for tests); null goes

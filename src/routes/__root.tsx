@@ -10,10 +10,12 @@ import appCss from '../styles.css?url'
 
 /// Whether this visit is Greg's, signed in at /login (src/server/auth.ts),
 /// so analytics leaves it out and the pages show him the admin's links; and
-/// the site's address, for the absolute links in a page's head and footer.
+/// the site's address, for the absolute links in a page's head and footer;
+/// and Turnstile's public site key, for the subscription forms, when set.
 const getSite = createServerFn({ method: 'GET' }).handler(async () => ({
   admin: await isAdmin(),
   baseUrl: (process.env.BASE_URL ?? '').replace(/\/+$/, ''),
+  turnstileSiteKey: process.env.TURNSTILE_SITE_KEY?.trim() || null,
 }))
 
 /// Whether the page is one of the admin's (/admin and the editor).

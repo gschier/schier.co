@@ -1,28 +1,39 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { subscribe } from '#/server/newsletter'
-import { redirect, sameOrigin, textError } from '#/server/pages'
+import { masked, requestSubscription, validAddress } from '#/server/newsletter'
+import { clientAddress, fromOwnPage, redirect, textError } from '#/server/pages'
+import { TOKEN_FIELD, turnstileOn, verifyTurnstile } from '#/server/turnstile'
 
-// The subscription forms' target (Go's routeSubscribe): subscribes the
-// address, or subscribes it again, and goes to the thanks page. A form with
-// the hidden username filled in is a bot's, and goes there without
-// subscribing anyone.
+// The subscription forms' target (BRIEF.md, Newsletter protection): from
+// the site's own page only (an Origin header is required), past the
+// Turnstile challenge when it is set up, with one plausible address. It
+// asks for a confirmation email (src/server/newsletter.ts) and goes to the
+// thanks page, which reads the same whether the address was new, pending,
+// subscribed, unsubscribed or held by a throttle. A form with the hidden
+// username filled in is a bot's, and goes there without anything sent.
 export const Route = createFileRoute('/forms/newsletter/subscribe')({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!sameOrigin(request)) return textError(403, 'Forbidden')
+        if (!fromOwnPage(request)) return textError(403, 'Forbidden')
         const form = await formOf(request)
-        const email = (form.get('email') ?? '').toString()
-        if (!email) return textError(400, 'Email address required')
-        if ((form.get('username') ?? '').toString() !== '') {
-          console.log(`newsletter: subscriber caught by the honeypot: ${email}`)
+        const field = (name: string) => (form.get(name) ?? '').toString()
+        const email = field('email')
+        if (!email.trim()) return textError(400, 'Email address required')
+        const client = clientAddress(request)
+        if (field('username') !== '') {
+          console.log(`newsletter: signup caught by the honeypot: ${masked(email)} from ${client}`)
           return redirect('/newsletter/thanks', 303)
         }
-        try {
-          await subscribe(email, (form.get('name') ?? '').toString())
-        } catch (error) {
-          return textError(400, error instanceof Error ? error.message : 'Email address required')
+        const address = validAddress(email)
+        if (!address) return textError(400, 'That is not an email address. Go back and check it.')
+        if (turnstileOn()) {
+          const verdict = await verifyTurnstile(field(TOKEN_FIELD), client)
+          if (!verdict.ok) {
+            console.log(`newsletter: signup refused by Turnstile (${verdict.codes.join(', ')}): ${masked(address)} from ${client}`)
+            return textError(403, 'The form could not check that a person sent it. Go back, wait a moment and try again.')
+          }
         }
+        await requestSubscription(address, { name: field('name'), client })
         return redirect('/newsletter/thanks', 303)
       },
     },

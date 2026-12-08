@@ -1,7 +1,8 @@
-// The newsletter's two emails, as plain text and HTML: the welcome on
-// subscribing, and a new post. Minimal on purpose; Greg means to rework
-// what the newsletter sends (BRIEF.md, Newsletter). Every link is absolute,
-// from BASE_URL, and every email carries its subscriber's unsubscribe link.
+// The newsletter's two emails, as plain text and HTML: the confirmation on
+// signing up, and a new post. Minimal on purpose; Greg means to rework what
+// the newsletter sends (BRIEF.md, Newsletter). Every link is absolute, from
+// BASE_URL, and every new post carries its subscriber's unsubscribe link and
+// List-Unsubscribe headers (BRIEF.md, Newsletter protection).
 
 import type { BlogPost, NewsletterSubscriber } from '#/generated/prisma/client'
 import { escapeHtml } from '#/server/mail'
@@ -19,7 +20,11 @@ export function baseUrl(): string {
 }
 
 export const postUrl = (slug: string) => `${baseUrl()}/blog/${encodeURIComponent(slug)}`
-export const unsubscribeUrl = (subscriber: Subscriber) => `${baseUrl()}/newsletter/unsubscribe/${encodeURIComponent(subscriber.id)}`
+/// The unsubscribe page, which unsubscribes on its button or a mail app's
+/// one-click POST, never on a visit.
+export const unsubscribeUrl = (subscriber: Pick<Subscriber, 'id'>) => `${baseUrl()}/newsletter/unsubscribe/${encodeURIComponent(subscriber.id)}`
+/// The confirmation page, which confirms on its button, never on a visit.
+export const confirmUrl = (token: string) => `${baseUrl()}/newsletter/confirm/${encodeURIComponent(token)}`
 
 /// Markdown reduced to its words, crudely: code blocks, images, HTML and
 /// markup go, link text stays. Good enough for a summary, not a renderer.
@@ -80,30 +85,41 @@ ${body}
 </html>`
 }
 
-/// Sent once, when someone first subscribes.
-export function welcomeEmail(subscriber: Subscriber): Rendered {
-  const hi = subscriber.name.trim() ? `Hi ${subscriber.name.trim()},` : 'Hi,'
-  const blog = `${baseUrl()}/blog`
-  const text = `${hi}
+/// Sent when someone signs up: what it is, the link that confirms, and that
+/// ignoring it changes nothing. Nothing else, and nothing from the form (not
+/// even a name), so the form cannot be used to send anyone words of a
+/// stranger's choosing.
+export function confirmEmail(token: string): Rendered {
+  const url = confirmUrl(token)
+  const text = `Someone, hopefully you, asked to subscribe this address to Gregory Schier's newsletter at ${baseUrl()}.
 
-Thanks for subscribing to my newsletter. I will send you an email when I publish a new post: ${blog}
+To confirm, open this link and press Confirm:
+${url}
 
-Greg
-
---
-${footerText(subscriber)}
+If it was not you, ignore this email: nothing happens and you will not hear from the newsletter again.
 `
-  const html = layout(
-    `<p>${escapeHtml(hi)}</p>
-<p>Thanks for subscribing to my newsletter. I will send you an email when I publish a <a href="${escapeHtml(blog)}">new post</a>.</p>
-<p>Greg</p>`,
-    subscriber,
-  )
-  return { subject: 'Thanks for subscribing', text, html }
+  const html = `<!doctype html>
+<html>
+<body style="margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#222;background:#fff">
+<div style="max-width:560px;margin:0 auto">
+<p>Someone, hopefully you, asked to subscribe this address to Gregory Schier's newsletter at ${escapeHtml(baseUrl())}.</p>
+<p><a href="${escapeHtml(url)}">Confirm the subscription</a></p>
+<p>If it was not you, ignore this email: nothing happens and you will not hear from the newsletter again.</p>
+</div>
+</body>
+</html>`
+  return { subject: 'Confirm your subscription', text, html }
 }
 
+/// The headers that let a mail app offer its own unsubscribe button, which
+/// POSTs to the unsubscribe page (RFC 8058).
+export const unsubscribeHeaders = (subscriber: Subscriber) => ({
+  'List-Unsubscribe': `<${unsubscribeUrl(subscriber)}>`,
+  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+})
+
 /// A new post, to every subscriber.
-export function newPostEmail(post: Post, subscriber: Subscriber): Rendered {
+export function newPostEmail(post: Post, subscriber: Subscriber): Rendered & { headers: Record<string, string> } {
   const url = postUrl(post.slug)
   const summary = postSummary(post)
   const minutes = readMinutes(post.content)
@@ -125,5 +141,5 @@ ${footerText(subscriber)}
 <p><a href="${escapeHtml(url)}">Read the post</a></p>`,
     subscriber,
   )
-  return { subject: post.title, text, html }
+  return { subject: post.title, text, html, headers: unsubscribeHeaders(subscriber) }
 }

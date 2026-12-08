@@ -1230,7 +1230,9 @@ function Newsletter({ view, published, children }: { view: NewsletterView | null
         ? `Ready to send to ${subscribers(view.subscribers)}.`
         : !published
           ? 'Publish the post to send it.'
-          : 'Too old to send: only a post published in the last day goes out.'
+          : view.mailOff
+            ? view.reason
+            : 'Too old to send: only a post published in the last day goes out.'
   return (
     <div className="editor__newsletter">
       <label>Newsletter</label>

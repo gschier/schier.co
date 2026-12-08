@@ -18,14 +18,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { handler, scratch, site, TINY_PNG, type Handler } from './help.ts'
 
 type Mail = typeof import('../src/server/mail.ts')
-type Newsletter = typeof import('../src/server/newsletter.ts')
+type Db = typeof import('../src/server/db.ts')
 type Server = typeof import('../src/server/mcp/server.ts')
 type Storage = typeof import('../src/server/storage.ts')
 
 let s: Awaited<ReturnType<typeof scratch>>
 let app: Awaited<ReturnType<typeof site>>
 let mail: Mail
-let newsletter: Newsletter
+let db: Db['db']
+let newId: Db['newId']
 let mcp: Server
 let store: Storage
 let recorder: InstanceType<Mail['RecordingMailer']>
@@ -46,7 +47,7 @@ before(async () => {
   s = await scratch('mcp')
   app = await site(s.url)
   mail = await app.load<Mail>('/src/server/mail.ts')
-  newsletter = await app.load<Newsletter>('/src/server/newsletter.ts')
+  ;({ db, newId } = await app.load<Db>('/src/server/db.ts'))
   mcp = await app.load<Server>('/src/server/mcp/server.ts')
   store = await app.load<Storage>('/src/server/storage.ts')
   route = await handler(app.load, '/src/routes/mcp.ts', 'POST')
@@ -364,8 +365,12 @@ describe('the newsletter', () => {
   async function ready(slug = 'fresh-post') {
     await call('create_post', { title: 'Fresh post', slug, content: 'Fresh words for the list.\n\nAnd more.' })
     await call('publish_post', { post: slug })
-    for (const email of ['ann@example.com', 'bob@example.com']) await newsletter.subscribe(email)
-    await newsletter.unsubscribe((await newsletter.subscribe('gone@example.com')).subscriber.id)
+    // Two on the list, and one each of the states a send passes over.
+    const row = (email: string, more: Record<string, unknown> = {}) => db.newsletterSubscriber.create({ data: { id: newId('sub_'), email, name: '', ...more } })
+    for (const email of ['ann@example.com', 'bob@example.com']) await row(email)
+    await row('gone@example.com', { unsubscribed: true })
+    await row('waiting@example.com', { pending: true })
+    await row('bounced@example.com', { suppressedAt: new Date(), suppressedReason: 'hard bounce' })
     recorder.sent.length = 0
   }
 
@@ -383,9 +388,25 @@ describe('the newsletter', () => {
     assert.deepEqual(await s.rows('SELECT id FROM newsletter_sends'), [])
 
     const status = await call('newsletter_status', { post: 'fresh-post' })
-    assert.deepEqual(status.subscribers, { subscribed: 2, unsubscribed: 1 })
+    assert.deepEqual(status.subscribers, { confirmed: 2, pending: 1, unsubscribed: 1, suppressed: 1 })
+    assert.deepEqual(status.mail, { configured: true })
     assert.equal(status.canSend, true)
     assert.deepEqual(status.sends, [])
+  })
+
+  test('with email not set up, a real send is refused and a dry run still works', async () => {
+    await ready()
+    mail.setMailer(null) // no RESEND_API_KEY: the console mailer
+    try {
+      assert.deepEqual((await call('newsletter_status')).mail, { configured: false })
+      assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false }), /Email is not set up on this site \(RESEND_API_KEY is not set\)/)
+      assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false, to: 'ann@example.com' }), /Email is not set up/)
+      assert.equal((await call('send_newsletter', { post: 'fresh-post' })).recipients, 2)
+      assert.deepEqual(await s.rows('SELECT key FROM newsletter_sends'), [], 'nothing is recorded as sent')
+      assert.equal((await call('newsletter_status', { post: 'fresh-post' })).canSend, true, 'so it can be sent once email is set up')
+    } finally {
+      mail.setMailer(recorder)
+    }
   })
 
   test('a real send goes to every subscriber and is recorded, and a second is refused', async () => {
@@ -397,6 +418,8 @@ describe('the newsletter', () => {
     assert.deepEqual(recorder.sent.map((e) => e.to), ['bob@example.com'])
     assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false, to: 'nobody@example.com' }), /No subscriber has the address/)
     assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false, to: 'gone@example.com' }), /has unsubscribed/)
+    assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false, to: 'waiting@example.com' }), /has not confirmed/)
+    assert.match(await refused('send_newsletter', { post: 'fresh-post', dryRun: false, to: 'bounced@example.com' }), /is suppressed \(hard bounce\)/)
     recorder.sent.length = 0
 
     const sent = await call('send_newsletter', { post: 'fresh-post', dryRun: false })

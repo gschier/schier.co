@@ -660,6 +660,74 @@ table, `test/gallery.test.ts`, `scripts/gallery-check.mjs`).
 - Not in this round: a public strip of a post's unused media, widget
   posters, fonts, projects, series or post kinds, changes to existing posts.
 
+## Newsletter protection (2026-12-08)
+
+An audit found about 185 of 344 subscribed addresses were a bot's: it
+posted strangers' real addresses to the signup form so the welcome email
+would flood their inboxes (about one signup every 19 minutes, from
+2026-09-30, still trying about nine times a day). The form took a bare
+POST with anything containing `@`, had no rate limit or confirmation, and
+re-subscribed people who had unsubscribed. Decided ("Sure do it"):
+
+- Confirmed opt-in. A signup makes a pending subscriber and sends one
+  short confirmation email (what it is, the link, that ignoring it does
+  nothing; nothing from the form, not even a name). The link's page shows
+  the address and a Confirm button; only the button's POST puts it on the
+  list, so a mail scanner opening links confirms no one. The welcome email
+  is gone (replacing "welcome on subscribe" above); the confirmed page is
+  the welcome. Pending signups never get the newsletter, and are deleted a
+  week after their latest confirmation email, lazily whenever the list is
+  read or written (there is no scheduler in the app). The form's answer is
+  the same whatever the address's state.
+- Everyone already on the list counts as confirmed: the migration adds
+  `pending` defaulting to false and changes no existing row. Removing the
+  spam addresses is Greg's separate decision.
+- No silent re-subscribe: an address that unsubscribed is sent a
+  confirmation like anyone else and returns only by confirming.
+- Cloudflare Turnstile on the form, verified on the server, configured by
+  `TURNSTILE_SITE_KEY` (public, given to the page by the root loader at
+  run time, so no rebuild) and `TURNSTILE_SECRET_KEY`. Without the secret
+  the check is skipped (dev, tests); with it a signup without a good token,
+  or one Cloudflare cannot be asked about, is refused. The script is loaded
+  only when a subscription form is focused or comes within 200px of the
+  screen, and the widget is unseen unless Cloudflare wants a click. The
+  site sends no Content-Security-Policy, so none needed changing.
+- The form needs a same-origin `Origin` (a missing one is refused), one
+  plausible address (at most 254 characters, one `@`, no control
+  characters, spaces, commas, semicolons, quotes or angle brackets, a
+  dotted domain), and keeps the honeypot and case-insensitive matching.
+- Throttles, in Postgres (`newsletter_signups`, a week of rows): one
+  confirmation email per address per 24 hours, five per client IP per
+  hour and twenty site-wide per hour. Signups are taken one at a time under
+  an advisory lock so a burst cannot pass a cap. Held signups get the same
+  answer, nothing sent, and a log line with the address masked. The client
+  is `X-Real-IP`, else the last `X-Forwarded-For` entry.
+- Unsubscribe links, old ones included, open a page with an Unsubscribe
+  button; the change happens on its POST. Newsletter emails carry
+  `List-Unsubscribe` (the same page's address) and
+  `List-Unsubscribe-Post: List-Unsubscribe=One-Click`; that page takes the
+  one-click POST from the mail provider with no Origin.
+- Resend's webhook at `/api/webhooks/resend`, signed as Svix signs
+  (`RESEND_WEBHOOK_SECRET`; without it every call is refused, 503). A hard
+  bounce (`email.bounced` whose bounce type is not Transient or
+  Undetermined) or a complaint (`email.complained`) suppresses the
+  address, keeping the first reason and time; a soft bounce is counted.
+  Suppressed addresses get no newsletter and no confirmation email. A
+  suppressed pending signup is not deleted after its week, and a bounce or
+  complaint for an address with no row makes a suppressed one, so a
+  reported confirmation is never sent again.
+- No phantom sends: with no `RESEND_API_KEY` a send (test sends too) is
+  refused with a plain reason in the editor and in `send_newsletter`, and
+  nothing is recorded; dry runs work. `newsletter_status` reports
+  `mail.configured` and counts confirmed, pending, unsubscribed and
+  suppressed apart. A send goes to subscribers who are confirmed, not
+  unsubscribed and not suppressed.
+- Built 2026-12-08 (`src/server/newsletter.ts`, `turnstile.ts`,
+  `resendWebhook.ts`, the routes under `src/routes/newsletter` and
+  `src/routes/api/webhooks`, migration `20261208120000_newsletter_protection`,
+  `test/newsletter.test.ts`, `test/signup.test.ts`, and
+  `scripts/signup-check.mjs` as the browser check).
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy
@@ -667,7 +735,9 @@ runs `npm run migrate`. Variables on the Web service after cutover:
 `DATABASE_URL` (and `DIRECT_URL` only if a pooler is ever put in front of
 it), `BASE_URL`, `MCP_TOKEN`, `AWS_ENDPOINT_URL`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET_NAME`,
-`AWS_DEFAULT_REGION`, `RESEND_API_KEY`, `MAIL_FROM`, and optionally
+`AWS_DEFAULT_REGION`, `RESEND_API_KEY`, `MAIL_FROM`,
+`RESEND_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
+(2026-12-08, Newsletter protection), and optionally
 `SENTRY_DSN`, `VITE_OPENPANEL_CLIENT_ID`, `VITE_OPENPANEL_API_URL`
 (`https://op.mountainlooplabs.com/api`; both are baked in at build time).
 The OpenPanel project is `Schier.co` in the Mountain Loop OpenPanel. The

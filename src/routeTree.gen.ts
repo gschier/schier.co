@@ -28,6 +28,7 @@ import { Route as BlogSearchRouteImport } from './routes/blog/search'
 import { Route as DebugHealthRouteImport } from './routes/debug/health'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as NewsletterIndexRouteImport } from './routes/newsletter/index'
+import { Route as NewsletterConfirmedRouteImport } from './routes/newsletter/confirmed'
 import { Route as NewsletterThanksRouteImport } from './routes/newsletter/thanks'
 import { Route as PostSlugRouteImport } from './routes/post/$slug'
 import { Route as TagsTagRouteImport } from './routes/tags/$tag'
@@ -36,11 +37,13 @@ import { Route as ApiAdminMediaRouteImport } from './routes/api/admin/media'
 import { Route as ApiAdminUploadRouteImport } from './routes/api/admin/upload'
 import { Route as ApiBlogVoteRouteImport } from './routes/api/blog/vote'
 import { Route as ApiUploadVideoRouteImport } from './routes/api/upload/video'
+import { Route as ApiWebhooksResendRouteImport } from './routes/api/webhooks/resend'
 import { Route as BlogDonateSlugRouteImport } from './routes/blog/donate/$slug'
 import { Route as BlogPagePageRouteImport } from './routes/blog/page/$page'
 import { Route as BlogTagsIndexRouteImport } from './routes/blog/tags/index'
 import { Route as BlogTagsTagRouteImport } from './routes/blog/tags/$tag'
 import { Route as FormsNewsletterSubscribeRouteImport } from './routes/forms/newsletter/subscribe'
+import { Route as NewsletterConfirmTokenRouteImport } from './routes/newsletter/confirm/$token'
 import { Route as NewsletterUnsubscribeIdRouteImport } from './routes/newsletter/unsubscribe/$id'
 import { Route as BlogShareSlugPlatformRouteImport } from './routes/blog/share/$slug/$platform'
 import { Route as BlogYearMonthDaySlugRouteImport } from './routes/blog/$year/$month/$day/$slug'
@@ -140,6 +143,11 @@ const NewsletterIndexRoute = NewsletterIndexRouteImport.update({
   path: '/newsletter/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NewsletterConfirmedRoute = NewsletterConfirmedRouteImport.update({
+  id: '/newsletter/confirmed',
+  path: '/newsletter/confirmed',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NewsletterThanksRoute = NewsletterThanksRouteImport.update({
   id: '/newsletter/thanks',
   path: '/newsletter/thanks',
@@ -180,6 +188,11 @@ const ApiUploadVideoRoute = ApiUploadVideoRouteImport.update({
   path: '/api/upload/video',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksResendRoute = ApiWebhooksResendRouteImport.update({
+  id: '/api/webhooks/resend',
+  path: '/api/webhooks/resend',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BlogDonateSlugRoute = BlogDonateSlugRouteImport.update({
   id: '/blog/donate/$slug',
   path: '/blog/donate/$slug',
@@ -206,6 +219,11 @@ const FormsNewsletterSubscribeRoute =
     path: '/forms/newsletter/subscribe',
     getParentRoute: () => rootRouteImport,
   } as any)
+const NewsletterConfirmTokenRoute = NewsletterConfirmTokenRouteImport.update({
+  id: '/newsletter/confirm/$token',
+  path: '/newsletter/confirm/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NewsletterUnsubscribeIdRoute = NewsletterUnsubscribeIdRouteImport.update({
   id: '/newsletter/unsubscribe/$id',
   path: '/newsletter/unsubscribe/$id',
@@ -239,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/blog/search': typeof BlogSearchRoute
   '/debug/health': typeof DebugHealthRoute
   '/media/$': typeof MediaSplatRoute
+  '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
@@ -250,10 +269,12 @@ export interface FileRoutesByFullPath {
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
+  '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
+  '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
   '/blog/tags/': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
@@ -276,6 +297,7 @@ export interface FileRoutesByTo {
   '/blog/search': typeof BlogSearchRoute
   '/debug/health': typeof DebugHealthRoute
   '/media/$': typeof MediaSplatRoute
+  '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
@@ -287,10 +309,12 @@ export interface FileRoutesByTo {
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
+  '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
+  '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
   '/blog/tags': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
@@ -314,6 +338,7 @@ export interface FileRoutesById {
   '/blog/search': typeof BlogSearchRoute
   '/debug/health': typeof DebugHealthRoute
   '/media/$': typeof MediaSplatRoute
+  '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
@@ -325,10 +350,12 @@ export interface FileRoutesById {
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
+  '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
   '/blog/page/$page': typeof BlogPagePageRoute
   '/blog/tags/$tag': typeof BlogTagsTagRoute
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
+  '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
   '/blog/tags/': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
@@ -353,6 +380,7 @@ export interface FileRouteTypes {
     | '/blog/search'
     | '/debug/health'
     | '/media/$'
+    | '/newsletter/confirmed'
     | '/newsletter/thanks'
     | '/post/$slug'
     | '/tags/$tag'
@@ -364,10 +392,12 @@ export interface FileRouteTypes {
     | '/api/admin/upload'
     | '/api/blog/vote'
     | '/api/upload/video'
+    | '/api/webhooks/resend'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
     | '/forms/newsletter/subscribe'
+    | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
     | '/blog/tags/'
     | '/blog/share/$slug/$platform'
@@ -390,6 +420,7 @@ export interface FileRouteTypes {
     | '/blog/search'
     | '/debug/health'
     | '/media/$'
+    | '/newsletter/confirmed'
     | '/newsletter/thanks'
     | '/post/$slug'
     | '/tags/$tag'
@@ -401,10 +432,12 @@ export interface FileRouteTypes {
     | '/api/admin/upload'
     | '/api/blog/vote'
     | '/api/upload/video'
+    | '/api/webhooks/resend'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
     | '/forms/newsletter/subscribe'
+    | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
     | '/blog/tags'
     | '/blog/share/$slug/$platform'
@@ -427,6 +460,7 @@ export interface FileRouteTypes {
     | '/blog/search'
     | '/debug/health'
     | '/media/$'
+    | '/newsletter/confirmed'
     | '/newsletter/thanks'
     | '/post/$slug'
     | '/tags/$tag'
@@ -438,10 +472,12 @@ export interface FileRouteTypes {
     | '/api/admin/upload'
     | '/api/blog/vote'
     | '/api/upload/video'
+    | '/api/webhooks/resend'
     | '/blog/donate/$slug'
     | '/blog/page/$page'
     | '/blog/tags/$tag'
     | '/forms/newsletter/subscribe'
+    | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
     | '/blog/tags/'
     | '/blog/share/$slug/$platform'
@@ -465,6 +501,7 @@ export interface RootRouteChildren {
   BlogSearchRoute: typeof BlogSearchRoute
   DebugHealthRoute: typeof DebugHealthRoute
   MediaSplatRoute: typeof MediaSplatRoute
+  NewsletterConfirmedRoute: typeof NewsletterConfirmedRoute
   NewsletterThanksRoute: typeof NewsletterThanksRoute
   PostSlugRoute: typeof PostSlugRoute
   TagsTagRoute: typeof TagsTagRoute
@@ -476,10 +513,12 @@ export interface RootRouteChildren {
   ApiAdminUploadRoute: typeof ApiAdminUploadRoute
   ApiBlogVoteRoute: typeof ApiBlogVoteRoute
   ApiUploadVideoRoute: typeof ApiUploadVideoRoute
+  ApiWebhooksResendRoute: typeof ApiWebhooksResendRoute
   BlogDonateSlugRoute: typeof BlogDonateSlugRoute
   BlogPagePageRoute: typeof BlogPagePageRoute
   BlogTagsTagRoute: typeof BlogTagsTagRoute
   FormsNewsletterSubscribeRoute: typeof FormsNewsletterSubscribeRoute
+  NewsletterConfirmTokenRoute: typeof NewsletterConfirmTokenRoute
   NewsletterUnsubscribeIdRoute: typeof NewsletterUnsubscribeIdRoute
   BlogTagsIndexRoute: typeof BlogTagsIndexRoute
   BlogShareSlugPlatformRoute: typeof BlogShareSlugPlatformRoute
@@ -621,6 +660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NewsletterIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/newsletter/confirmed': {
+      id: '/newsletter/confirmed'
+      path: '/newsletter/confirmed'
+      fullPath: '/newsletter/confirmed'
+      preLoaderRoute: typeof NewsletterConfirmedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/newsletter/thanks': {
       id: '/newsletter/thanks'
       path: '/newsletter/thanks'
@@ -677,6 +723,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUploadVideoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/resend': {
+      id: '/api/webhooks/resend'
+      path: '/api/webhooks/resend'
+      fullPath: '/api/webhooks/resend'
+      preLoaderRoute: typeof ApiWebhooksResendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/blog/donate/$slug': {
       id: '/blog/donate/$slug'
       path: '/blog/donate/$slug'
@@ -710,6 +763,13 @@ declare module '@tanstack/react-router' {
       path: '/forms/newsletter/subscribe'
       fullPath: '/forms/newsletter/subscribe'
       preLoaderRoute: typeof FormsNewsletterSubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/newsletter/confirm/$token': {
+      id: '/newsletter/confirm/$token'
+      path: '/newsletter/confirm/$token'
+      fullPath: '/newsletter/confirm/$token'
+      preLoaderRoute: typeof NewsletterConfirmTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/newsletter/unsubscribe/$id': {
@@ -753,6 +813,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSearchRoute: BlogSearchRoute,
   DebugHealthRoute: DebugHealthRoute,
   MediaSplatRoute: MediaSplatRoute,
+  NewsletterConfirmedRoute: NewsletterConfirmedRoute,
   NewsletterThanksRoute: NewsletterThanksRoute,
   PostSlugRoute: PostSlugRoute,
   TagsTagRoute: TagsTagRoute,
@@ -764,10 +825,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminUploadRoute: ApiAdminUploadRoute,
   ApiBlogVoteRoute: ApiBlogVoteRoute,
   ApiUploadVideoRoute: ApiUploadVideoRoute,
+  ApiWebhooksResendRoute: ApiWebhooksResendRoute,
   BlogDonateSlugRoute: BlogDonateSlugRoute,
   BlogPagePageRoute: BlogPagePageRoute,
   BlogTagsTagRoute: BlogTagsTagRoute,
   FormsNewsletterSubscribeRoute: FormsNewsletterSubscribeRoute,
+  NewsletterConfirmTokenRoute: NewsletterConfirmTokenRoute,
   NewsletterUnsubscribeIdRoute: NewsletterUnsubscribeIdRoute,
   BlogTagsIndexRoute: BlogTagsIndexRoute,
   BlogShareSlugPlatformRoute: BlogShareSlugPlatformRoute,

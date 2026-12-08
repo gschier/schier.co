@@ -254,18 +254,24 @@ describe('the redirects', () => {
 })
 
 describe('the subscription form', () => {
+  // From the site's own page, as a browser sends it. The rest of the form's
+  // behaviour is in test/signup.test.ts.
   const form = (fields: Record<string, string>) =>
-    get('/forms/newsletter/subscribe', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
+    get('/forms/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', host: new URL(BASE).host, origin: BASE },
+      body: new URLSearchParams(fields).toString(),
+    })
 
-  test('subscribes the address, sends the welcome and goes to the thanks page', async () => {
+  test('signs the address up, sends the confirmation email and goes to the thanks page', async () => {
     const recorder = new mail.RecordingMailer()
     mail.setMailer(recorder)
     const res = await call('/src/routes/forms/newsletter/subscribe.ts', 'POST', form({ email: 'reader@example.com', username: '' }))
     assert.equal(res.status, 303)
     assert.equal(res.headers.get('location'), '/newsletter/thanks')
     const subscriber = await db.newsletterSubscriber.findFirst({ where: { email: 'reader@example.com' } })
-    assert.ok(subscriber)
-    assert.equal(recorder.sent.length, 1)
+    assert.equal(subscriber?.pending, true)
+    assert.deepEqual(recorder.sent.map((e) => e.subject), ['Confirm your subscription'])
   })
 
   test('a filled-in honeypot goes to the thanks page and subscribes nobody', async () => {

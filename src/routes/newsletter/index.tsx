@@ -10,7 +10,14 @@ import { isoformat } from '#/server/views'
 
 const getSubscribers = createServerFn({ method: 'GET' }).handler(async () => {
   if (!(await isAdmin())) return null
-  return (await listSubscribers()).map((s) => ({ id: s.id, created: isoformat(s.createdAt), email: s.email, unsubscribed: s.unsubscribed }))
+  return (await listSubscribers()).map((s) => ({
+    id: s.id,
+    created: isoformat(s.createdAt),
+    email: s.email,
+    // Suppressed (a bounce or complaint) and not confirmed are shown apart
+    // from unsubscribed, since none of them gets the newsletter.
+    state: s.suppressedAt ? (s.suppressedReason.startsWith('complaint') ? '✘ complaint' : '✘ bounced') : s.unsubscribed ? '✘' : s.pending ? 'pending' : '✔',
+  }))
 })
 
 export const Route = createFileRoute('/newsletter/')({
@@ -54,7 +61,7 @@ function Newsletter() {
                     <td>
                       <code style={{ wordBreak: 'break-all' }}>{s.email}</code>
                     </td>
-                    <td>{s.unsubscribed ? '✘' : '✔'}</td>
+                    <td>{s.state}</td>
                   </tr>
                 ))}
               </tbody>

@@ -264,6 +264,22 @@ describe("the editor's functions", () => {
     assert.equal(dry.newsletter.canSend, true)
     assert.match(refusal(await admin(() => editor.sendNewsletter({ id: created.id, to: 'nobody@example.com' }))), /No subscriber has the address nobody@example.com/)
 
+    // Without email set up (no RESEND_API_KEY), the editor says so and
+    // refuses to send, a test send too; a dry run still works.
+    mail.setMailer(null)
+    try {
+      const off = await admin(() => editor.newsletterStatus(created.id))
+      assert.equal(off.canSend, false)
+      assert.equal(off.mailOff, true)
+      assert.match(off.reason!, /Email is not set up on this site/)
+      assert.match(refusal(await admin(() => editor.sendNewsletter({ id: created.id }))), /Email is not set up on this site/)
+      assert.match(refusal(await admin(() => editor.sendNewsletter({ id: created.id, to: 'one@example.com' }))), /Email is not set up on this site/)
+      assert.equal(ok(await admin(() => editor.sendNewsletter({ id: created.id, dryRun: true }))).recipients, 2)
+      assert.deepEqual(await s.rows('SELECT key FROM newsletter_sends'), [])
+    } finally {
+      mail.setMailer(recorder)
+    }
+
     const unpublished = ok(await admin(() => editor.unpublish(created.id)))
     assert.equal(unpublished.published, false)
     assert.match(refusal(await admin(() => editor.sendNewsletter({ id: created.id, dryRun: true }))), /is not published/)
