@@ -433,7 +433,7 @@
     background-color: transparent;
   }
 }
-.content img.sized:not([src$=".png"], [src$=".gif"], [src$=".webp"], [src$=".svg"]) {
+.content img.sized:not([src$=".png" i], [src$=".gif" i], [src$=".webp" i], [src$=".svg" i]) {
   background-color: var(--gray-200);
   animation: photo-placeholder 0.2s ease-out 0.15s backwards;
 }
@@ -871,14 +871,15 @@
   background-color: var(--gray-200);
 }
 
-/* With script, a gallery's photos past the first wait for
+/* With script, on a post's page (not the editor's preview, which has no
+ * gallery script), a gallery's lazy photos past the first wait for
  * src/lib/galleryView.ts to mark them near (the one shown and those either
  * side of it), since the browser's own lazy loading would otherwise fetch
- * several ahead in one browser and none in another. A photo not drawn is
- * not fetched; its frame keeps its room. Without script, every photo is the
- * browser's own lazy loading, as before. */
+ * several ahead in one browser and none in another. A lazy photo not drawn
+ * is not fetched; its frame keeps its room. Without script, every photo is
+ * the browser's own lazy loading, as before. */
 @media (scripting: enabled) {
-  .content .gallery__item:nth-child(n + 2):not(.gallery__item--near) img {
+  .blog-post-container .gallery__item:nth-child(n + 2):not(.gallery__item--near) img[loading="lazy"] {
     display: none;
   }
 }
@@ -1074,7 +1075,7 @@
 
 /* While a photo loads, its frame-sized box is a shade off the dark ground
    (dark in both themes, so a fixed shade), as on the page. */
-.lightbox__frame[style*="--ar"] img.lightbox__media:not([src$=".png"], [src$=".gif"], [src$=".webp"], [src$=".svg"]) {
+.lightbox__frame[style*="--ar"] img.lightbox__media:not([src$=".png" i], [src$=".gif" i], [src$=".webp" i], [src$=".svg" i]) {
   background-color: hsla(212, 30%, 60%, 0.14);
   animation: photo-placeholder 0.2s ease-out 0.15s backwards;
 }
