@@ -114,9 +114,13 @@ function Article() {
     let gone = false
     let undo: (() => void) | null = null
     if (article.querySelector('.gallery')) {
-      void import('#/lib/galleryView').then(({ enhanceGalleries }) => {
-        if (!gone) undo = enhanceGalleries(article)
-      })
+      // Should its script not load, every photo is drawn, so none of those
+      // the stylesheet holds back for it stays hidden.
+      void import('#/lib/galleryView')
+        .then(({ enhanceGalleries }) => {
+          if (!gone) undo = enhanceGalleries(article)
+        })
+        .catch(() => article.querySelectorAll('.gallery__item').forEach((item) => item.classList.add('gallery__item--near')))
     }
     if (!article.querySelector('img')) return () => void (gone = true)
     article.classList.add('has-large-view')

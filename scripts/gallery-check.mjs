@@ -33,7 +33,15 @@
 //   the Image button opens the tray (a sheet on one pane), whose tiles mark
 //   what the post shows; a tap inserts one at the cursor, Select inserts a
 //   gallery; a gallery's card is one fixed height, moves an item later (by
-//   its button, or a mouse drag on a desktop) and undo puts it back.
+//   its button, or a mouse drag on a desktop) and undo puts it back;
+// - loading (a second post: a photo on its own, then a gallery of five, at
+//   phone size, light and dark, its photos held back three seconds): a
+//   gallery's frame and the lone photo's are a shade off the page before
+//   their photos arrive; before it is reached only its first may be asked
+//   for; once the gallery is in view only its first and
+//   second photos are asked for, and on moving to the second, the third
+//   and no later one; the large view makes the photo shown and those
+//   either side of it as it opens.
 //
 // With --hold it makes the post and stops there, printing its addresses and
 // the session's cookie on a line starting HOLD, and leaves the server up for
@@ -73,6 +81,7 @@ assert.ok(['localhost', '127.0.0.1'].includes(DATABASE.hostname), `the check use
 const stamp = Date.now().toString(36)
 const CHECKER = { id: `usr_gc${stamp}`.slice(0, 25), session: `ses_gc${stamp}`.slice(0, 25), email: `gallery-check-${stamp}@example.invalid` }
 const POST = { id: `pst_gc${stamp}`.slice(0, 25), slug: `gallery-check-${stamp}` }
+const AHEAD = { id: `pst_ga${stamp}`.slice(0, 25), slug: `gallery-ahead-${stamp}` }
 
 const step = (text) => console.log(`- ${text}`)
 
@@ -296,6 +305,15 @@ try {
     throw new Error('held, and stopped')
   }
 
+  // The second post, for loading: a photo on its own, then a gallery of
+  // five, each its own file.
+  const AHEAD_ITEMS = [paths.clamps, paths.wheels, paths.upright1, paths.wide, paths.upright2]
+  await database.query("INSERT INTO blog_posts (id, slug, title, content, image, published, date) VALUES ($1, $2, 'Gallery Ahead', $3, '', true, now())", [
+    AHEAD.id,
+    AHEAD.slug,
+    ['Photos load as they are reached.', '', `![The board on the shelf](${paths.lone})`, '', ...Array(30).fill('More words before the gallery, so it starts well out of sight.\n'), '```gallery', ...AHEAD_ITEMS.map((p, i) => `![Photo ${i + 1}](${p})`), '```', '', 'The end.'].join('\n'),
+  ])
+
   const noMedia = (await database.query("SELECT slug FROM blog_posts WHERE published AND content NOT LIKE '%![%' AND content NOT LIKE '%<img%' ORDER BY date DESC LIMIT 1")).rows[0]?.slug
   assert.ok(noMedia, 'a published post without images in the local database')
 
@@ -306,6 +324,116 @@ try {
   ]) {
     const browser = await launch()
     browsers.push(browser)
+
+    // ---------------------------------------------------------------------
+    // Loading: the placeholder and the look-ahead, at phone size
+
+    for (const scheme of ['light', 'dark']) {
+      const label = `${engine} phone ${scheme}`
+      const ctx = await browser.newContext({ ...SIZES.phone, colorScheme: scheme })
+      await ctx.route(/\/media\/variants\//, async (route) => {
+        await new Promise((r) => setTimeout(r, 3000))
+        await route.continue().catch(() => {})
+      })
+      const page = await ctx.newPage()
+      watch(page, label)
+      const asked = []
+      page.on('request', (r) => asked.push(r.url()))
+      await page.goto(`${BASE}/blog/${AHEAD.slug}`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.gallery--live')
+      await noDevtools(page)
+      assert.match(await page.evaluate(() => document.documentElement.getAttribute('theme') ?? ''), new RegExp(`^${scheme}`), `${label}: the page is in ${scheme}`)
+      // Which of the gallery's photos have been asked for, by number.
+      const keys = AHEAD_ITEMS.map((p) => p.slice('/media/'.length))
+      const requested = () => keys.flatMap((k, i) => (asked.some((u) => u.includes(`/variants/${k}/`)) ? [i + 1] : []))
+      const notYet = requested()
+      assert.ok(notYet.every((n) => n === 1), `${label}: before the gallery is reached, only its first photo may be asked for (${notYet})`)
+
+      // The gallery in view: its first photo shown, its frame the shade.
+      await page.locator('.gallery').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+      const shades = await page.evaluate(() => {
+        const bg = (el) => getComputedStyle(el).backgroundColor
+        // The page's own: the first box under the gallery with a colour.
+        const ground = () => {
+          for (let n = document.querySelector('.gallery').parentElement; n; n = n.parentElement) if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg(n))) return bg(n)
+          return bg(document.documentElement)
+        }
+        const lone = document.querySelector('article.blog-post img[alt="The board on the shelf"]')
+        const first = document.querySelector('.gallery__item img')
+        return { page: ground(), lone: bg(lone), loneDone: lone.complete && lone.naturalWidth > 0, first: bg(first), firstDone: first.complete && first.naturalWidth > 0, firstBox: Math.round(first.getBoundingClientRect().height) }
+      })
+      assert.ok(!shades.firstDone && !shades.loneDone, `${label}: the photos are held back for this: ${JSON.stringify(shades)}`)
+      assert.ok(shades.firstBox > 150, `${label}: the gallery's photo holds its box while it loads (${shades.firstBox}px)`)
+      for (const which of ['lone', 'first']) {
+        assert.ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(shades[which]) && shades[which] !== shades.page, `${label}: the ${which} photo's box is a shade off the page (${shades[which]} on ${shades.page})`)
+      }
+      if (engine === 'chromium' && scheme === 'dark') await page.screenshot({ path: join(out, 'gallery-loading-phone-dark.png') })
+      await page.waitForTimeout(1000)
+      assert.deepEqual(requested(), [1, 2], `${label}: with the first shown, only the first and second are asked for`)
+
+      // Once loaded, the shade is under the photo, never around it.
+      await page.waitForFunction(() => [...document.querySelectorAll('.gallery__item:nth-child(-n+2) img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 20000 })
+      const fitted = await page.evaluate(() => {
+        const img = document.querySelector('.gallery__item img')
+        const r = img.getBoundingClientRect()
+        return Math.abs(r.width / r.height - img.naturalWidth / img.naturalHeight)
+      })
+      assert.ok(fitted < 0.02, `${label}: the photo fills its box exactly, so no shade shows around it (${fitted})`)
+
+      // On to the second: the third is asked for, no later one.
+      await page.locator('.gallery__next').click()
+      await page.waitForFunction(() => document.querySelector('.gallery__count').textContent === '2 of 5')
+      await page.waitForTimeout(1000)
+      assert.deepEqual(requested(), [1, 2, 3], `${label}: on the second, the third is asked for and no later one`)
+      step(`${label}: before loading the lone photo's box is ${shades.lone} and the gallery's ${shades.first} on a page of ${shades.page}; the gallery in view asked for photos 1 and 2, moving to 2 asked for 3, nothing later`)
+
+      // The large view, opened on the gallery's second: its neighbours are
+      // asked for too.
+      if (scheme === 'light') {
+        const second = page.locator('.gallery__item').nth(1).locator('img')
+        await second.tap()
+        await page.waitForSelector('.lightbox')
+        await page.waitForTimeout(500)
+        const inView = await page.evaluate(() =>
+          [...document.querySelectorAll('.lightbox__slide')].map((s) => !!s.querySelector('img')),
+        )
+        assert.deepEqual(inView.map((x, i) => (x ? i + 1 : 0)).filter(Boolean), [2, 3, 4], `${label}: the large view at "3 of 6" has made its photo and those either side (${inView})`)
+        const shade = await page.evaluate(() => {
+          const img = document.querySelector('.lightbox__slide[aria-hidden="false"] img')
+          return { bg: getComputedStyle(img).backgroundColor, done: img.complete && img.naturalWidth > 0 }
+        })
+        if (!shade.done) assert.ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(shade.bg), `${label}: the large view's photo has a shade while it loads (${shade.bg})`)
+        await page.keyboard.press('Escape')
+        step(`${label}: the large view opened at the gallery's second photo made it and those either side${shade.done ? '' : `, ${shade.bg} while loading`}`)
+      }
+      await ctx.close()
+    }
+
+    // Without script: every gallery photo is the browser's own lazy loading,
+    // none held back, each with the shade from the stylesheet alone.
+    {
+      const label = `${engine} phone, no script`
+      const ctx = await browser.newContext({ ...SIZES.phone, javaScriptEnabled: false })
+      await ctx.route(/\/media\/variants\//, async (route) => {
+        await new Promise((r) => setTimeout(r, 3000))
+        await route.continue().catch(() => {})
+      })
+      const page = await ctx.newPage()
+      watch(page, label)
+      await page.goto(`${BASE}/blog/${AHEAD.slug}`, { waitUntil: 'domcontentloaded' })
+      await page.locator('.gallery').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+      const plain = await page.evaluate(() =>
+        [...document.querySelectorAll('.gallery__item img')].map((i) => ({ display: getComputedStyle(i).display, bg: getComputedStyle(i).backgroundColor, lazy: i.loading })),
+      )
+      assert.ok(plain.every((p) => p.display !== 'none'), `${label}: no photo is held back: ${JSON.stringify(plain)}`)
+      assert.ok(plain.slice(1).every((p) => p.lazy === 'lazy'), `${label}: the rest are lazy, as before`)
+      assert.ok(plain.every((p) => !/rgba\(0, 0, 0, 0\)|transparent/.test(p.bg)), `${label}: each has the shade: ${JSON.stringify(plain)}`)
+      await ctx.close()
+      step(`${label}: all ${plain.length} gallery photos drawn and lazy as before, each ${plain[0].bg} while loading`)
+    }
+
     for (const [size, device] of Object.entries(SIZES)) {
       const label = `${engine} ${size}`
       const touch = !!device.hasTouch
@@ -704,6 +832,7 @@ try {
 } finally {
   for (const b of browsers) await b.close().catch(() => {})
   await database.query('DELETE FROM blog_posts WHERE id = $1', [POST.id]).catch((e) => console.error(`left behind: post ${POST.id} (${e.message})`))
+  await database.query('DELETE FROM blog_posts WHERE id = $1', [AHEAD.id]).catch((e) => console.error(`left behind: post ${AHEAD.id} (${e.message})`))
   await database.query('DELETE FROM media WHERE created_at >= $1::timestamp', [started]).catch((e) => console.error(`left behind: media rows (${e.message})`))
   await database.query('DELETE FROM sessions WHERE user_id = $1', [CHECKER.id]).catch(() => {})
   await database.query('DELETE FROM users WHERE id = $1', [CHECKER.id]).catch((e) => console.error(`left behind: user ${CHECKER.email} (${e.message})`))

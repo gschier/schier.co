@@ -652,6 +652,11 @@ table, `test/gallery.test.ts`, `scripts/gallery-check.mjs`).
   with real touches in a throwaway XCUITest on an iOS Simulator of its own:
   a gallery swiped, the large view opened, swiped, closed by a swipe down and
   by Close on a post, and opened from an editor thumbnail with no keyboard.
+- Loading (2026-12-07): a photo of known size shows a shade off the page
+  (`--gray-200`) while it loads, after 0.15s so a cached one never flashes,
+  none for formats that may be transparent. With script, a gallery's photos
+  load only the one shown and those either side once it is in view (the
+  stylesheet holds the rest back); without script, lazy loading as before.
 - Not in this round: a public strip of a post's unused media, widget
   posters, fonts, projects, series or post kinds, changes to existing posts.
 

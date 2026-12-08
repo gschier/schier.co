@@ -5,7 +5,14 @@
 // - the arrows under the frame, for a mouse, and the arrow keys when the
 //   strip has focus;
 // - "3 of 12" between them, following the swipe;
-// - a video swiped away stops playing.
+// - a video swiped away stops playing;
+// - once the gallery is in view, the photo shown and those either side of
+//   it are marked near and start loading, so a swipe or an arrow usually
+//   lands on a photo already there. The stylesheet holds back every photo
+//   past the first until it is near, so only those load: a reader who never
+//   reaches the gallery fetches at most its first, one who never swipes its
+//   first and second. Without script the stylesheet holds nothing back and
+//   every photo is the browser's own lazy loading, as before.
 // The post page imports this only when the post has a gallery.
 
 /// Brings every gallery in [root] to life, once each. Returns a function
@@ -24,6 +31,25 @@ function enhance(gallery: HTMLElement): () => void {
   if (!track || !items.length) return () => {}
   gallery.classList.add('gallery--live')
   let index = 0
+  let inView = false
+
+  /// The photo shown and those either side of it, drawn and asked for now
+  /// rather than when the browser's lazy loading reaches them. Each <img>
+  /// is told to load as it is, so the browser picks its file from the
+  /// srcset as ever.
+  /// The one shown is always drawn, left to the browser's lazy loading
+  /// until the gallery is in view.
+  const warm = () => {
+    items[index]?.classList.add('gallery__item--near')
+    if (!inView) return
+    for (const i of [index, index + 1, index - 1]) {
+      const item = items[i]
+      if (!item) continue
+      item.classList.add('gallery__item--near')
+      const img = item.querySelector('img')
+      if (img && img.loading === 'lazy') img.loading = 'eager'
+    }
+  }
 
   const at = () => Math.max(0, Math.min(items.length - 1, Math.round(track.scrollLeft / Math.max(1, track.clientWidth))))
   const update = () => {
@@ -31,6 +57,7 @@ function enhance(gallery: HTMLElement): () => void {
     if (count) count.textContent = `${index + 1} of ${items.length}`
     if (prev) prev.disabled = index === 0
     if (next) next.disabled = index === items.length - 1
+    warm()
   }
   const go = (i: number) => {
     const to = Math.max(0, Math.min(items.length - 1, i))
@@ -71,10 +98,18 @@ function enhance(gallery: HTMLElement): () => void {
     { root: track, threshold: [0, 0.5, 1] },
   )
   items.forEach((item) => item.querySelector('video') && seen.observe(item))
+
+  // The gallery on screen: its neighbours start loading.
+  const shown = new IntersectionObserver((entries) => {
+    inView = entries.some((e) => e.isIntersecting)
+    warm()
+  })
+  shown.observe(track)
   update()
 
   return () => {
     seen.disconnect()
+    shown.disconnect()
     track.removeEventListener('scroll', onScroll)
     track.removeEventListener('keydown', onKey)
     prev?.removeEventListener('click', onPrev)
