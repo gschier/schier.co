@@ -230,7 +230,63 @@ describe('the confirm and unsubscribe pages', () => {
   const post = (path: string, body = '', headers: Record<string, string> = { host: HOST, origin: BASE, 'content-type': 'application/x-www-form-urlencoded' }) =>
     new Request(BASE + path, { method: 'POST', headers, body })
 
-  test("the Confirm button's POST puts the address on the list; a dead link goes back to its page", async () => {
+  test('only a fresh confirmation challenge from our page can consume a link', async (t) => {
+    const email = 'ann@example.com'
+    await subscribe({ email })
+    const token = tokenFor(email)
+    const path = `/newsletter/confirm/${token}`
+    const body = 'cf-turnstile-response=' + DUMMY_TOKEN
+    const send = (request = post(path, body)) => call(CONFIRM, 'POST', request, { token })
+    const checked: string[] = []
+    let answer: { success: boolean; action?: string } = { success: true, action: 'newsletter-confirm' }
+    turnstile.setTurnstileFetch((async (_url, init) => {
+      const fields = new URLSearchParams(String(init?.body))
+      checked.push(fields.get('response')!)
+      assert.equal(fields.get('secret'), PASSES)
+      assert.ok(!String(init?.body).includes(token))
+      return Response.json(answer)
+    }) as typeof fetch)
+    t.after(() => turnstile.setTurnstileFetch(null))
+
+    process.env.TURNSTILE_SECRET_KEY = PASSES
+    assert.equal((await send()).status, 403)
+    delete process.env.TURNSTILE_SECRET_KEY
+    process.env.TURNSTILE_SITE_KEY = '1x00000000000000000000BB'
+    assert.equal((await send()).status, 403)
+    assert.equal((await subscribe({ email: 'other@example.com' })).status, 403)
+    process.env.TURNSTILE_SECRET_KEY = PASSES
+    assert.equal((await send(post(path))).status, 403)
+    assert.equal((await send(post(path, body, { host: HOST }))).status, 403)
+    assert.equal((await send(post(path, body, { host: HOST, origin: 'https://evil.example' }))).status, 403)
+    assert.deepEqual(checked, [])
+    for (answer of [{ success: false }, { success: true }, { success: true, action: 'signup' }]) {
+      assert.equal((await send()).status, 403)
+      assert.equal((await row(email))?.pending, true)
+    }
+    answer = { success: true, action: 'newsletter-confirm' }
+    assert.equal((await send(post(path, 'cf-turnstile-response=fresh'))).status, 204)
+    assert.deepEqual(checked, [DUMMY_TOKEN, DUMMY_TOKEN, DUMMY_TOKEN, 'fresh'])
+    assert.equal((await row(email))?.pending, false)
+    assert.equal((await send()).status, 410)
+  })
+
+  test('expiry during verification still prevents confirmation', async (t) => {
+    const email = 'late@example.com'
+    await subscribe({ email })
+    const token = tokenFor(email)
+    process.env.TURNSTILE_SITE_KEY = '1x00000000000000000000BB'
+    process.env.TURNSTILE_SECRET_KEY = PASSES
+    turnstile.setTurnstileFetch((async () => {
+      await s.rows("UPDATE newsletter_subscribers SET confirm_sent_at = now() - interval '8 days' WHERE email = $1", [email])
+      return Response.json({ success: true, action: 'newsletter-confirm' })
+    }) as typeof fetch)
+    t.after(() => turnstile.setTurnstileFetch(null))
+    const res = await call(CONFIRM, 'POST', post(`/newsletter/confirm/${token}`, 'cf-turnstile-response=fresh'), { token })
+    assert.equal(res.status, 410)
+    assert.equal(await row(email), null)
+  })
+
+  test("without keys the Confirm button's POST puts the address on the list and a dead link goes back to its page", async () => {
     await subscribe({ email: 'ann@example.com' })
     const token = tokenFor('ann@example.com')
     const path = `/newsletter/confirm/${token}`
@@ -358,7 +414,7 @@ describe('the pages, from a dev server', () => {
 
   after(() => server?.stop())
 
-  test('opening a confirmation link shows a Confirm button and confirms nothing', async () => {
+  test('without keys a confirmation link shows a Confirm button and confirms nothing', async () => {
     await subscribe({ email: 'ann@example.com' })
     const token = tokenFor('ann@example.com')
     const { status, html } = await page(`/newsletter/confirm/${token}`)
@@ -367,6 +423,9 @@ describe('the pages, from a dev server', () => {
     assert.match(html, /<code>ann@example\.com<\/code>/)
     assert.match(html, /<form method="post"><button class="btn">Confirm<\/button><\/form>/)
     assert.match(html, /<meta name="robots" content="noindex"/)
+    assert.ok(!html.split('</head>')[0].includes(token))
+    const { scrubText } = await app.load<typeof import('../src/lib/scrub.ts')>('/src/lib/scrub.ts')
+    assert.equal(scrubText(`/newsletter/confirm/${token}?cf-turnstile-response=private`), '/newsletter/confirm/[Filtered]?cf-turnstile-response=[Filtered]')
     assert.equal((await row('ann@example.com'))?.pending, true, 'a visit confirms nothing')
 
     const dead = await page('/newsletter/confirm/not-a-real-token')

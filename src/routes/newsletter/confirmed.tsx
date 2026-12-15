@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Site, pageHead } from '#/components/site'
 
-// Where the Confirm button lands (BRIEF.md, Newsletter protection). There
+// Where confirmation lands (BRIEF.md, Newsletter protection). There
 // is no welcome email; this page is the welcome.
 export const Route = createFileRoute('/newsletter/confirmed')({
   head: (ctx) => {

@@ -23,7 +23,8 @@ export const postUrl = (slug: string) => `${baseUrl()}/blog/${encodeURIComponent
 /// The unsubscribe page, which unsubscribes on its button or a mail app's
 /// one-click POST, never on a visit.
 export const unsubscribeUrl = (subscriber: Pick<Subscriber, 'id'>) => `${baseUrl()}/newsletter/unsubscribe/${encodeURIComponent(subscriber.id)}`
-/// The confirmation page, which confirms on its button, never on a visit.
+/// The confirmation page, which confirms only after a same-origin POST
+/// (with Turnstile when configured), never on a GET visit.
 export const confirmUrl = (token: string) => `${baseUrl()}/newsletter/confirm/${encodeURIComponent(token)}`
 
 /// Markdown reduced to its words, crudely: code blocks, images, HTML and
@@ -93,7 +94,7 @@ export function confirmEmail(token: string): Rendered {
   const url = confirmUrl(token)
   const text = `Someone, hopefully you, asked to subscribe this address to Gregory Schier's newsletter at ${baseUrl()}.
 
-To confirm, open this link and press Confirm:
+To confirm, open this link:
 ${url}
 
 If it was not you, ignore this email: nothing happens and you will not hear from the newsletter again.

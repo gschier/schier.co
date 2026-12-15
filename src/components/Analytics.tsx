@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useLocation } from '@tanstack/react-router'
 import type { OpenPanel } from '@openpanel/web'
 
 // Browser-side OpenPanel: page views, outgoing links, elements with a
@@ -32,9 +33,11 @@ export function track(name: string, properties: Record<string, unknown> = {}) {
 
 /// With [off] nothing is sent from this page load at all.
 export function Analytics({ off }: { off: boolean }) {
+  // Page views include the URL. Never start tracking on a private email link.
+  const privateLink = useLocation({ select: (location) => location.pathname.startsWith('/newsletter/confirm/') })
   useEffect(() => {
-    disabled = off
+    disabled = off || privateLink
     void init()
-  }, [off])
+  }, [off, privateLink])
   return null
 }

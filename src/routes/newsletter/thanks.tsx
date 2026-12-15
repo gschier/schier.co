@@ -10,7 +10,7 @@ export const Route = createFileRoute('/newsletter/thanks')({
     <Site>
       <div className="container content">
         <h1>Check your email</h1>
-        <p>If that address can be subscribed, an email with a link to confirm is on its way. Nothing happens until you open it and press Confirm.</p>
+        <p>If that address can be subscribed, an email with a link to confirm is on its way. Nothing happens until you open it.</p>
         <p>
           <a href="/">&laquo; Home</a>
         </p>

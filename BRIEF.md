@@ -672,11 +672,15 @@ re-subscribed people who had unsubscribed. Decided ("Sure do it"):
 - Confirmed opt-in. A signup makes a pending subscriber and sends one
   short confirmation email (what it is, the link, that ignoring it does
   nothing; nothing from the form, not even a name). The link's page shows
-  the address and a Confirm button; only the button's POST puts it on the
-  list, so a mail scanner opening links confirms no one. The welcome email
-  is gone (replacing "welcome on subscribe" above); the confirmed page is
-  the welcome. Pending signups never get the newsletter, and are deleted a
-  week after their latest confirmation email, lazily whenever the list is
+  “Confirming your subscription…” and runs Turnstile on the active page
+  (2026-12-15). Only a same-origin POST with a fresh, server-verified
+  `newsletter-confirm` action subscribes the address. Fetching or preloading
+  the link alone changes nothing. Verification needs JavaScript and can
+  be retried. With both keys absent the manual Confirm button stays.
+  The welcome email is gone (replacing "welcome on subscribe" above).
+  The confirmed page is the welcome. Pending signups never get the
+  newsletter and are deleted a week after their latest confirmation
+  email, lazily whenever the list is
   read or written (there is no scheduler in the app). The form's answer is
   the same whatever the address's state.
 - Everyone already on the list counts as confirmed: the migration adds
@@ -686,12 +690,15 @@ re-subscribed people who had unsubscribed. Decided ("Sure do it"):
   confirmation like anyone else and returns only by confirming.
 - Cloudflare Turnstile on the form, verified on the server, configured by
   `TURNSTILE_SITE_KEY` (public, given to the page by the root loader at
-  run time, so no rebuild) and `TURNSTILE_SECRET_KEY`. Without the secret
-  the check is skipped (dev, tests); with it a signup without a good token,
-  or one Cloudflare cannot be asked about, is refused. The script is loaded
-  only when a subscription form is focused or comes within 200px of the
-  screen, and the widget is unseen unless Cloudflare wants a click. The
-  site sends no Content-Security-Policy, so none needed changing.
+  run time, so no rebuild) and `TURNSTILE_SECRET_KEY`. Only omitting both
+  skips the check (dev, tests). Either key alone blocks both forms.
+  With both keys set a signup without a good token, or one Cloudflare
+  cannot be asked about, is refused. On signup the script loads only when
+  a subscription form is focused or comes within 200px of the screen.
+  The widget is unseen unless Cloudflare wants a click. The site sends
+  no Content-Security-Policy, so none needed changing. To check confirmation
+  with test keys use `scripts/signup-check.mjs`. The dummy secret omits the
+  action, so the check supplies it on its throwaway server only.
 - The form needs a same-origin `Origin` (a missing one is refused), one
   plausible address (at most 254 characters, one `@`, no control
   characters, spaces, commas, semicolons, quotes or angle brackets, a

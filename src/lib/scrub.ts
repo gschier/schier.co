@@ -34,7 +34,8 @@ export const collected: NodeOptions['dataCollection'] = {
 }
 
 const userInfo = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]+@/gi
-const secret = /(^|[?&#;\s])([^=&#?;\s]*(?:editor|token|key|secret|password|passwd|signature|auth|session|user|public_?id)[^=&#?;\s]*)=[^&#\s]*/gi
+const secret = /(^|[?&#;\s])([^=&#?;\s]*(?:editor|token|key|secret|password|passwd|signature|auth|session|user|public_?id|turnstile)[^=&#?;\s]*)=[^&#\s]*/gi
+const confirmPath = /(\/newsletter\/confirm\/)[^/?#\s]+/gi
 const bearer = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi
 const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g
 
@@ -45,6 +46,7 @@ export function scrubText(text: string): string {
   return text
     .replace(userInfo, '$1[Filtered]@')
     .replace(secret, '$1$2=[Filtered]')
+    .replace(confirmPath, '$1[Filtered]')
     .replace(bearer, '$1 [Filtered]')
     .replace(email, '[email]')
 }

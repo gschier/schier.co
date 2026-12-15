@@ -4,8 +4,9 @@
 // tools are built on these.
 //
 // Signing up makes a pending subscriber and sends one confirmation email;
-// only the button on the confirmation link's page puts the address on the
-// list. Confirmation emails are throttled per address, per client and
+// only a same-origin POST on the confirmation link's page (after Turnstile
+// verification when configured) puts the address on the list. Confirmation
+// emails are throttled per address, per client and
 // site-wide, counted in newsletter_signups so restarts forget nothing.
 // Pending signups not confirmed within a week are deleted, lazily, whenever
 // the list is read or written.

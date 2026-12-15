@@ -8,6 +8,7 @@ import { getRouteApi, useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { svgs, type IconName } from '#/lib/icons'
 import { metaInner, sanitizeTitle, type MetaOptions } from '#/lib/html'
+import { loadTurnstile } from '#/lib/turnstile'
 import type { CardView, HeadView, MetaView, PreviewView } from '#/lib/views'
 
 /// Where the admin's links go. The admin pages live under /admin (BRIEF.md,
@@ -311,30 +312,6 @@ export function PostPreview({ post }: { post: PreviewView }) {
 
 // ---------------------------------------------------------------------------
 // Newsletter
-
-/// Cloudflare Turnstile's script, rendering only where asked.
-const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-
-type Turnstile = { render: (container: HTMLElement, options: Record<string, unknown>) => string }
-
-let turnstileLoading: Promise<Turnstile> | null = null
-
-/// Loads Turnstile's script once per page, on the first form that asks.
-function loadTurnstile(): Promise<Turnstile> {
-  turnstileLoading ??= new Promise<Turnstile>((resolve, reject) => {
-    const loaded = () => (window as { turnstile?: Turnstile }).turnstile
-    if (loaded()) return resolve(loaded()!)
-    const script = document.createElement('script')
-    script.src = TURNSTILE_SCRIPT
-    script.onload = () => (loaded() ? resolve(loaded()!) : reject(new Error('Turnstile did not load')))
-    script.onerror = () => reject(new Error('Turnstile did not load'))
-    document.head.appendChild(script)
-  }).catch((error) => {
-    turnstileLoading = null
-    throw error
-  })
-  return turnstileLoading
-}
 
 /// templates/partials/subscription-form.html. The username field is a trap
 /// for bots, moved off the page by the stylesheet. With a Turnstile site key
