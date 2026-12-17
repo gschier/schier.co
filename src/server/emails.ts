@@ -92,20 +92,20 @@ ${body}
 /// stranger's choosing.
 export function confirmEmail(token: string): Rendered {
   const url = confirmUrl(token)
-  const text = `Someone, hopefully you, asked to subscribe this address to Gregory Schier's newsletter at ${baseUrl()}.
+  const text = `Thanks for signing up! I’ll email you when I publish a new post on schier.co.
 
-To confirm, open this link:
+Confirm my subscription
 ${url}
 
-If it was not you, ignore this email: nothing happens and you will not hear from the newsletter again.
+Didn’t sign up? You can ignore this email.
 `
   const html = `<!doctype html>
 <html>
 <body style="margin:0;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#222;background:#fff">
 <div style="max-width:560px;margin:0 auto">
-<p>Someone, hopefully you, asked to subscribe this address to Gregory Schier's newsletter at ${escapeHtml(baseUrl())}.</p>
-<p><a href="${escapeHtml(url)}">Confirm the subscription</a></p>
-<p>If it was not you, ignore this email: nothing happens and you will not hear from the newsletter again.</p>
+<p>Thanks for signing up! I’ll email you when I publish a new post on schier.co.</p>
+<p><a href="${escapeHtml(url)}">Confirm my subscription</a></p>
+<p>Didn’t sign up? You can ignore this email.</p>
 </div>
 </body>
 </html>`

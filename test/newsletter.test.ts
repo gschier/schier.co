@@ -186,11 +186,15 @@ test('signing up makes a pending subscriber and sends one plain confirmation; on
   assert.equal(email.subject, 'Confirm your subscription')
   assert.equal(email.headers, undefined, 'no list headers: it is not the newsletter')
   for (const body of [email.text, email.html]) {
-    assert.match(body, /asked to subscribe this address to Gregory Schier's newsletter/)
-    assert.match(body, /ignore this email: nothing happens/)
+    assert.match(body, /Thanks for signing up! I’ll email you when I publish a new post on schier\.co\./)
+    assert.match(body, /Confirm my subscription/)
+    assert.match(body, /Didn’t sign up\? You can ignore this email\./)
     assert.doesNotMatch(body, /pills|spam\.example|unsubscribe/i, "nothing of the form's, and no other content")
   }
   const token = tokenFor('ann@example.com')
+  const url = `${BASE}/newsletter/confirm/${token}`
+  assert.ok(email.text.includes(`Confirm my subscription\n${url}\n`))
+  assert.ok(email.html.includes(`<p><a href="${url}">Confirm my subscription</a></p>`))
   assert.ok(token.length >= 40)
   assert.equal(pending.confirmToken?.length, 64, 'kept as a hash')
   assert.notEqual(pending.confirmToken, token)
