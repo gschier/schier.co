@@ -735,6 +735,51 @@ re-subscribed people who had unsubscribed. Decided ("Sure do it"):
   `test/newsletter.test.ts`, `test/signup.test.ts`, and
   `scripts/signup-check.mjs` as the browser check).
 
+## OAuth for the MCP (2026-12-27)
+
+So `https://schier.co/mcp` can be added to an app by signing in and
+allowing it, with no token to copy, as on Yaak. This adds to the
+2026-10-13 decision that `MCP_TOKEN` is the bearer for `/mcp`: it still is,
+unchanged, beside this. README.md says how to connect an app and take its
+access away.
+
+- The one account there is is the owner, and there is no list to set up.
+  The site had no admin distinction (anyone signed in is the admin), so
+  `users.owner` is new: the migration marks the account when there is
+  exactly one, and nothing in the app marks another. An account made later
+  cannot give or use MCP access. It is checked when the consent page is
+  drawn, when it is answered, at the exchange and on every MCP request.
+- On by itself with an owner and a `BASE_URL` that is https (or localhost);
+  `MCP_OAUTH=disable` (anything but `enable`) turns it off and ends every
+  app's access. A fresh database has no owner, so it is off there. `/mcp` is
+  a 503 only when both ways in are off.
+- The flow is the MCP specification's: `/mcp`'s 401 names the protected
+  resource metadata, that names the authorization server's, then
+  `/oauth/register`, `/oauth/authorize`, `/oauth/token` and `/oauth/revoke`.
+  One scope, `admin:mcp`, and one resource, `/mcp`. Every address comes from
+  `BASE_URL`, never the request.
+- Anyone can register an app, which gives it nothing: ten an hour per
+  address and a hundred in all, and one nobody allowed is deleted after a
+  week. Redirect URIs are https, or http on this computer, and must match to
+  the letter (but for a local one's port, RFC 8252). Apps' own schemes
+  (`cursor://`) are refused, as on Yaak.
+- A request that is not in order is answered on the site and never sent on
+  to the app's address, since anyone could register one and use the site to
+  redirect people.
+- The consent page names the app (which chose its own name), the account,
+  what the app could do and the whole address it goes to. Allow and Deny are
+  taken only from that page (its Origin and a token made from the session
+  and the request), and no other site can frame it.
+- A code lasts five minutes and works once, for the app, address and
+  resource it was made for and with its PKCE verifier (S256 only); one that
+  comes twice ends the access it gave. An access token lasts 30 days, with
+  no refresh token: the app asks again. Both are kept as hashes only.
+- `upload_video`'s address is signed for the app's access when it came by
+  OAuth, so it needs no `MCP_TOKEN` and stops when the access does.
+- Built 2026-12-27 (`src/server/oauth.ts`, `src/routes/oauth`,
+  `src/routes/[.]well-known`, migration `20261227120000_mcp_oauth`,
+  `test/oauth.test.ts`).
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy

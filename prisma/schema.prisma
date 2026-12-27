@@ -51,10 +51,60 @@ model User {
   email        String     @unique
   name         String
   passwordHash String     @map("password_hash")
+  /// Whether this is the site's owner, who alone can let an app into the
+  /// admin MCP (BRIEF.md, OAuth for the MCP). Set by the migration for the
+  /// one account there was; nothing in the app sets it, so a new account
+  /// never has it.
+  owner        Boolean    @default(false)
   posts        BlogPost[]
   sessions     Session[]
+  oauthGrants  OAuthGrant[]
 
   @@map("users")
+}
+
+/// An app that registered itself to ask for the admin MCP (BRIEF.md, OAuth
+/// for the MCP). Registering is open to anyone and gives no access.
+model OAuthClient {
+  id           String       @id @db.VarChar(25)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  /// What it calls itself, unchecked.
+  name         String
+  /// Where it may be sent back to, as it gave them.
+  redirectUris String[]     @map("redirect_uris")
+  /// The IP address it registered from, for the hourly limit.
+  address      String
+  grants       OAuthGrant[]
+
+  @@index([createdAt])
+  @@map("oauth_clients")
+}
+
+/// One Allow on the consent page: the code it made, then the access token
+/// that code was exchanged for. Both are kept as SHA-256 (hex) only.
+model OAuthGrant {
+  id             String      @id @db.VarChar(25)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  clientId       String      @map("client_id") @db.VarChar(25)
+  userId         String      @map("user_id") @db.VarChar(25)
+  /// What the code was made for; the exchange must say the same.
+  redirectUri    String      @map("redirect_uri")
+  resource       String
+  scope          String
+  codeChallenge  String      @map("code_challenge")
+  codeHash       String      @unique @map("code_hash")
+  codeExpiresAt  DateTime    @map("code_expires_at")
+  /// When the code was exchanged; it works once.
+  usedAt         DateTime?   @map("used_at")
+  tokenHash      String?     @unique @map("token_hash")
+  tokenExpiresAt DateTime?   @map("token_expires_at")
+  /// Set to end the access at once.
+  revokedAt      DateTime?   @map("revoked_at")
+  client         OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([clientId])
+  @@map("oauth_grants")
 }
 
 /// Carried over for the data, with users.

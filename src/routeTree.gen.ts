@@ -19,6 +19,8 @@ import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known/oauth-authorization-server'
+import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known/oauth-protected-resource'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminNewRouteImport } from './routes/admin/new'
 import { Route as BlogIndexRouteImport } from './routes/blog/index'
@@ -30,8 +32,14 @@ import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as NewsletterIndexRouteImport } from './routes/newsletter/index'
 import { Route as NewsletterConfirmedRouteImport } from './routes/newsletter/confirmed'
 import { Route as NewsletterThanksRouteImport } from './routes/newsletter/thanks'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth/authorize'
+import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
+import { Route as OauthRegisterRouteImport } from './routes/oauth/register'
+import { Route as OauthRevokeRouteImport } from './routes/oauth/revoke'
+import { Route as OauthTokenRouteImport } from './routes/oauth/token'
 import { Route as PostSlugRouteImport } from './routes/post/$slug'
 import { Route as TagsTagRouteImport } from './routes/tags/$tag'
+import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource_.mcp'
 import { Route as AdminEditIdRouteImport } from './routes/admin/edit/$id'
 import { Route as ApiAdminMediaRouteImport } from './routes/api/admin/media'
 import { Route as ApiAdminUploadRouteImport } from './routes/api/admin/upload'
@@ -98,6 +106,18 @@ const RssDotxmlRoute = RssDotxmlRouteImport.update({
   path: '/rss.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const DotwellKnownOauthProtectedResourceRoute =
+  DotwellKnownOauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/admin/',
   path: '/admin/',
@@ -153,6 +173,31 @@ const NewsletterThanksRoute = NewsletterThanksRouteImport.update({
   path: '/newsletter/thanks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRegisterRoute = OauthRegisterRouteImport.update({
+  id: '/oauth/register',
+  path: '/oauth/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRevokeRoute = OauthRevokeRouteImport.update({
+  id: '/oauth/revoke',
+  path: '/oauth/revoke',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthTokenRoute = OauthTokenRouteImport.update({
+  id: '/oauth/token',
+  path: '/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PostSlugRoute = PostSlugRouteImport.update({
   id: '/post/$slug',
   path: '/post/$slug',
@@ -163,6 +208,12 @@ const TagsTagRoute = TagsTagRouteImport.update({
   path: '/tags/$tag',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceMcpRoute =
+  DotwellKnownOauthProtectedResourceMcpRouteImport.update({
+    id: '/.well-known/oauth-protected-resource_/mcp',
+    path: '/.well-known/oauth-protected-resource/mcp',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AdminEditIdRoute = AdminEditIdRouteImport.update({
   id: '/admin/edit/$id',
   path: '/admin/edit/$id',
@@ -251,6 +302,8 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRoute
   '/admin/new': typeof AdminNewRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/rss.xml': typeof BlogRssDotxmlRoute
@@ -259,11 +312,17 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
@@ -291,6 +350,8 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRoute
   '/admin/new': typeof AdminNewRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/rss.xml': typeof BlogRssDotxmlRoute
@@ -299,11 +360,17 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin': typeof AdminIndexRoute
   '/blog': typeof BlogIndexRoute
   '/newsletter': typeof NewsletterIndexRoute
+  '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
@@ -332,6 +399,8 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRoute
   '/admin/new': typeof AdminNewRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/blog/rss.xml': typeof BlogRssDotxmlRoute
@@ -340,11 +409,17 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/newsletter/confirmed': typeof NewsletterConfirmedRoute
   '/newsletter/thanks': typeof NewsletterThanksRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
+  '/.well-known/oauth-protected-resource_/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
@@ -374,6 +449,8 @@ export interface FileRouteTypes {
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/admin/new'
     | '/blog/$slug'
     | '/blog/rss.xml'
@@ -382,11 +459,17 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/newsletter/confirmed'
     | '/newsletter/thanks'
+    | '/oauth/authorize'
+    | '/oauth/consent'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/post/$slug'
     | '/tags/$tag'
     | '/admin/'
     | '/blog/'
     | '/newsletter/'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
@@ -414,6 +497,8 @@ export interface FileRouteTypes {
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/admin/new'
     | '/blog/$slug'
     | '/blog/rss.xml'
@@ -422,11 +507,17 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/newsletter/confirmed'
     | '/newsletter/thanks'
+    | '/oauth/authorize'
+    | '/oauth/consent'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/post/$slug'
     | '/tags/$tag'
     | '/admin'
     | '/blog'
     | '/newsletter'
+    | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
@@ -454,6 +545,8 @@ export interface FileRouteTypes {
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/admin/new'
     | '/blog/$slug'
     | '/blog/rss.xml'
@@ -462,11 +555,17 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/newsletter/confirmed'
     | '/newsletter/thanks'
+    | '/oauth/authorize'
+    | '/oauth/consent'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/post/$slug'
     | '/tags/$tag'
     | '/admin/'
     | '/blog/'
     | '/newsletter/'
+    | '/.well-known/oauth-protected-resource_/mcp'
     | '/admin/edit/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
@@ -495,6 +594,8 @@ export interface RootRouteChildren {
   RegisterRoute: typeof RegisterRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   RssDotxmlRoute: typeof RssDotxmlRoute
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
+  DotwellKnownOauthProtectedResourceRoute: typeof DotwellKnownOauthProtectedResourceRoute
   AdminNewRoute: typeof AdminNewRoute
   BlogSlugRoute: typeof BlogSlugRoute
   BlogRssDotxmlRoute: typeof BlogRssDotxmlRoute
@@ -503,11 +604,17 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   NewsletterConfirmedRoute: typeof NewsletterConfirmedRoute
   NewsletterThanksRoute: typeof NewsletterThanksRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  OauthConsentRoute: typeof OauthConsentRoute
+  OauthRegisterRoute: typeof OauthRegisterRoute
+  OauthRevokeRoute: typeof OauthRevokeRoute
+  OauthTokenRoute: typeof OauthTokenRoute
   PostSlugRoute: typeof PostSlugRoute
   TagsTagRoute: typeof TagsTagRoute
   AdminIndexRoute: typeof AdminIndexRoute
   BlogIndexRoute: typeof BlogIndexRoute
   NewsletterIndexRoute: typeof NewsletterIndexRoute
+  DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
   AdminEditIdRoute: typeof AdminEditIdRoute
   ApiAdminMediaRoute: typeof ApiAdminMediaRoute
   ApiAdminUploadRoute: typeof ApiAdminUploadRoute
@@ -597,6 +704,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RssDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/': {
       id: '/admin/'
       path: '/admin'
@@ -674,6 +795,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NewsletterThanksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/register': {
+      id: '/oauth/register'
+      path: '/oauth/register'
+      fullPath: '/oauth/register'
+      preLoaderRoute: typeof OauthRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/revoke': {
+      id: '/oauth/revoke'
+      path: '/oauth/revoke'
+      fullPath: '/oauth/revoke'
+      preLoaderRoute: typeof OauthRevokeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/token': {
+      id: '/oauth/token'
+      path: '/oauth/token'
+      fullPath: '/oauth/token'
+      preLoaderRoute: typeof OauthTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/post/$slug': {
       id: '/post/$slug'
       path: '/post/$slug'
@@ -686,6 +842,13 @@ declare module '@tanstack/react-router' {
       path: '/tags/$tag'
       fullPath: '/tags/$tag'
       preLoaderRoute: typeof TagsTagRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource_/mcp': {
+      id: '/.well-known/oauth-protected-resource_/mcp'
+      path: '/.well-known/oauth-protected-resource/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/edit/$id': {
@@ -807,6 +970,10 @@ const rootRouteChildren: RootRouteChildren = {
   RegisterRoute: RegisterRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   RssDotxmlRoute: RssDotxmlRoute,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
+  DotwellKnownOauthProtectedResourceRoute:
+    DotwellKnownOauthProtectedResourceRoute,
   AdminNewRoute: AdminNewRoute,
   BlogSlugRoute: BlogSlugRoute,
   BlogRssDotxmlRoute: BlogRssDotxmlRoute,
@@ -815,11 +982,18 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   NewsletterConfirmedRoute: NewsletterConfirmedRoute,
   NewsletterThanksRoute: NewsletterThanksRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
+  OauthConsentRoute: OauthConsentRoute,
+  OauthRegisterRoute: OauthRegisterRoute,
+  OauthRevokeRoute: OauthRevokeRoute,
+  OauthTokenRoute: OauthTokenRoute,
   PostSlugRoute: PostSlugRoute,
   TagsTagRoute: TagsTagRoute,
   AdminIndexRoute: AdminIndexRoute,
   BlogIndexRoute: BlogIndexRoute,
   NewsletterIndexRoute: NewsletterIndexRoute,
+  DotwellKnownOauthProtectedResourceMcpRoute:
+    DotwellKnownOauthProtectedResourceMcpRoute,
   AdminEditIdRoute: AdminEditIdRoute,
   ApiAdminMediaRoute: ApiAdminMediaRoute,
   ApiAdminUploadRoute: ApiAdminUploadRoute,

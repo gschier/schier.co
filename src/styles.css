@@ -1621,6 +1621,11 @@ h2 {
   margin-left: auto;
 }
 
+/* Where an app asking for access will send the reader: shown whole. */
+.oauth-destination {
+  overflow-wrap: anywhere;
+}
+
 form label {
   margin-bottom: 0.25rem;
   display: block;

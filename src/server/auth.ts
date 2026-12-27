@@ -6,7 +6,9 @@
 // the session and clears the cookie. Registering is open only while
 // REGISTRATION=enable.
 //
-// The MCP does not sign in here; it has its own bearer (src/routes/mcp.ts).
+// The MCP does not take a session; it has bearers of its own
+// (src/routes/mcp.ts). An app gets one when the owner, signed in here, allows
+// it (src/server/oauth.ts).
 
 import { randomInt } from 'node:crypto'
 import bcrypt from 'bcryptjs'
@@ -185,9 +187,10 @@ export async function register(email: string, name: string, password: string): P
 }
 
 /// Where to go after signing in: [to] if it is a path on this site, else
-/// the admin's home.
+/// the admin's home. A browser drops tabs and line breaks from an address, so
+/// one with any (/<tab>/elsewhere.example) is no path on this site.
 export function afterSignIn(to: string | null | undefined): string {
-  if (to && to.startsWith('/') && !to.startsWith('//') && !to.startsWith('/\\')) return to
+  if (to && to.startsWith('/') && !to.startsWith('//') && !to.startsWith('/\\') && !/[\t\r\n]/.test(to)) return to
   return '/admin'
 }
 

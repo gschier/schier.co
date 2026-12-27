@@ -19,6 +19,7 @@ import {
   type PostFields,
 } from '#/server/postActions'
 import { BusyError } from '#/server/images'
+import type { Access } from '#/server/oauth'
 import { uploadImage, UploadRefusal } from '#/server/uploads'
 import { fenceText, latest } from '#/lib/widgets'
 import { catalog } from '#/server/widgets'
@@ -28,9 +29,9 @@ import { catalog } from '#/server/widgets'
 // (BRIEF.md, Gallery, media tray and large view), the widgets a post can
 // embed (BRIEF.md, Widgets), and sending a post to the newsletter, for
 // agents and later a mobile companion. Served at /mcp (src/routes/mcp.ts)
-// behind the MCP_TOKEN bearer. Every tool answers in JSON text; what it
-// refuses (a duplicate slug, a post that does not exist, a second send)
-// comes back as a tool error with a plain message.
+// behind the MCP_TOKEN bearer or an app's access token. Every tool answers
+// in JSON text; what it refuses (a duplicate slug, a post that does not
+// exist, a second send) comes back as a tool error with a plain message.
 
 /// How every tool that takes one names a post.
 const POST = z.string().min(1).max(200).describe('The post: its slug (as in /blog/{slug}) or its id (pst_...)')
@@ -70,7 +71,9 @@ const INCLUDING = z.enum(['include', 'exclude', 'only'])
 /// The largest image upload_image takes.
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
-export function createAdminServer(): McpServer {
+/// The server for one caller: [access] is the app's, when it came with an
+/// access token rather than MCP_TOKEN.
+export function createAdminServer(access: Access | null = null): McpServer {
   const server = reported(new McpServer({ name: 'schier-co-admin', version: '0.1.0' }))
 
   server.registerTool(
@@ -255,7 +258,7 @@ export function createAdminServer(): McpServer {
       const post = slugOrId ? await getPost(slugOrId) : null
       const base = process.env.BASE_URL?.trim()
       if (!base) throw new Error('BASE_URL is not set, so there is no address to upload to')
-      const upload = videoUploadUrl(base, fileName, Date.now(), post?.id)
+      const upload = videoUploadUrl(base, fileName, Date.now(), post?.id, access)
       if (!upload) throw new Error('MCP_TOKEN is not set')
       return text({ uploadUrl: upload.url, method: 'PUT', expires: upload.expires.toISOString(), maxBytes: MAX_VIDEO_BYTES, example: `curl -T '${fileName.replace(/'/g, '')}' '${upload.url}'` })
     },

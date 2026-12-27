@@ -113,6 +113,7 @@ describe('signing in', () => {
     assert.equal(await to('?to=%2F%2Fevil.example'), '/admin')
     assert.equal(await to('?to=https%3A%2F%2Fevil.example'), '/admin')
     assert.equal(await to('?to=%2F%5Cevil.example'), '/admin')
+    assert.equal(await to('?to=%2F%09%2Fevil.example'), '/admin', 'a browser drops the tab')
   })
 
   test('a wrong password and an unknown email are refused with one message, and make no session', async () => {

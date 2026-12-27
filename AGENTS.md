@@ -75,7 +75,8 @@ guess. Decisions are Greg's.
   baseline migration matches production exactly, where it is marked
   applied rather than run; a schema change is a new migration.
 - The admin MCP is `src/routes/mcp.ts` (bearer `MCP_TOKEN`, for the MCP
-  only). The admin pages sign in with the login form at `/login`: email and
+  only, or an access token from `src/server/oauth.ts`, which only the
+  account marked `owner` in `users` can give an app). The admin pages sign in with the login form at `/login`: email and
   password against `users`, a row in `sessions` and the `sid` cookie
   (`src/server/auth.ts`). Locally that is a user in the local database; a
   check makes its own throwaway user and deletes it after, and never

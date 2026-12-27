@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { error, json } from '#/server/http'
+import { accessOf } from '#/server/oauth'
 
 // Where the MCP's upload_video sends a video (src/server/video.ts,
 // videoUploadUrl): PUT the file as the body to the signed address it gave,
@@ -14,7 +15,9 @@ export const Route = createFileRoute('/api/upload/video')({
     handlers: {
       PUT: async ({ request }) => {
         const { checkVideoUploadUrl, isVideoUpload, MAX_VIDEO_BYTES, uploadVideo, VideoRefusal } = await import('#/server/video')
-        const signed = checkVideoUploadUrl(new URL(request.url))
+        const url = new URL(request.url)
+        const grant = url.searchParams.get('grant')
+        const signed = checkVideoUploadUrl(url, Date.now(), grant ? await accessOf(grant) : null)
         if (signed === null) return error(404, 'Not Found')
         const { name, post } = signed
         const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
