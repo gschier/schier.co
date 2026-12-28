@@ -26,7 +26,14 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: schier.co
+        # What the system calls it when it asks about signing in.
+        CFBundleName: schier.co
         UILaunchScreen: {}
+        # What is copied in the app, to be pasted in it whole.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: co.schier.blocks
+            UTTypeDescription: Part of a post
+            UTTypeConformsTo: [public.data]
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

@@ -17,6 +17,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import bcrypt from 'bcryptjs'
@@ -152,6 +153,16 @@ try {
   await post(3, { title: 'Counting Things in SQL', slug: 'counting-things-in-sql', tags: ['sql', 'databases'], content: 'Counting is harder than it looks.\n\n```sql\nSELECT count(*) FROM things;\n```\n' })
   await post(4, { title: 'A Draft Written on the Web', slug: 'a-draft-written-on-the-web', published: false, days: 2, content: 'Started at my desk.\n\n## Next\n\n- One\n- Two\n' })
   await post(5, { title: 'A Draft With HTML', slug: 'a-draft-with-html', published: false, days: 5, content: '<aside>Not something the app writes.</aside>\n\nBut it can show it.\n' })
+
+  // Someone else at the web editor, for trying what happens when a post
+  // changes in two places: GET /edit?slug=...&content=... on the next port.
+  createServer((request, response) => {
+    const asked = new URL(request.url, 'http://localhost').searchParams
+    s.rows("UPDATE blog_posts SET content = $2, updated_at = now(), edited_at = now() WHERE slug = $1 RETURNING id", [asked.get('slug'), asked.get('content')]).then(
+      (rows) => response.writeHead(rows.length ? 200 : 404).end(),
+      () => response.writeHead(500).end(),
+    )
+  }).listen(port + 1, '127.0.0.1')
 
   server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'dev', '--port', String(port), '--strictPort'], {
     cwd: root,

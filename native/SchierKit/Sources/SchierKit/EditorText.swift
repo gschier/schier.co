@@ -252,8 +252,12 @@ public final class EditorText {
     public var selectedStyle: InlineStyle {
         guard selection.length > 0 else { return typingStyle }
         var all: InlineStyle = [.bold, .italic, .code]
-        eachStyled(in: selection) { _, style in all.formIntersection(style) }
-        return all
+        var isText = false
+        eachStyled(in: selection) { _, style in
+            isText = true
+            all.formIntersection(style)
+        }
+        return isText ? all : []
     }
 
     /// The runs of [range] that can be styled: not the title, code or objects.
@@ -893,7 +897,9 @@ public final class EditorText {
     /// Links what is selected, or the link the caret is in, or new words.
     /// An empty address takes the link off.
     public func setLink(_ address: String, words: String? = nil) {
-        guard mark(at: selection.location).text != nil else { return }
+        var isText = mark(at: selection.location).text != nil
+        eachStyled(in: selection) { _, _ in isText = true }
+        guard isText else { return }
         let existing = link(at: selection.location)
         guard let url = Link.clean(address) else {
             guard address.isEmpty, let existing else { return }
@@ -1011,10 +1017,9 @@ public final class EditorText {
         let text = storage.attributedSubstring(from: paragraph(at: at))
         storage.insert(text, at: location)
         storage.deleteCharacters(in: NSRange(location: location <= at ? at + 2 : at, length: 2))
-        selection = NSRange(location: location <= at ? location : location - 2, length: 1)
-        let kept = selection
+        // The caret goes on from it, as it does after one is put in.
+        selection = NSRange(location: min(location <= at ? location + 2 : location, end), length: 0)
         finish(NSRange(location: 0, length: storage.length))
-        selection = kept
     }
 
     /// Moves the object [id] past the block before or after it.

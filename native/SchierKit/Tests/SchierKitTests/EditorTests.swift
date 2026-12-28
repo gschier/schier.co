@@ -461,3 +461,29 @@ extension EditorText {
 extension EditorText {
     func location(ofText words: String) -> Int { (storage.string as NSString).range(of: words).location }
 }
+
+@MainActor
+@Suite struct SpeedTests {
+    /// A key in a very long post (about 12,000 words) is answered well
+    /// within a frame's time, in a debug build.
+    @Test func typingInALongPost() {
+        let words = String(repeating: "some words of a sentence that goes on, ", count: 5)
+        let blocks: [Block] = (0..<300).flatMap { n -> [Block] in
+            [.paragraph(Paragraph(.body, [Span("\(n) " + words), Span("bold", .bold), Span(words)])), n % 10 == 0 ? .divider : .paragraph(Paragraph(.bullet(level: 0), "an item"))]
+        }
+        let e = EditorText(document: PostDocument(title: "Long", blocks: blocks))
+        var documents = 0
+        e.changed = { documents += e.document.blocks.count > 0 ? 1 : 0 }
+        e.select(NSRange(location: e.end / 2, length: 0))
+        let clock = ContinuousClock()
+        let typing = clock.measure { for _ in 0..<50 { e.keys("a") } } / 50
+        let walking = clock.measure { for _ in 0..<50 { e.eachParagraph { _, _ in } } } / 50
+        // The first writes it all; after that, what a key changed.
+        let first = clock.measure { _ = e.markdown }
+        let writing = clock.measure { for _ in 0..<20 { e.keys("b"); _ = e.markdown } } / 20
+        print("a key \(typing), a walk \(walking), the markdown \(first) then \(writing)")
+        #expect(writing < .milliseconds(80))
+        #expect(documents == 70)
+        #expect(typing < .milliseconds(60))
+    }
+}

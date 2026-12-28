@@ -56,6 +56,11 @@ class BlockView: UIView, UIGestureRecognizerDelegate {
         gesture is UILongPressGestureRecognizer ? canBeHeld : super.gestureRecognizerShouldBegin(gesture)
     }
 
+    /// The text waits for this before it takes a touch for its own.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other.view === editor.page && other !== editor.page.panGestureRecognizer
+    }
+
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         // Buttons and captions take their own touches.
         var view = touch.view
@@ -353,7 +358,13 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         if string == "\n" {
             // Done with it: on to the line below.
             if let at = editor.text.location(of: id) {
-                editor.edit { editor.text.select(NSRange(location: at + 2, length: 0)) }
+                editor.edit {
+                    // Another photo below is no place to write; a line is
+                    // made between them.
+                    let isLine = editor.text.mark(at: at + 2).object == nil
+                    editor.text.select(NSRange(location: isLine ? at + 2 : at + 1, length: 0))
+                    if !isLine { _ = editor.text.type("\n", replacing: editor.text.selection) }
+                }
                 editor.page.becomeFirstResponder()
             }
             return false

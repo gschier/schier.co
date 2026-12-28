@@ -81,6 +81,12 @@ guess. Decisions are Greg's.
   (`src/server/auth.ts`). Locally that is a user in the local database; a
   check makes its own throwaway user and deletes it after, and never
   changes Greg's. Tests sign in with `signedIn()` from `test/help.ts`.
+- The app is `native/` (its README says how to run and test it). It talks
+  to the MCP's tools and to the media, video and widget addresses, so a
+  change to one of them, or to how `src/server/markdown.ts` renders, may be
+  a change to the app: `test/native.test.ts` says when the Markdown it
+  writes no longer looks as it should. Xcode work follows the machine's
+  rules: one build at a time, under `nice`.
 
 ## Writing
 

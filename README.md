@@ -50,5 +50,7 @@ emptying `MCP_TOKEN` turns that token off. With both, `/mcp` is off.
 
 ## Checks
 
+The iPhone app for writing posts is in `native/`, with a README of its own.
+
 `npm run typecheck` and `npm test` check it; the tests make their own
 scratch databases on the same Postgres.

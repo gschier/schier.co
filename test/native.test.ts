@@ -138,7 +138,7 @@ function plain(block: Block) {
   let kept = ''
   chars.forEach((ch, i) => {
     const mark = marks[i] ?? '0'
-    if (/["'“”‘’`\-–—.…/⁄​]/.test(ch)) return
+    if (/["'“”‘’`\-–—.…/⁄\u200b]/.test(ch)) return
     if (/\s/.test(ch)) {
       if (text && !text.endsWith(' ')) {
         text += ' '

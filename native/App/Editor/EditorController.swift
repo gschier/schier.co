@@ -25,11 +25,15 @@ final class EditorState {
         case media(replacing: UUID?)
         case widgets
         case widget(UUID)
-        case link(address: String, words: String)
+        case link(address: String, words: String?)
 
         var id: Self { self }
     }
-    var sheet: Sheet?
+    var sheet: Sheet? {
+        didSet { if oldValue == nil, sheet != nil { wasWriting = isWriting } }
+    }
+    /// Whether to go back to the keyboard when the sheet is closed.
+    @ObservationIgnored var wasWriting = false
     /// Something that could not be added, and why.
     var problem: String?
 }
@@ -108,6 +112,8 @@ final class EditorController: UIViewController {
         page.accessibilityIdentifier = "page"
         page.accessibilityLabel = "Post"
         page.supportsAdaptiveImageGlyph = false
+        // Holding a photo down carries the photo, not the text it stands in.
+        page.textDragInteraction?.isEnabled = false
         page.frame = view.bounds
         page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(page)
@@ -347,7 +353,9 @@ final class EditorController: UIViewController {
         attributes[.paragraphStyle] = Look.paragraphStyle(text, text.paragraph(at: text.selection.location), mark)
         page.typingAttributes = attributes
 
-        state.kind = mark.kind
+        // A selection from the title on into the body can be formatted, all
+        // but the title.
+        state.kind = mark == .title && text.selection.upperBound >= text.paragraph(at: 0).upperBound ? BlockMark.body.kind : mark.kind
         state.style = text.selectedStyle
         state.hasSelection = text.selection.length > 0
         state.isInLink = text.link(at: text.selection.location) != nil
@@ -387,7 +395,10 @@ final class EditorController: UIViewController {
         case .link:
             let have = text.link(at: text.selection.location)
             let range = text.selection.length > 0 ? text.selection : have?.range ?? text.selection
-            state.sheet = .link(address: have?.address ?? "", words: (text.storage.string as NSString).substring(with: range).replacing("\n", with: " "))
+            // Words over several lines keep their lines, so are not offered
+            // to be changed.
+            let words = (text.storage.string as NSString).substring(with: range)
+            state.sheet = .link(address: have?.address ?? "", words: words.contains("\n") ? nil : words)
         }
         if case .hideKeyboard = action { return }
         if state.sheet == nil, !page.isFirstResponder { page.becomeFirstResponder() }
@@ -411,11 +422,13 @@ final class EditorController: UIViewController {
         } catch {
             state.problem = error.localizedDescription
         }
+        // They take a while to go up, so they start now.
+        library.sync(id)
     }
 
     /// Back to writing, where it was left.
     func sheetClosed() {
-        if state.trying == nil { page.becomeFirstResponder() }
+        if state.wasWriting { page.becomeFirstResponder() }
     }
 
     /// Another widget is being tried, or none.
@@ -566,6 +579,11 @@ extension EditorController: UITextViewDelegate {
         return UIMenu(children: suggestedActions.filter { ($0 as? UIMenu)?.identifier != .format } + [format])
     }
 
+    /// The system knows an attachment as a picture to copy or save, which
+    /// these are not to it: each has a menu of its own.
+    func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? { nil }
+    func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? { nil }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) { page.setNeedsLayout() }
 }
 
@@ -582,6 +600,19 @@ final class EditorTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         controller?.place()
+    }
+
+    /// Over a photo or a widget, touches are its own: the text's long press,
+    /// taps and loupe stay out of it. Scrolling does not.
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture !== panGestureRecognizer, gesture.view === self {
+            var view = hitTest(gesture.location(in: self), with: nil)
+            while let v = view, v !== self {
+                if v is BlockView { return false }
+                view = v.superview
+            }
+        }
+        return super.gestureRecognizerShouldBegin(gesture)
     }
 
     /// Brings the caret into the room between the buttons and the bar, and
@@ -653,6 +684,8 @@ final class EditorTextView: UITextView {
             let board = UIPasteboard.general
             return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: [Self.blocks, UTType.movie.identifier, UTType.image.identifier])
         }
+        // Bold and italic are this app's to do, not the text view's.
+        if action == #selector(toggleBoldface(_:)) || action == #selector(toggleItalics(_:)) { return true }
         return super.canPerformAction(action, withSender: sender)
     }
 
@@ -702,7 +735,7 @@ final class EditorTextView: UITextView {
             command.wantsPriorityOverSystemBehavior = true
             return command
         }
-        return [
+        return (super.keyCommands ?? []) + [
             key("Indent", "\t", [], #selector(tab)), key("Outdent", "\t", .shift, #selector(backTab)),
             key("Link", "k", .command, #selector(link)), key("Heading", "1", [.command, .alternate], #selector(heading)), key("Subheading", "2", [.command, .alternate], #selector(subheading)),
             key("Body", "0", [.command, .alternate], #selector(plain)), key("Bulleted List", "8", [.command, .shift], #selector(bullets)), key("Numbered List", "7", [.command, .shift], #selector(numbers)),

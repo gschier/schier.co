@@ -324,7 +324,7 @@ actor FakeSite: SiteAPI {
         #expect(library.records[id]?.standing == .local)
         library.sync(id)
         await settled(library, id)
-        #expect(library.trouble == nil)
+        await until("no trouble left") { library.trouble == nil }
     }
 
     @Test func runningOutOfAccessKeepsWriting() async throws {

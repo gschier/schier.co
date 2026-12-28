@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Writes a document as the Markdown the site stores.
 ///
@@ -145,8 +146,24 @@ enum InlineWriter {
 
     static let lineBreak: Character = "\u{2028}"
 
+    /// Paragraphs already written, since all but one are the same as before
+    /// at each key and the post is asked for as Markdown after most of them.
+    private static let written = Mutex<[Paragraph: [String]]>([:])
+    private struct Paragraph: Hashable { var spans: [Span]; var heading: Bool }
+
     /// Each line of a paragraph, blank ones left out.
     static func lines(_ spans: [Span], heading: Bool) -> [String] {
+        let key = Paragraph(spans: spans, heading: heading)
+        if let lines = written.withLock({ $0[key] }) { return lines }
+        let lines = write(spans, heading: heading)
+        written.withLock {
+            if $0.count > 5000 { $0 = [:] }
+            $0[key] = lines
+        }
+        return lines
+    }
+
+    private static func write(_ spans: [Span], heading: Bool) -> [String] {
         var lines = [Line(cells: [], links: [])]
         var before: String?
         for span in Span.merged(spans) {
@@ -223,7 +240,7 @@ enum InlineWriter {
         }
         var i = 0
         while i < line.cells.count {
-            guard line.cells[i].link == nil, line.cells[i].style.isEmpty, i == 0 || !line.cells[i - 1].ch.isLetter else { i += 1; continue }
+            guard "hH".contains(line.cells[i].ch), line.cells[i].link == nil, line.cells[i].style.isEmpty, i == 0 || !line.cells[i - 1].ch.isLetter else { i += 1; continue }
             var end = i
             while end < line.cells.count, line.cells[end].link == nil, line.cells[end].style.isEmpty, !line.cells[end].ch.isWhitespace, line.cells[end].ch != "<", line.cells[end].ch != ">" { end += 1 }
             guard let url = Link.address(startingIn: String(line.cells[i..<end].map(\.ch))) else { i += 1; continue }
@@ -347,7 +364,11 @@ enum InlineWriter {
                     writer.put(ticks + pad + text + pad + ticks)
                 } else {
                     // The site cannot escape an equals sign with a backslash.
-                    for cell in writer.line.cells[run] { writer.put(!cell.escape ? String(cell.ch) : cell.ch == "=" ? "&#61;" : "\\\(cell.ch)") }
+                    var text = ""
+                    for cell in writer.line.cells[run] {
+                        if cell.escape { text += cell.ch == "=" ? "&#61;" : "\\\(cell.ch)" } else { text.append(cell.ch) }
+                    }
+                    writer.put(text)
                 }
             }
         }

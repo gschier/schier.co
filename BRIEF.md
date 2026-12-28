@@ -780,6 +780,31 @@ access away.
   `src/routes/[.]well-known`, migration `20261227120000_mcp_oauth`,
   `test/oauth.test.ts`).
 
+## The app (2026-12-28)
+
+An app for writing posts on an iPhone, instead of the PWA imagined under
+Later. In `native/`; `native/README.md` says how it is built and why.
+
+- Quiet, after Bear and Things: the title and body are one page, controls
+  are one bar over the keyboard, and publishing is behind one button. No
+  Markdown to know, though typing `## ` or `- ` works and disappears.
+- For new posts. Older ones, and any with something in it the app would
+  change by saving, are read there and edited on the web. A simple draft
+  from the web opens to be edited, since saving it changes nothing.
+- Writing never needs a connection or a sign-in. Drafts save themselves to
+  the site; nothing readers see changes by itself, and the newsletter is a
+  step apart from publishing.
+- When a post changed in both places nothing is saved until the writer
+  chooses; keeping both is the first choice.
+- It signs in over the OAuth above, unchanged, coming back to a loopback
+  address. The one addition to the MCP is `update_post`'s optional
+  `expectedUpdatedAt`, which refuses to save over what was saved since.
+- Widgets run in the page from their published files, set with native
+  controls made from their schema, and stay on the version they were added
+  at.
+- Not in this round: galleries (a post with one is read), the camera, social
+  image picking outside the post, a send to one address, and the App Store.
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy
@@ -877,6 +902,7 @@ step that touches production.
 ## Later, not in the port
 
 - Visual redesign and any restructure of pages.
-- Mobile writing companion (likely a PWA of the editor first).
+- Mobile writing companion (likely a PWA of the editor first). Done as an
+  app on 2026-12-28; see The app.
 - Dropping `users` and `sessions`.
 - Deleting the DigitalOcean Space.

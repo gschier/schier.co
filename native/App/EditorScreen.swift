@@ -178,19 +178,22 @@ private struct MediaPicker: UIViewControllerRepresentable {
 }
 
 private struct LinkSheet: View {
-    @State var address: String
-    @State var words: String
+    @State private var address: String
+    @State private var words: String
+    private let hasWords: Bool
     let done: (String, String?) -> Void
     private let wasLinked: Bool
     @Environment(\.dismiss) private var dismiss
     @FocusState private var isFocused: Bool
 
-    init(address: String, words: String, done: @escaping (String, String?) -> Void) {
+    init(address: String, words: String?, done: @escaping (String, String?) -> Void) {
         var address = address
+        let isLinked = !address.isEmpty
         if address.isEmpty, let copied = UIPasteboard.general.hasURLs ? UIPasteboard.general.url : nil, ["http", "https"].contains(copied.scheme) { address = copied.absoluteString }
         _address = State(initialValue: address)
-        _words = State(initialValue: words)
-        wasLinked = !address.isEmpty && !words.isEmpty
+        _words = State(initialValue: words ?? "")
+        hasWords = words != nil
+        wasLinked = isLinked
         self.done = done
     }
 
@@ -200,7 +203,7 @@ private struct LinkSheet: View {
                 TextField("Address", text: $address, prompt: Text("example.com"))
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().focused($isFocused).submitLabel(.done).onSubmit(save)
                     .accessibilityIdentifier("link.address")
-                TextField("Text", text: $words, prompt: Text("Text"))
+                if hasWords { TextField("Text", text: $words, prompt: Text("Text")) }
                 if wasLinked { Button("Remove Link", role: .destructive) { done("", nil); dismiss() } }
             }
             .navigationTitle("Link")

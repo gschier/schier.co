@@ -6,6 +6,8 @@ import UIKit
 enum Look {
     static let accent = UIColor(named: "AccentColor")!
     static let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.082, green: 0.094, blue: 0.114, alpha: 1) : .white }
+    /// The site's own page (--bg in src/styles.css), behind its posts.
+    static let sitePaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.066, green: 0.118, blue: 0.174, alpha: 1) : .white }
     static let ink = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1) : UIColor(red: 0.11, green: 0.13, blue: 0.16, alpha: 1) }
     static let faded = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.60, green: 0.65, blue: 0.72, alpha: 1) : UIColor(red: 0.41, green: 0.46, blue: 0.53, alpha: 1) }
     /// Marks and rules: there, and no more.

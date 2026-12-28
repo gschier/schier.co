@@ -180,26 +180,30 @@ private struct EntryRow: View {
     /// Saving is not getting through, rather than about to.
     let isHeldUp: Bool
 
+    // Its own colours: the system's turn white on a row the keyboard is on,
+    // and this list's highlight is pale.
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.title.isEmpty ? "Untitled" : entry.title)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(entry.title.isEmpty ? .secondary : .primary)
+                    .foregroundStyle(entry.title.isEmpty ? Look.faded.color : Look.ink.color)
                     .lineLimit(2)
                 Spacer(minLength: 12)
-                Text(date).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                Text(date).font(.footnote).foregroundStyle(Look.faded.color).monospacedDigit()
             }
-            if !entry.snippet.isEmpty { Text(entry.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+            if !entry.snippet.isEmpty { Text(entry.snippet).font(.subheadline).foregroundStyle(Look.faded.color).lineLimit(2) }
             if let (words, symbol, isUrgent) = state {
                 Label(words, systemImage: symbol)
                     .font(.footnote)
                     .labelIconToTitleSpacing(5)
-                    .foregroundStyle(isUrgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isUrgent ? .orange : Look.faded.color)
                     .padding(.top, 1)
             }
         }
         .padding(.vertical, 7)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .accessibilityElement(children: .combine)
     }
 

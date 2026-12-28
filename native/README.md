@@ -1,0 +1,108 @@
+# The app
+
+schier.co on an iPhone, for writing posts: an app in SwiftUI with one
+TextKit page for the title and the body, photos, videos and the site's own
+widgets in the text, and drafts that are kept on the device first and save
+themselves to the site. An iPad gets the list beside the page, and the same
+target builds for the Mac (Catalyst). The site is not changed by any of
+this: the app is a client of the admin MCP (`src/server/mcp/server.ts`),
+signed in over its OAuth.
+
+```
+SchierKit/        everything that is not a screen: the document and its
+                  Markdown, the editing rules, storage, sync, the MCP and
+                  OAuth. Builds for the Mac too, where its tests run.
+App/              the screens; App/Editor is the page
+UITests/          hands on the app in a simulator
+scripts/          a local site to try it on, and the UI tests' runner
+project.yml       what SchierCo.xcodeproj is made from
+Signing.xcconfig  who signs it (below)
+```
+
+## Running it
+
+iOS 26 or later; made with Xcode 27.3. Open `SchierCo.xcodeproj`, choose the
+scheme `schier.co` and a simulator, and run. No signing is needed there, and
+writing works at once: signing in is only for the site.
+
+It talks to https://schier.co. A debug build can be pointed at a local site
+instead, which keeps files and a sign-in of its own:
+
+```sh
+node native/scripts/local-site.mjs     # prints who to sign in as
+xcrun simctl install booted native/build/Build/Products/Debug-iphonesimulator/SchierCo.app
+SIMCTL_CHILD_SCHIER_SITE=http://localhost:3217 xcrun simctl launch booted co.schier.app
+```
+
+`local-site.mjs` makes a scratch database and media folder and drops them
+when it stops, and no email or any other request leaves the computer.
+`SCHIER_FRESH=1` starts the app with nothing in it.
+
+After adding a file or changing `project.yml`, run `xcodegen` in `native/`
+(`brew install xcodegen`) and commit the project it writes.
+
+## On a phone
+
+Put the team in `native/Signing.local.xcconfig`, which is not committed:
+
+```
+DEVELOPMENT_TEAM = XXXXXXXXXX
+```
+
+(the ten characters in Xcode, Settings, Accounts). Then choose the phone in
+Xcode and run: it registers `co.schier.app` and signs it. The Mac build
+(destination My Mac, Mac Catalyst) needs the team too, or it cannot keep a
+sign-in: the keychain is only open to a signed app.
+
+## Tests
+
+```sh
+cd native/SchierKit
+swift test                                        # no simulator, no site
+SITE=http://localhost:3217 VIDEO=clip.mov swift test --filter Live
+                                                  # the real site, run by local-site.mjs
+../scripts/ui-tests.sh <simulator udid>           # the whole app
+```
+
+The iPad's test is skipped on an iPhone and is best run on iOS 26.5: in the
+27.0 beta simulator the system's own keyboard process crashes on an iPad.
+
+`test/native.test.ts`, in the site's own `npm test`, renders the Markdown
+the app writes with the site's renderer and compares what a reader would see
+with what the app shows. The two sides share
+`SchierKit/Tests/SchierKitTests/Fixtures/contract.json`. After changing what
+the app writes, write it again with `UPDATE_CONTRACT=1 swift test --filter
+contract` and run both. For many more documents than are kept:
+
+```sh
+FUZZ=20000 FUZZ_OUT=/tmp/fuzz.json swift test --filter fuzz
+CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
+```
+
+## How it holds together
+
+- **The document** (`Document.swift`) is the app's own and is what is kept.
+  Markdown is written from it (`MarkdownWriter.swift`) and only ever read
+  back when writing it again gives the same text (`MarkdownReader.swift`),
+  so a post with anything in it the app would change is read, not edited,
+  with Edit on Web.
+- **Editing** (`EditorText.swift`) is plain work on an attributed string:
+  each paragraph says what it is, an object is one character on a line of
+  its own, and undo is the document's. The text view types; everything else
+  is done there.
+- **Saving** (`Library.swift`) looks at the site's copy first, and the save
+  carries the `updatedAt` it saw (`update_post`'s `expectedUpdatedAt`), so
+  the site refuses it if someone saved in between. A site without that
+  parameter ignores it, and the look alone remains. Drafts save themselves;
+  publishing, changing a published post, unpublishing and the newsletter
+  are asked for, once each, and never tried again by themselves.
+- **Signing in** (`OAuth.swift`) comes back to `http://127.0.0.1`, on
+  whatever port the app is listening on, since the site takes no app's own
+  scheme. The token is in the keychain, for this device alone, and lasts
+  thirty days, as the site has it.
+- **Widgets** (`WidgetHost.swift`, `App/Editor/WidgetViews.swift`) are the
+  published modules, mounted by the contract in `widgets/README.md`, each in
+  a web view with no cookies, no token and no network but its own files,
+  which are kept once fetched. A post keeps the settings schema of the
+  version it pins, so it can be edited offline and nothing upgrades by
+  itself.

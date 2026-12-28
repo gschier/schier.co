@@ -14,7 +14,7 @@ struct PostPage: View {
     var body: some View {
         SitePage(html: html, site: model.library.site)
             .ignoresSafeArea()
-            .background(Color(Look.paper))
+            .background(Color(Look.sitePaper))
             .overlay {
                 if let problem {
                     ContentUnavailableView("Can’t show it right now", systemImage: "wifi.slash", description: Text(problem))
@@ -104,7 +104,7 @@ struct ReaderScreen: View {
             else { ProgressView() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(Look.paper))
+        .background(Color(Look.sitePaper))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -158,7 +158,7 @@ struct PreviewScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(Look.paper))
+            .background(Color(Look.sitePaper))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { dismiss() }.accessibilityIdentifier("preview.done") } }
         }
     }

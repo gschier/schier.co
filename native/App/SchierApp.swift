@@ -12,6 +12,7 @@ struct SchierApp: App {
         WindowGroup {
             RootView(model: model)
                 .tint(Color(Look.accent))
+                .preferredColorScheme(AppModel.appearance)
                 .task { await model.keepUp() }
         }
         .onChange(of: phase) { _, now in model.sceneChanged(now) }
@@ -39,6 +40,16 @@ final class AppModel {
     @ObservationIgnored private let network = NWPathMonitor()
     /// Where the browser sheet ends up, which closes it.
     private static let scheme = "co.schier.app"
+
+    /// The system's, but for a debug build asked to be dark, on a simulator
+    /// that cannot be.
+    static var appearance: ColorScheme? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["SCHIER_DARK"] == nil ? nil : .dark
+        #else
+        nil
+        #endif
+    }
 
     enum Destination: Hashable {
         case editor(UUID)

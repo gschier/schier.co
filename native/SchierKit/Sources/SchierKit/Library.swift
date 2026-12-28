@@ -334,9 +334,14 @@ public final class Library {
     /// Shows [post] in the site's list as it is now.
     private func list(_ post: SitePost) {
         func date(_ s: String) -> Date { (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(s)\"]".utf8)))?.first ?? Date() }
-        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary)
+        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary.isEmpty ? opening(post.content) : post.summary)
         if let i = remote.firstIndex(where: { $0.id == post.id }) { remote[i] = summary } else { remote.insert(summary, at: 0) }
         store.cache(remote, "posts")
+    }
+
+    /// A post's first words, until the site says its own.
+    private func opening(_ content: String) -> String {
+        MarkdownReader.read(content).map { String($0.plainText.prefix(200)) } ?? ""
     }
 
     /// Looks at the site's copy, and takes in or stops at what changed there.
