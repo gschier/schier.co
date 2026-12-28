@@ -268,6 +268,27 @@ test('update_post changes what it is given, refuses a slug another post has, and
   assert.match(await refused('update_post', { post: first.id, date: 'tomorrow' }), /is not a date/)
 })
 
+test('update_post with expectedUpdatedAt refuses a post saved since, and leaves it as it is', async () => {
+  const draft = await call('create_post', { title: 'Shared', content: 'From the app.' })
+  await new Promise((r) => setTimeout(r, 5))
+  const mine = await call('update_post', { post: draft.id, content: 'From the app, again.', expectedUpdatedAt: draft.updatedAt })
+  assert.equal(mine.content, 'From the app, again.')
+
+  // Someone else saves, changing only the title, which editedAt does not show.
+  await new Promise((r) => setTimeout(r, 5))
+  const theirs = await call('update_post', { post: draft.id, title: 'Shared and renamed' })
+  assert.equal(theirs.editedAt, mine.editedAt)
+  assert.match(await refused('update_post', { post: draft.id, content: 'Overwritten?', expectedUpdatedAt: mine.updatedAt }), /"shared" has changed since .*; get it again before saving/)
+  const kept = await call('get_post', { post: draft.id })
+  assert.equal(kept.content, 'From the app, again.')
+  assert.equal(kept.title, 'Shared and Renamed')
+  assert.match(await refused('update_post', { post: draft.id, content: 'x', expectedUpdatedAt: 'whenever' }), /is not a date/)
+
+  // Two saves from the same reading: one gets in.
+  const both = await Promise.all(['a', 'b'].map((content) => client.callTool({ name: 'update_post', arguments: { post: draft.id, content, expectedUpdatedAt: kept.updatedAt } }) as Promise<Result>))
+  assert.equal(both.filter((r) => r.isError).length, 1)
+})
+
 test('publish_post publishes and dates the post now; unpublish_post makes it a draft again', async () => {
   const draft = await call('create_post', { title: 'Old idea', content: 'Written long ago.', date: '2020-01-02T03:04:05Z' })
   assert.equal(draft.date, '2020-01-02T03:04:05.000Z')

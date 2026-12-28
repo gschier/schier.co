@@ -1,0 +1,229 @@
+import Foundation
+
+/// A post on this device: the document, what is said about it, its photos
+/// and videos, and where it stands with the site.
+public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var document: PostDocument
+    public var details: PostDetails
+    /// The files of its photos and videos, by MediaBlock.asset.
+    public var assets: [UUID: MediaAsset]
+    public var created: Date
+    /// When the writer last changed it.
+    public var modified: Date
+    /// The site's copy, once there is one.
+    public var link: SiteLink?
+    /// What was last sent without hearing back, to recognise it by.
+    public var attempt: Attempt?
+    /// The site's version, when it was changed there while this one was
+    /// changed here. Nothing is saved until the writer chooses.
+    public var conflict: Conflict?
+    /// Why the site last refused to save it.
+    public var refusal: String?
+    /// When the newsletter was asked to be sent, kept before asking, so an
+    /// answer that never came is never taken for a no.
+    public var newsletterAsked: Date?
+
+    public init(id: UUID = UUID(), document: PostDocument = PostDocument(), details: PostDetails = PostDetails(), now: Date = Date()) {
+        self.id = id
+        self.document = document
+        self.details = details
+        assets = [:]
+        created = now
+        modified = now
+    }
+
+    public struct Attempt: Codable, Hashable, Sendable {
+        public var fields: PostFields
+        /// The slug asked for, when it was to make the post.
+        public var creating: String?
+    }
+
+    public enum Conflict: Codable, Hashable, Sendable {
+        case changed(SitePost)
+        case deleted
+    }
+
+    public var isPublished: Bool { link?.post.published == true }
+
+    /// Nothing written and nothing on the site: not worth keeping.
+    public var isBlank: Bool { document.isEmpty && link == nil }
+
+    /// Where the site keeps [media], once it does.
+    public func path(_ media: MediaBlock) -> String? {
+        media.asset.flatMap { assets[$0]?.path } ?? media.path
+    }
+
+    public var markdown: String { MarkdownWriter(path: path).write(document) }
+
+    /// What would be saved to the site now. The slug is only said when it
+    /// should change.
+    public var fields: PostFields {
+        PostFields(
+            title: document.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            slug: slugToSave,
+            content: markdown,
+            summary: details.summary.trimmingCharacters(in: .whitespacesAndNewlines),
+            tags: details.tags,
+            image: details.image.flatMap { path(MediaBlock(kind: .image, asset: $0.asset, path: $0.path)) } ?? "",
+            unlisted: details.unlisted
+        )
+    }
+
+    private var slugToSave: String? {
+        // Links point at a published post, so its address stays.
+        guard let link, !link.post.published else { return nil }
+        let wanted = wantedSlug
+        // One made from the title may have a number after it, being taken.
+        let isNumbered = details.slug.isEmpty && link.post.slug.hasPrefix(wanted + "-") && Int(link.post.slug.dropFirst(wanted.count + 1)) != nil
+        return link.post.slug == wanted || isNumbered ? nil : wanted
+    }
+
+    /// The address asked for, or made from the title, or for an untitled
+    /// draft from its own name here.
+    public var wantedSlug: String {
+        let asked = Slug.make(details.slug)
+        if !asked.isEmpty { return asked }
+        let made = Slug.make(document.title)
+        return made.isEmpty ? "untitled-\(id.uuidString.prefix(6).lowercased())" : String(made.prefix(190))
+    }
+
+    /// Whether there is something here the site does not have.
+    public var isChanged: Bool {
+        guard let link else { return !document.isEmpty }
+        return fields != link.sent
+    }
+
+    /// Photos and videos in the post that are not on the site yet.
+    public var waiting: [MediaAsset] {
+        var used = document.media.compactMap(\.asset)
+        if let cover = details.image?.asset { used.append(cover) }
+        return used.compactMap { assets[$0] }.filter { $0.path == nil }
+    }
+
+    /// Videos the site has and is still converting, or could not convert.
+    public var unready: [MediaAsset] {
+        document.media.compactMap { $0.asset.flatMap { assets[$0] } }.filter { $0.kind == .video && $0.path != nil && $0.video?.status != .ready }
+    }
+
+    /// Where the post stands, for a word beside its name.
+    public enum Standing: Hashable, Sendable {
+        /// Only here.
+        case local
+        /// A draft with changes the site does not have yet.
+        case waiting
+        case saved
+        case published
+        /// Published, with changes readers do not see.
+        case edited
+        case conflict
+        case refused(String)
+    }
+
+    public var standing: Standing {
+        if conflict != nil { return .conflict }
+        if let refusal { return .refused(refusal) }
+        guard let link else { return .local }
+        let changed = isChanged || !waiting.isEmpty
+        if link.post.published { return changed ? .edited : .published }
+        return changed ? .waiting : .saved
+    }
+}
+
+/// What is said about a post, apart from the post.
+public struct PostDetails: Codable, Hashable, Sendable {
+    /// Its address, /blog/{slug}; empty to make one from the title.
+    public var slug: String
+    public var summary: String
+    public var tags: [String]
+    /// The picture on its social card.
+    public var image: Cover?
+    /// Out, but only for whoever has the link.
+    public var unlisted: Bool
+
+    public struct Cover: Codable, Hashable, Sendable {
+        public var asset: UUID?
+        public var path: String?
+        public init(asset: UUID? = nil, path: String? = nil) {
+            self.asset = asset
+            self.path = path
+        }
+    }
+
+    public init(slug: String = "", summary: String = "", tags: [String] = [], image: Cover? = nil, unlisted: Bool = false) {
+        self.slug = slug
+        self.summary = summary
+        self.tags = tags
+        self.image = image
+        self.unlisted = unlisted
+    }
+
+    /// Tags typed with commas between them, as the site saves them.
+    public static func tags(from text: String) -> [String] {
+        text.split(whereSeparator: { $0 == "," || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+    }
+}
+
+/// A photo or video kept with a post on this device.
+public struct MediaAsset: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var kind: MediaBlock.Kind
+    /// Its file, in the post's folder.
+    public var file: String
+    public var contentType: String
+    public var width: Int
+    public var height: Int
+    /// Where the site keeps it, once it is there.
+    public var path: String?
+    /// Why it last failed to go up; nil while it has not.
+    public var failure: String?
+    /// How the site's conversion of a video is going.
+    public var video: VideoStatus?
+
+    public init(id: UUID = UUID(), kind: MediaBlock.Kind, file: String, contentType: String, width: Int, height: Int) {
+        self.id = id
+        self.kind = kind
+        self.file = file
+        self.contentType = contentType
+        self.width = width
+        self.height = height
+    }
+
+    public var aspectRatio: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 4 / 3 }
+}
+
+/// How this device's copy and the site's go together.
+public struct SiteLink: Codable, Hashable, Sendable {
+    /// The post as the site last had it, as far as this device knows.
+    public var post: SitePost
+    /// What this device had said when that was so. What it says now being
+    /// different is a change to save.
+    public var sent: PostFields
+
+    public init(post: SitePost, sent: PostFields) {
+        self.post = post
+        self.sent = sent
+    }
+}
+
+/// A post's address as the site makes it from a title (slugify in
+/// src/server/postActions.ts). Fixtures/slugs.json is checked by both.
+public enum Slug {
+    private static let spelled: [Character: String] = [
+        "\"": "", "'": "", "’": "", "‒": "-", "–": "-", "—": "-", "―": "-", "&": "and", "@": "at",
+        "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ł": "l", "Ł": "L", "þ": "th", "Þ": "TH", "ð": "d", "Ð": "D",
+    ]
+
+    public static func make(_ title: String) -> String {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines).map { spelled[$0] ?? String($0) }.joined()
+        var slug = ""
+        for scalar in text.decomposedStringWithCompatibilityMapping.unicodeScalars {
+            if scalar.properties.generalCategory == .nonspacingMark || scalar.properties.generalCategory == .spacingMark || scalar.properties.generalCategory == .enclosingMark { continue }
+            let ch = Character(scalar)
+            if scalar.isASCII, ch.isLetter || ch.isNumber || ch == "_" { slug += ch.lowercased() }
+            else if slug.last != "-" { slug += "-" }
+        }
+        return slug.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+    }
+}

@@ -14,3 +14,8 @@ widgets/*/node_modules
 widgets/*/dist
 widgets/manifest.json.*
 .idea
+# The app's build and a Mac's own signing team (native/README.md).
+native/SchierKit/.build
+native/build
+native/Signing.local.xcconfig
+xcuserdata

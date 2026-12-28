@@ -1,0 +1,298 @@
+import SchierKit
+import SwiftUI
+
+/// Everything about a post that is not the post, and what can be done with
+/// it: its address and summary, who can see it, publishing, and the
+/// newsletter, which is a step of its own.
+struct DetailsView: View {
+    let model: AppModel
+    let id: UUID
+    let preview: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var tags = ""
+    @State private var asking: Ask?
+    @State private var isWorking = false
+    @State private var problem: String?
+
+    private enum Ask: Identifiable {
+        case publish, update, unpublish, replace
+        var id: Self { self }
+    }
+
+    private var library: Library { model.library }
+    private var record: PostRecord { library.records[id] ?? PostRecord() }
+    private var host: String { library.site.host() ?? "the site" }
+
+    private func detail<T>(_ path: WritableKeyPath<PostDetails, T>) -> Binding<T> {
+        Binding(get: { record.details[keyPath: path] }, set: { new in library.edit(id) { $0.details[keyPath: path] = new } })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let conflict = record.conflict { ConflictSection(model: model, conflict: conflict, id: id, isPublished: record.isPublished, replace: { asking = .replace }, leave: { dismiss() }) }
+                if case .refused(let why) = record.standing {
+                    Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } footer: { Text("Your words are kept on this device.") }
+                }
+                if let problem { Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
+
+                action
+
+                Section {
+                    LabeledContent("Address") {
+                        TextField("Address", text: detail(\.slug), prompt: Text(record.link?.post.slug ?? record.wantedSlug))
+                            .multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
+                            .disabled(record.isPublished)
+                            .accessibilityIdentifier("details.slug")
+                    }
+                    LabeledContent("Tags") {
+                        TextField("Tags", text: $tags, prompt: Text("None"))
+                            .multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: tags) { let new = PostDetails.tags(from: tags); library.edit(id) { $0.details.tags = new } }
+                            .accessibilityIdentifier("details.tags")
+                    }
+                    TextField("Summary", text: detail(\.summary), prompt: Text("Summary, or the post’s opening"), axis: .vertical).lineLimit(2...6)
+                        .accessibilityIdentifier("details.summary")
+                    if record.details.image != nil {
+                        LabeledContent("Social card") { Button("Remove Picture") { library.edit(id) { $0.details.image = nil } } }
+                    }
+                } header: {
+                    Text("Details")
+                } footer: {
+                    Text(record.isPublished ? "A published post keeps its address, since links point at it." : "\(host)/blog/\(record.details.slug.isEmpty ? record.link?.post.slug ?? record.wantedSlug : Slug.make(record.details.slug))")
+                }
+
+                Section {
+                    Picker("Who can find it", selection: Binding(get: { record.details.unlisted }, set: setUnlisted)) {
+                        Text("Everyone").tag(false)
+                        Text("Only with the link").tag(true)
+                    }
+                } footer: {
+                    Text(record.details.unlisted ? "Left out of the blog’s lists, search and feed." : "In the blog’s lists, search and feed once it is published.")
+                }
+
+                if record.isPublished {
+                    Section {
+                        NavigationLink("Send to the Newsletter") { NewsletterView(library: library, id: id) }
+                            .accessibilityIdentifier("newsletter")
+                    } footer: { Text("Publishing does not email anyone. This does.") }
+                    Section { Button("Unpublish", role: .destructive) { asking = .unpublish }.disabled(isWorking) }
+                }
+            }
+            .navigationTitle(record.isPublished ? "Published" : "Draft")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { dismiss() } } }
+            .confirmationDialog(question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { ask in
+                switch ask {
+                case .publish: Button("Publish") { work { try await library.publish(id) } }
+                case .update: Button("Update the Post") { work { try await library.publish(id) } }
+                case .unpublish: Button("Unpublish", role: .destructive) { work { try await library.unpublish(id) } }
+                case .replace: Button("Replace the Web’s Version", role: .destructive) { work { try await library.replaceSites(id) } }
+                }
+            } message: { ask in
+                switch ask {
+                case .publish: Text((record.details.unlisted ? "Anyone with the link can read it. " : "Everyone can read it, and it goes in the blog’s feed. ") + videoNote + "Nobody is emailed.")
+                case .update: Text("Readers see your changes at once. " + videoNote)
+                case .unpublish: Text("It leaves the site and becomes a draft again.")
+                case .replace: Text("What was written on the web is lost" + (record.isPublished ? ", and readers see this version at once." : "."))
+                }
+            }
+        }
+        .onAppear { tags = record.details.tags.joined(separator: ", ") }
+        .interactiveDismissDisabled(isWorking)
+    }
+
+    private var question: String {
+        switch asking {
+        case .publish: "Publish “\(record.document.title)”?"
+        case .update: "Update “\(record.document.title)”?"
+        case .unpublish: "Unpublish “\(record.document.title)”?"
+        case .replace: "Replace the version on the web?"
+        case nil: ""
+        }
+    }
+
+    private var videoNote: String {
+        record.unready.isEmpty && !record.waiting.contains { $0.kind == .video } ? "" : "A video is still being converted, and shows once it is done. "
+    }
+
+    /// The one thing to do next.
+    @ViewBuilder private var action: some View {
+        Section {
+            if !library.isSignedIn || library.needsSignIn {
+                Button(library.access == nil ? "Sign In to Publish" : "Sign In Again") { Task { await model.signIn() } }.disabled(model.isSigningIn)
+            } else if record.isPublished {
+                if record.standing == .edited {
+                    Button { asking = .update } label: { working("Update the Post") }.disabled(isWorking).accessibilityIdentifier("update")
+                }
+                if let slug = record.link?.post.slug {
+                    Button("Open on the Site") { openURL(library.site.appending(path: "blog/\(slug)")) }
+                }
+            } else {
+                Button { asking = .publish } label: { working("Publish…") }
+                    .disabled(isWorking || library.obstacle(id) != nil)
+                    .accessibilityIdentifier("publish")
+            }
+            Button("Preview", action: preview).disabled(isWorking)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = model.signInProblem { Text(problem).foregroundStyle(.red) }
+                if library.isSignedIn, !record.isPublished, let why = library.obstacle(id) { Text(why) } else { Text(standing).accessibilityIdentifier("details.standing") }
+            }
+        }
+    }
+
+    private func working(_ title: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if isWorking { ProgressView() }
+        }
+    }
+
+    private var standing: String {
+        switch record.standing {
+        case .local: "Only on this device."
+        case .waiting: library.trouble.map { "Not all of it is on the site yet. \($0.localizedDescription)" } ?? (record.waiting.isEmpty ? "Saving to the site…" : "Uploading photos and videos…")
+        case .saved: "Saved to the site as a draft. Only you can see it."
+        case .published: "Readers see this version."
+        case .edited: "Readers see the version before your changes."
+        case .conflict: "It changed on the web and here."
+        case .refused: "The site did not save it."
+        }
+    }
+
+    private func setUnlisted(_ unlisted: Bool) {
+        // A draft's is saved with the rest of it; a published post's is done
+        // at once, being for readers.
+        if record.isPublished { work { try await library.setUnlisted(id, unlisted) } } else { library.edit(id) { $0.details.unlisted = unlisted } }
+    }
+
+    private func work(_ what: @escaping () async throws -> Void) {
+        problem = nil
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do { try await what() } catch SiteError.unanswered {
+                problem = "The connection was lost before the site answered. Refresh the list to see whether it happened before trying again."
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+/// Both sides changed. The safe choice is first, and neither is made alone.
+private struct ConflictSection: View {
+    let model: AppModel
+    let conflict: PostRecord.Conflict
+    let id: UUID
+    let isPublished: Bool
+    let replace: () -> Void
+    let leave: () -> Void
+    @State private var isReading = false
+    @State private var isDropping = false
+
+    var body: some View {
+        Section {
+            switch conflict {
+            case .changed(let post):
+                Label("This post was changed on the web since you last had it here. Nothing is saved until you choose.", systemImage: "exclamationmark.arrow.triangle.2.circlepath").font(.subheadline)
+                Button("Read the Web’s Version") { isReading = true }
+                    .sheet(isPresented: $isReading) { NavigationStack { PostPage(model: model, post: post).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { isReading = false } } } } }
+                Button("Keep Both, Mine as a New Draft") { model.library.keepBoth(id) }.accessibilityIdentifier("conflict.both")
+                Button("Use the Web’s Version") { isDropping = true }
+                    .confirmationDialog("Use the web’s version?", isPresented: $isDropping, titleVisibility: .visible) {
+                        Button("Use the Web’s Version", role: .destructive) {
+                            if !model.library.useSites(id) {
+                                leave()
+                                model.open = model.library.remote.first { $0.id == post.id }.map { .site($0) }
+                            }
+                        }
+                    } message: { Text("What you changed here since is lost.") }
+                Button("Replace It with Mine…", role: .destructive, action: replace)
+            case .deleted:
+                Label("This post was deleted on the web. It is still here.", systemImage: "trash.slash").font(.subheadline)
+                Button("Save It as a New Draft") { model.library.keepBoth(id) }
+            }
+        } header: { Text("Changed on the web") }
+    }
+}
+
+/// The newsletter: who would get it and what they would read, and then, if
+/// so asked, the sending of it, once.
+struct NewsletterView: View {
+    let library: Library
+    let id: UUID
+    @State private var status: NewsletterStatus?
+    @State private var dryRun: NewsletterResult?
+    @State private var sent: NewsletterResult?
+    @State private var problem: String?
+    @State private var isAsking = false
+    @State private var isWorking = false
+
+    private var record: PostRecord? { library.records[id] }
+
+    var body: some View {
+        Form {
+            if let sent {
+                Section { Label("Sent to \(people(sent.recipients))\(sent.failed > 0 ? ", and \(sent.failed) failed" : "").", systemImage: "checkmark.circle").foregroundStyle(.green).accessibilityIdentifier("newsletter.sent") }
+            } else if let before = status?.sent {
+                Section { Label("Sent to \(people(before.recipients)) on \(before.createdAt.formatted(date: .long, time: .shortened)).", systemImage: "checkmark.circle") } footer: { Text("A post is emailed once.") }
+            } else if let asked = record?.newsletterAsked {
+                Section {
+                    Label("You asked for this to be sent on \(asked.formatted(date: .long, time: .shortened)), and the answer never came.", systemImage: "questionmark.circle").foregroundStyle(.orange)
+                    if status?.canSend == true { Button("It Was Not Sent, Let Me Ask Again") { library.newsletterWasNotSent(id) } }
+                } footer: { Text(status == nil ? "The site cannot be asked right now." : "The site has no record of sending it. Give it a few minutes first: it is recorded when it starts, but a request can be slow to arrive.") }
+            } else if let status {
+                if let why = status.canSend ? nil : status.reason { Section { Text(why) } }
+                if !status.mail.configured { Section { Text("Email is not set up on the site, so nothing can be sent.") } }
+                if let email = dryRun?.email, let count = dryRun?.recipients {
+                    Section("What they get") {
+                        LabeledContent("Subject", value: email.subject)
+                        Text(email.text).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    Section {
+                        Button(role: .destructive) { isAsking = true } label: {
+                            HStack { Text("Email \(people(count))…"); Spacer(); if isWorking { ProgressView() } }
+                        }
+                        .disabled(isWorking || !status.canSend || !status.mail.configured || count == 0)
+                        .accessibilityIdentifier("newsletter.send")
+                    } footer: { Text("Everyone who has confirmed their address. Once it goes it cannot be called back.") }
+                }
+            } else if problem == nil {
+                Section { HStack { Text("Asking the site…"); Spacer(); ProgressView() } }
+            }
+            if let problem { Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
+        }
+        .navigationTitle("Newsletter")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await look() }
+        .refreshable { await look() }
+        .alert("Email \(people(dryRun?.recipients ?? 0)) now?", isPresented: $isAsking) {
+            Button("Cancel", role: .cancel) {}
+            Button("Send", role: .destructive, action: send)
+        } message: { Text("“\(record?.document.title ?? "")” goes to everyone subscribed. This can’t be undone.") }
+    }
+
+    private func people(_ count: Int) -> String { count == 1 ? "1 person" : "\(count) people" }
+
+    private func look() async {
+        problem = nil
+        do {
+            status = try await library.newsletterStatus(id)
+            if status?.canSend == true { dryRun = try await library.newsletterPreview(id) }
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func send() {
+        isWorking = true
+        problem = nil
+        Task {
+            defer { isWorking = false }
+            do { sent = try await library.sendNewsletter(id) } catch {
+                problem = error.localizedDescription
+                status = try? await library.newsletterStatus(id)
+            }
+        }
+    }
+}

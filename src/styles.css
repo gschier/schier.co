@@ -18,6 +18,8 @@
 @import 'tailwindcss/utilities.css' layer(utilities);
 /* Widgets are their own projects with their own styles (widgets/README.md). */
 @source not "../widgets";
+/* Nor is the app the site (native/README.md). */
+@source not "../native";
 
 /* The Go site's Tailwind theme (frontend/tailwind/theme.js): its colours
  * only, each one of the light and dark variables below. bg-btn and text-btn

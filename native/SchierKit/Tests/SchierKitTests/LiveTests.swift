@@ -1,0 +1,276 @@
+import Foundation
+import Testing
+@testable import SchierKit
+
+// The whole of it against the site itself, run by scripts/local-site.mjs on
+// a database of its own with email stubbed:
+//
+//   node native/scripts/local-site.mjs --port 3217
+//   SITE=http://localhost:3217 swift test --filter Live
+//
+// Only ever localhost: anything else is refused.
+
+private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.init(string:))
+
+@MainActor
+@Suite(.serialized, .enabled(if: address?.host() == "localhost")) struct LiveTests {
+    let site = address ?? URL(string: "http://localhost")!
+
+    /// What the writer does in the browser sheet: sign in, look at what is
+    /// asked, and allow it (or not). Follows the site's redirects by hand,
+    /// with cookies, as a browser would.
+    func browse(_ start: URL, _ decision: String) async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        let session = URLSession(configuration: configuration)
+        func post(_ url: URL, _ fields: String) async throws -> (String, URL) {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.setValue(site.absoluteString, forHTTPHeaderField: "Origin")
+            request.httpBody = Data(fields.utf8)
+            let (data, response) = try await session.data(for: request)
+            return (String(decoding: data, as: UTF8.self), response.url!)
+        }
+        let (_, login) = try await session.data(from: start)
+        #expect(login.url?.path() == "/login")
+        let (consent, at) = try await post(login.url!, "email=owner%40example.invalid&password=local-only")
+        #expect(at.path() == "/oauth/consent")
+        #expect(consent.contains("schier.co for iPhone"))
+        let csrf = try #require(consent.firstMatch(of: /name="csrf" value="([^"]+)"/)).1
+        // The last step is this device's, which sends it on to a scheme only
+        // the app takes; that is where a test's browser stops.
+        _ = try? await post(at, "csrf=\(csrf)&decision=\(decision)")
+    }
+
+    func signIn(_ decision: String = "allow") async throws -> Access {
+        let loopback = Loopback(done: "co.schier.test://done")
+        let client = OAuthClient(site: site)
+        let attempt = try await client.begin(port: try await loopback.start(), name: "schier.co for iPhone")
+        async let answer = loopback.answer()
+        try await browse(attempt.url, decision)
+        let got = await answer
+        loopback.stop()
+        return try await client.finish(attempt, with: got)
+    }
+
+    func library() async throws -> Library {
+        let access = try await signIn()
+        #expect(access.isLive && access.expires.timeIntervalSinceNow > 29 * 86400)
+        let library = Library(site: site, store: try PostStore(root: .temporaryDirectory.appending(path: "live/\(UUID().uuidString)")), access: MemoryAccessStore(access))
+        library.syncDelay = .milliseconds(50)
+        return library
+    }
+
+    func until(_ what: String, seconds: Double = 20, _ test: () async throws -> Bool) async throws {
+        for _ in 0..<Int(seconds * 10) {
+            if try await test() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        Issue.record("never happened: \(what)")
+    }
+
+    @Test func denyingAccessGivesNone() async throws {
+        await #expect(throws: SignInError.denied) { try await signIn("deny") }
+    }
+
+    @Test func aCodeForAnotherRequestIsNotUsed() async throws {
+        let client = OAuthClient(site: site)
+        let attempt = try await client.begin(port: 4000, name: "x")
+        await #expect(throws: SignInError.mismatch) { try await client.finish(attempt, with: ["code": "scc_x", "state": "other", "iss": site.absoluteString]) }
+        await #expect(throws: SignInError.mismatch) { try await client.finish(attempt, with: ["code": "scc_x", "state": attempt.state, "iss": "https://elsewhere.example"]) }
+        await #expect(throws: SignInError.mismatch) { try await client.finish(attempt, with: ["code": "scc_x", "state": attempt.state]) }
+    }
+
+    @Test func aPostFromFirstWordToInbox() async throws {
+        let library = try await library()
+        await library.refresh()
+        #expect(library.trouble == nil)
+        #expect(library.catalogue.map(\.name) == ["dial", "hello"])
+        let hello = try #require(library.catalogue.last)
+        #expect(hello.definition == WidgetDefinition(name: "hello", version: 1, title: "Hello shapes", summary: "A row of shapes to click, for trying widgets out.", props: hello.props))
+        #expect(hello.props.map(\.type) == [.number, .enum, .boolean, .string])
+
+        // A draft with everything in it.
+        let photo = try await MediaIntake.read(MediaTests().image(.heic, 1200, 900))
+        let id = library.newPost()
+        let asset = try library.add(photo, to: id)
+        var widget = WidgetBlock(hello.definition)
+        widget.values["count"] = .number(3)
+        widget.values["shape"] = .string("dots")
+        library.edit(id) {
+            $0.document = PostDocument(title: "written on a phone", blocks: [
+                .paragraph(Paragraph(.body, [Span("It "), Span("works", .bold), Span(".")])), .summaryBreak, .media(MediaBlock(kind: .image, asset: asset.id, caption: "A test")), .widget(widget),
+                .code(CodeBlock(language: "swift", text: "let a = 1\n\n\tlet b = 2")),
+            ])
+            $0.details.tags = ["testing"]
+        }
+        try await until("saved") { library.records[id]?.standing == .saved }
+        let post = try #require(library.records[id]?.link?.post)
+        #expect(post.title == "Written on a Phone" && post.slug == "written-on-a-phone" && !post.published)
+        #expect(post.content.contains(/!\[A test\]\(\/media\/images\/a\/\d+(-\d+)?\.jpg\)/))
+        #expect(post.content.contains("```widget hello@1\ncount: 3\nshape: dots\nanimate: true\n"))
+
+        // The site's own rendering of it.
+        let html = try await library.rendered(post)
+        #expect(html.contains("<strong>works</strong>") && html.contains("data-widget-src=\"/media/widgets/hello/1/index.js\"") && html.contains("srcset="))
+
+        // Readers do not see it until it is published.
+        func page() async throws -> Int { ((try await URLSession.shared.data(from: site.appending(path: "blog/written-on-a-phone"))).1 as! HTTPURLResponse).statusCode }
+        #expect(try await page() == 404)
+        try await library.publish(id)
+        #expect(try await page() == 200)
+
+        // An edit to it stays here until asked for.
+        library.edit(id) { $0.document.blocks[0] = .paragraph(Paragraph(.body, "It still works.")) }
+        library.sync(id)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await library.api.post(post.id).content.contains("**works**"))
+        try await library.publish(id)
+        #expect(try await library.api.post(post.id).content.contains("still works"))
+
+        // The newsletter: looked at, sent (to a file), and not again.
+        let status = try await library.newsletterStatus(id)
+        #expect(status.canSend && status.mail.configured && status.subscribers.confirmed == 2 && status.sent == nil)
+        let dry = try await library.newsletterPreview(id)
+        #expect(dry.dryRun && dry.recipients == 2 && dry.email?.subject.isEmpty == false)
+        #expect(try await library.newsletterStatus(id).sent == nil)
+        #expect(try await library.sendNewsletter(id).recipients == 2)
+        #expect(try await library.newsletterStatus(id).sent?.recipients == 2)
+        await #expect(throws: SiteError.self) { try await library.sendNewsletter(id) }
+
+        try await library.setUnlisted(id, true)
+        #expect(try await library.api.post(post.id).unlisted)
+        try await library.unpublish(id)
+        #expect(try await page() == 404)
+        try await library.deleteEverywhere(id)
+        await #expect(throws: SiteError.self) { try await library.api.post(post.id) }
+
+        // Signed out, the token is no use to anyone.
+        let access = try #require(library.access)
+        await library.signOut()
+        let stale = MCPClient(site: site) { access.token }
+        await #expect(throws: SiteError.signedOut) { try await stale.widgets() }
+    }
+
+    @Test func theSiteItselfRefusesToOverwriteAnEditMadeSince() async throws {
+        let library = try await library()
+        let id = library.newPost()
+        library.edit(id) { $0.document = LibraryTests.document("Two Hands", "One.") }
+        try await until("saved") { library.records[id]?.standing == .saved }
+        let post = library.records[id]!.link!.post
+        // Another device, or the web, with the same reading of it.
+        var fields = library.records[id]!.fields
+        fields.content = "Theirs.\n"
+        _ = try await library.api.update(post.id, fields, expectedUpdatedAt: post.updatedAt)
+        fields.content = "Mine.\n"
+        await #expect(throws: SiteError.self) { try await library.api.update(post.id, fields, expectedUpdatedAt: post.updatedAt) }
+        library.edit(id) { $0.document = LibraryTests.document("Two Hands", "Mine.") }
+        try await until("stopped") { library.records[id]?.standing == .conflict }
+        #expect(try await library.api.post(post.id).content == "Theirs.\n")
+        try await library.deleteEverywhere(id)
+    }
+
+    @Test func aVideoIsUploadedAndConverted() async throws {
+        let file = try #require(ProcessInfo.processInfo.environment["VIDEO"].map { URL(filePath: $0) }, "VIDEO names a short video")
+        let library = try await library()
+        let id = library.newPost()
+        let asset = try library.add(try await MediaIntake.read(file), to: id)
+        library.edit(id) { $0.document = PostDocument(title: "Moving pictures", blocks: [.media(MediaBlock(kind: .video, asset: asset.id))]) }
+        try await until("uploaded") { library.records[id]?.standing == .saved }
+        #expect(library.records[id]?.unready.count == 1)
+        try await until("converted", seconds: 90) {
+            await library.checkVideos(id)
+            return library.records[id]?.unready.isEmpty == true
+        }
+        #expect(library.records[id]?.assets[asset.id]?.video?.poster != nil)
+        try await library.deleteEverywhere(id)
+    }
+
+    @Test func opensTheSitesPosts() async throws {
+        let library = try await library()
+        await library.refresh()
+        func open(_ slug: String) async throws -> Library.Opened { try await library.open(try #require(library.remote.first { $0.slug == slug })) }
+        guard case .editor(let id) = try await open("a-draft-written-on-the-web") else { Issue.record("a simple draft is edited here"); return }
+        #expect(library.records[id]?.isChanged == false)
+        for slug in ["a-draft-with-html", "older-than-markdown", "a-workbench-in-a-weekend"] {
+            guard case .reader(let post) = try await open(slug) else { Issue.record("\(slug) is read"); return }
+            #expect(try await library.rendered(post).isEmpty == false)
+        }
+    }
+
+    @Test func servesAWidgetFromItsPublicFilesAndKeepsThem() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "widgets-\(UUID().uuidString)")
+        let host = WidgetHost(site: site, folder: folder)
+        let page = WidgetHost.page(name: "hello", version: 1)
+        #expect(try await host.file(at: page).type.hasPrefix("text/html"))
+        let module = try await host.file(at: page.appending(path: "index.js"))
+        #expect(module.type.hasPrefix("text/javascript") && String(decoding: module.data, as: UTF8.self).contains("hello-widget"))
+        // Offline from here on.
+        let offline = WidgetHost(site: URL(string: "http://localhost:9")!, folder: folder)
+        #expect(try await offline.file(at: page.appending(path: "index.js")).data == module.data)
+        await #expect(throws: (any Error).self) { try await offline.file(at: URL(string: "schier-widget://hello/1/%2e%2e/%2e%2e/secret")!) }
+        await #expect(throws: (any Error).self) { try await offline.file(at: URL(string: "schier-widget://hello/2/index.js")!) }
+    }
+}
+
+@Suite struct OAuthTests {
+    @Test func pkce() {
+        // RFC 7636, appendix B.
+        #expect(OAuthClient.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        #expect(OAuthClient.random().wholeMatch(of: /[A-Za-z0-9_-]{43}/) != nil)
+        #expect(OAuthClient.random() != OAuthClient.random())
+    }
+
+    @Test func onlyTakesTheAnswerItWaitsFor() {
+        #expect(Loopback.answer(in: "GET /signed-in?code=a&state=b%2Bc HTTP/1.1\r\nHost: x\r\n\r\n") == ["code": "a", "state": "b+c"])
+        #expect(Loopback.answer(in: "GET /favicon.ico HTTP/1.1\r\n\r\n") == nil)
+        #expect(Loopback.answer(in: "POST /signed-in?code=a&state=b HTTP/1.1\r\n\r\n") == nil)
+        #expect(Loopback.answer(in: "GET /signed-in?code=a HTTP/1.1\r\n\r\n") == nil)
+        #expect(Loopback.answer(in: "") == nil)
+    }
+
+    @Test func listensOnlyOnThisDeviceAndSendsTheBrowserOn() async throws {
+        let loopback = Loopback(done: "co.schier.test://done")
+        let port = try await loopback.start()
+        // Taken away and brought back, as when the app has been behind
+        // another, it is on the same port.
+        for _ in 0..<5 { loopback.resume() }
+        try await Task.sleep(for: .milliseconds(600))
+        final class Stop: NSObject, URLSessionTaskDelegate {
+            func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+        }
+        async let answer = loopback.answer()
+        let (_, response) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/signed-in?code=c&state=s")!, delegate: Stop())
+        let http = response as! HTTPURLResponse
+        #expect(http.statusCode == 302 && http.value(forHTTPHeaderField: "Location") == "co.schier.test://done", "the address it goes on to carries nothing")
+        #expect(await answer == ["code": "c", "state": "s"])
+        loopback.stop()
+    }
+
+    @Test func onlySignsInToATrustedAddress() async {
+        #expect(OAuthClient.isTrusted(URL(string: "https://schier.co")!))
+        #expect(OAuthClient.isTrusted(URL(string: "http://localhost:3217")!))
+        #expect(!OAuthClient.isTrusted(URL(string: "http://schier.co")!))
+        await #expect(throws: SignInError.self) { try await OAuthClient(site: URL(string: "http://schier.co")!).begin(port: 1, name: "x") }
+    }
+}
+
+@Suite struct SiteStyleTests {
+    /// The colours widgets are given are still the site's.
+    @Test func matchesTheSitesStylesheet() throws {
+        let css = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../src/styles.css"), encoding: .utf8)
+        let light = try #require(css.firstMatch(of: /(?s):root, \[theme="light"\][^{]*\{(.*?)\n\}/)).1
+        let dark = try #require(css.firstMatch(of: /(?s)\n\[theme="dark"\], [^{]*\{(.*?)\n\}/)).1
+        let ours = SiteStyle.variables.split(separator: "\n")
+        for (mine, theirs) in [(ours[0], light), (ours[1], dark)] {
+            let declared = mine.matches(of: /(--[a-z0-9-]+): ([^;]+);/)
+            #expect(declared.count > 15)
+            for m in declared { #expect(theirs.contains("\(m.1): \(m.2);"), "\(m.1)") }
+        }
+    }
+
+    @Test func findsTheSitesStylesheets() {
+        let page = #"<head><link rel="stylesheet" href="/assets/a-1.css" data-x/><link rel="icon" href="/i.png"><link href="/b.css" rel="stylesheet"><link rel="stylesheet" href="https://elsewhere.example/x.css">"#
+        #expect(PreviewPage.stylesheets(in: page) == ["/assets/a-1.css", "/b.css"])
+    }
+}

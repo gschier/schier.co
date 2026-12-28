@@ -1,0 +1,76 @@
+# The Xcode project, made by `xcodegen` (brew install xcodegen) and committed,
+# so it is only needed after adding a file or changing something here.
+name: SchierCo
+options:
+  bundleIdPrefix: co.schier
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+settings:
+  SWIFT_VERSION: "6.0"
+  SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+  MARKETING_VERSION: "1.0"
+  CURRENT_PROJECT_VERSION: "1"
+packages:
+  SchierKit: { path: SchierKit }
+targets:
+  SchierCo:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: SchierKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: schier.co
+        UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.productivity
+        # For the sign-in's way back, which is this device talking to itself,
+        # and a local site to try things on. Nothing else is plain http.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    entitlements:
+      path: App/SchierCo.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-only: true
+        keychain-access-groups: ["$(AppIdentifierPrefix)co.schier.app"]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: co.schier.app
+      PRODUCT_NAME: SchierCo
+      TARGETED_DEVICE_FAMILY: "1,2"
+      SUPPORTS_MACCATALYST: YES
+      SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+      DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      ENABLE_USER_SCRIPT_SANDBOXING: YES
+  SchierCoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SchierCo
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: co.schier.app.uitests
+      GENERATE_INFOPLIST_FILE: YES
+      TEST_TARGET_NAME: SchierCo
+      # XCTest is older than isolation by default.
+      SWIFT_VERSION: "5.0"
+      SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  schier.co:
+    build:
+      targets: { SchierCo: all, SchierCoUITests: [test] }
+    run: { config: Debug }
+    test:
+      config: Debug
+      targets: [SchierCoUITests]
+    archive: { config: Release }

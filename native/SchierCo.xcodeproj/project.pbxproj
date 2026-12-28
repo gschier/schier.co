@@ -1,0 +1,535 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		13D4E4F22EB39DBA16632EA7 /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BBC26690D1AC37A3725C693 /* Look.swift */; };
+		314C5C9C03601CDD49457CBA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3B2E870B8F58CD2BC9C46BFD /* Assets.xcassets */; };
+		3853A3E448F736DFE2ED28E7 /* WritingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1252AFF3B1534EDBF1C46FB /* WritingTests.swift */; };
+		3FD6A6958605682F183A7789 /* EditorController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F4BEFA4C81FCCBC63E988A6 /* EditorController.swift */; };
+		3FD72A6B2128FC72D78C20B4 /* EditorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13EA2E471A51F1077E456778 /* EditorScreen.swift */; };
+		4DDC1277B82EEF1299F75C4C /* EditorBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117AA8162CA3CA7867EB61FA /* EditorBar.swift */; };
+		5C1BA0FE5835BADF9AC5051C /* SchierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56260A08AC2CF0F6F2B4EDD2 /* SchierApp.swift */; };
+		8011AF4E25D692531674C890 /* WidgetSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C904CEFCC10308B18D14612 /* WidgetSettings.swift */; };
+		825983149F0DA182D781FC58 /* BlockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEDC055B7D88EEE38E2AADB8 /* BlockViews.swift */; };
+		84E93792C4CEC163A98C3D6B /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E24A12D2AA14BF1A9050E2A7 /* LibraryView.swift */; };
+		91C6FABF1A3C61BC4E439F06 /* SiteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D05641768CA779796AC3D0C /* SiteTests.swift */; };
+		9D99398EA5AF6331732C87E7 /* SchierKit in Frameworks */ = {isa = PBXBuildFile; productRef = F03A8E710998852450B2A159 /* SchierKit */; };
+		A5A1F9A38CA683A06348B74E /* DetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A76662622FFAD62341F471 /* DetailsView.swift */; };
+		BDB91F7B5979E3D239FB6473 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D56CB30333D004FA6FEA9126 /* WidgetViews.swift */; };
+		E24ECE0EC3DF20267E56479B /* Pasting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EEE664442E8CED3834D1E43 /* Pasting.swift */; };
+		EE06DCCB36A1EFEFC66F0AD2 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84D5BA01FF98C2D7A0B7DF4 /* ReaderView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F1439E7FF8611452CA473902 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = BEB544C4EE6577F94DDEA908 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A148580BD2B30A3F58702CF2;
+			remoteInfo = SchierCo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		04A76662622FFAD62341F471 /* DetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailsView.swift; sourceTree = "<group>"; };
+		0F4BEFA4C81FCCBC63E988A6 /* EditorController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorController.swift; sourceTree = "<group>"; };
+		117AA8162CA3CA7867EB61FA /* EditorBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorBar.swift; sourceTree = "<group>"; };
+		13EA2E471A51F1077E456778 /* EditorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorScreen.swift; sourceTree = "<group>"; };
+		1BBC26690D1AC37A3725C693 /* Look.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
+		1EEE664442E8CED3834D1E43 /* Pasting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pasting.swift; sourceTree = "<group>"; };
+		3B2E870B8F58CD2BC9C46BFD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		3CFBC6B5E377BF8F52C94D64 /* SchierCoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SchierCoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		56260A08AC2CF0F6F2B4EDD2 /* SchierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchierApp.swift; sourceTree = "<group>"; };
+		5D05641768CA779796AC3D0C /* SiteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteTests.swift; sourceTree = "<group>"; };
+		5FB9A6599FD2B5F9621CAAE7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6C904CEFCC10308B18D14612 /* WidgetSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSettings.swift; sourceTree = "<group>"; };
+		B84D5BA01FF98C2D7A0B7DF4 /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
+		BEDC055B7D88EEE38E2AADB8 /* BlockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockViews.swift; sourceTree = "<group>"; };
+		BF681C7F7725A1E5C38AC92C /* SchierCo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SchierCo.entitlements; sourceTree = "<group>"; };
+		D56CB30333D004FA6FEA9126 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
+		E24A12D2AA14BF1A9050E2A7 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		F1252AFF3B1534EDBF1C46FB /* WritingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingTests.swift; sourceTree = "<group>"; };
+		F12983056810C9425B038A02 /* SchierKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SchierKit; path = SchierKit; sourceTree = SOURCE_ROOT; };
+		F60D83EA2764418F83352435 /* SchierCo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SchierCo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		"TEMP_B1713789-36A8-48E9-B171-E8B09FA68E56" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F76B6910EDCD6AED6A34EC6C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9D99398EA5AF6331732C87E7 /* SchierKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1DBFB7A65E131A74349EB654 = {
+			isa = PBXGroup;
+			children = (
+				205E1646B6895C268FB8AF9C /* App */,
+				7EBA9E7FA62B6DA9A5525B06 /* Packages */,
+				327CA082C7AF18FC3B30B6A2 /* UITests */,
+				E7678A484923AADEBEAF1AC7 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		205E1646B6895C268FB8AF9C /* App */ = {
+			isa = PBXGroup;
+			children = (
+				3B2E870B8F58CD2BC9C46BFD /* Assets.xcassets */,
+				04A76662622FFAD62341F471 /* DetailsView.swift */,
+				13EA2E471A51F1077E456778 /* EditorScreen.swift */,
+				5FB9A6599FD2B5F9621CAAE7 /* Info.plist */,
+				E24A12D2AA14BF1A9050E2A7 /* LibraryView.swift */,
+				B84D5BA01FF98C2D7A0B7DF4 /* ReaderView.swift */,
+				56260A08AC2CF0F6F2B4EDD2 /* SchierApp.swift */,
+				BF681C7F7725A1E5C38AC92C /* SchierCo.entitlements */,
+				6C904CEFCC10308B18D14612 /* WidgetSettings.swift */,
+				79B7F79E0990FCD7B3F72882 /* Editor */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		327CA082C7AF18FC3B30B6A2 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				5D05641768CA779796AC3D0C /* SiteTests.swift */,
+				F1252AFF3B1534EDBF1C46FB /* WritingTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		79B7F79E0990FCD7B3F72882 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				BEDC055B7D88EEE38E2AADB8 /* BlockViews.swift */,
+				117AA8162CA3CA7867EB61FA /* EditorBar.swift */,
+				0F4BEFA4C81FCCBC63E988A6 /* EditorController.swift */,
+				1BBC26690D1AC37A3725C693 /* Look.swift */,
+				1EEE664442E8CED3834D1E43 /* Pasting.swift */,
+				D56CB30333D004FA6FEA9126 /* WidgetViews.swift */,
+			);
+			path = Editor;
+			sourceTree = "<group>";
+		};
+		7EBA9E7FA62B6DA9A5525B06 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				F12983056810C9425B038A02 /* SchierKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		E7678A484923AADEBEAF1AC7 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F60D83EA2764418F83352435 /* SchierCo.app */,
+				3CFBC6B5E377BF8F52C94D64 /* SchierCoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		"TEMP_48D335D3-6133-4EA0-B69F-B1D51571A95C" /* native */ = {
+			isa = PBXGroup;
+			children = (
+				"TEMP_B1713789-36A8-48E9-B171-E8B09FA68E56" /* Signing.xcconfig */,
+			);
+			path = native;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		203143D13C1E64B8E74E235A /* SchierCoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9C21B7295DC98C7F5F0A286D /* Build configuration list for PBXNativeTarget "SchierCoUITests" */;
+			buildPhases = (
+				116FC8EE0EF6241185C566C5 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				898098EADC8E0AA23B5CA54B /* PBXTargetDependency */,
+			);
+			name = SchierCoUITests;
+			productName = SchierCoUITests;
+			productReference = 3CFBC6B5E377BF8F52C94D64 /* SchierCoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A148580BD2B30A3F58702CF2 /* SchierCo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 793E1522DCC415846A8CD1F0 /* Build configuration list for PBXNativeTarget "SchierCo" */;
+			buildPhases = (
+				8BD7BBDB290C81C2BCCB3EE7 /* Sources */,
+				0E7E8A9E918B2D6171BDDE32 /* Resources */,
+				F76B6910EDCD6AED6A34EC6C /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SchierCo;
+			packageProductDependencies = (
+				F03A8E710998852450B2A159 /* SchierKit */,
+			);
+			productName = SchierCo;
+			productReference = F60D83EA2764418F83352435 /* SchierCo.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BEB544C4EE6577F94DDEA908 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					203143D13C1E64B8E74E235A = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+						TestTargetID = A148580BD2B30A3F58702CF2;
+					};
+					A148580BD2B30A3F58702CF2 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 46BE95A3A124B97EC884C88C /* Build configuration list for PBXProject "SchierCo" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 1DBFB7A65E131A74349EB654;
+			packageReferences = (
+				77EEF1E509B1BA3FB1A58FB3 /* XCLocalSwiftPackageReference "SchierKit" */,
+			);
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A148580BD2B30A3F58702CF2 /* SchierCo */,
+				203143D13C1E64B8E74E235A /* SchierCoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0E7E8A9E918B2D6171BDDE32 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				314C5C9C03601CDD49457CBA /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		116FC8EE0EF6241185C566C5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				91C6FABF1A3C61BC4E439F06 /* SiteTests.swift in Sources */,
+				3853A3E448F736DFE2ED28E7 /* WritingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8BD7BBDB290C81C2BCCB3EE7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				825983149F0DA182D781FC58 /* BlockViews.swift in Sources */,
+				A5A1F9A38CA683A06348B74E /* DetailsView.swift in Sources */,
+				4DDC1277B82EEF1299F75C4C /* EditorBar.swift in Sources */,
+				3FD6A6958605682F183A7789 /* EditorController.swift in Sources */,
+				3FD72A6B2128FC72D78C20B4 /* EditorScreen.swift in Sources */,
+				84E93792C4CEC163A98C3D6B /* LibraryView.swift in Sources */,
+				13D4E4F22EB39DBA16632EA7 /* Look.swift in Sources */,
+				E24ECE0EC3DF20267E56479B /* Pasting.swift in Sources */,
+				EE06DCCB36A1EFEFC66F0AD2 /* ReaderView.swift in Sources */,
+				5C1BA0FE5835BADF9AC5051C /* SchierApp.swift in Sources */,
+				8011AF4E25D692531674C890 /* WidgetSettings.swift in Sources */,
+				BDB91F7B5979E3D239FB6473 /* WidgetViews.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		898098EADC8E0AA23B5CA54B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A148580BD2B30A3F58702CF2 /* SchierCo */;
+			targetProxy = F1439E7FF8611452CA473902 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		07FC6E7896E1705C1E19B993 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_B1713789-36A8-48E9-B171-E8B09FA68E56" /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		1BC5652B9EB068E6C137E896 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.schier.app.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = SchierCo;
+			};
+			name = Release;
+		};
+		3C98D721CC92D459AFDC1F29 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.schier.app.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = SchierCo;
+			};
+			name = Debug;
+		};
+		99B99BCFFED131408C30A580 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/SchierCo.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.schier.app;
+				PRODUCT_NAME = SchierCo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		ABA321AF0846E5A16166AC25 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = "TEMP_B1713789-36A8-48E9-B171-E8B09FA68E56" /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		E07459FE7E68968ADD20F018 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/SchierCo.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.schier.app;
+				PRODUCT_NAME = SchierCo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		46BE95A3A124B97EC884C88C /* Build configuration list for PBXProject "SchierCo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				07FC6E7896E1705C1E19B993 /* Debug */,
+				ABA321AF0846E5A16166AC25 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		793E1522DCC415846A8CD1F0 /* Build configuration list for PBXNativeTarget "SchierCo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				99B99BCFFED131408C30A580 /* Debug */,
+				E07459FE7E68968ADD20F018 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		9C21B7295DC98C7F5F0A286D /* Build configuration list for PBXNativeTarget "SchierCoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3C98D721CC92D459AFDC1F29 /* Debug */,
+				1BC5652B9EB068E6C137E896 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		77EEF1E509B1BA3FB1A58FB3 /* XCLocalSwiftPackageReference "SchierKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = SchierKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F03A8E710998852450B2A159 /* SchierKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SchierKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = BEB544C4EE6577F94DDEA908 /* Project object */;
+}

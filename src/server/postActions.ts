@@ -252,9 +252,12 @@ async function withTray(post: BlogPost): Promise<BlogPost> {
 /// gets one from its title; a published post's slug cannot change, since
 /// links point at it (unpublish it first). editedAt moves when the content
 /// changes. A published post's new content is refused when its widgets
-/// would be (see publishPost).
-export async function updatePost(slugOrId: string, fields: PostFields): Promise<BlogPost> {
+/// would be (see publishPost). With [expectedUpdatedAt], the post's
+/// updatedAt as the caller last saw it, a post saved by anyone since is
+/// refused and left as it is.
+export async function updatePost(slugOrId: string, fields: PostFields, expectedUpdatedAt?: string): Promise<BlogPost> {
   const post = await getPost(slugOrId)
+  const seen = expectedUpdatedAt === undefined ? undefined : toDate(expectedUpdatedAt)
   const data: Prisma.BlogPostUpdateInput = {}
 
   const title = fields.title !== undefined ? capitalizeTitle(fields.title) : post.title
@@ -295,8 +298,10 @@ export async function updatePost(slugOrId: string, fields: PostFields): Promise<
 
   let saved: BlogPost
   try {
-    saved = await db.blogPost.update({ where: { id: post.id }, data })
+    // Checked by the write itself, so a save between the two is not missed.
+    saved = await db.blogPost.update({ where: { id: post.id, ...(seen && { updatedAt: seen }) }, data })
   } catch (error) {
+    if (seen && (error as { code?: string } | null)?.code === 'P2025') throw new PostActionError(`"${post.slug}" has changed since ${seen.toISOString()}; get it again before saving`)
     slugRace(error, String(data.slug ?? post.slug))
   }
   return data.content !== undefined ? withTray(saved) : saved

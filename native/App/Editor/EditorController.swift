@@ -1,0 +1,794 @@
+import SchierKit
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// What the bar over the keyboard shows and what the page around it needs to
+/// know.
+@Observable
+final class EditorState {
+    var kind: BlockMark.Kind = .title
+    var style: InlineStyle = []
+    var hasSelection = false
+    var isInLink = false
+    var canIndent = false
+    var canOutdent = false
+    var canUndo = false
+    var canRedo = false
+    /// The text or a caption has the keyboard.
+    var isWriting = false
+    var isInCaption = false
+    /// The widget being used in place rather than written around.
+    var trying: UUID?
+
+    enum Sheet: Identifiable, Hashable {
+        case media(replacing: UUID?)
+        case widgets
+        case widget(UUID)
+        case link(address: String, words: String)
+
+        var id: Self { self }
+    }
+    var sheet: Sheet?
+    /// Something that could not be added, and why.
+    var problem: String?
+}
+
+/// The page: one text view holding the title and the body, with photos,
+/// widgets and rules laid over the characters that stand for them.
+///
+/// It is TextKit 1 on purpose. Each object's view belongs to this controller
+/// and lives as long as the object, so a widget keeps running and a photo
+/// keeps its picture while the text around it moves; TextKit 2's attachment
+/// views are made again whenever their line is laid out.
+final class EditorController: UIViewController {
+    let library: Library
+    let id: UUID
+    let widgets: WidgetHost
+    let state = EditorState()
+    let text: EditorText
+    let page: EditorTextView
+
+    private let layout = PageLayout()
+    private var attachments: [UUID: ObjectAttachment] = [:]
+    private var views: [UUID: BlockView] = [:]
+    private let titleHint = UILabel()
+    private let bodyHint = UILabel()
+    private let dropLine = UIView()
+    private var bar: UIHostingController<EditorBar>!
+    private var barBottom: NSLayoutConstraint!
+    /// Our own hand is on the text, so what the text view says is no news.
+    private var isApplying = false
+    /// The text view is about to change the text itself.
+    private var isTyping = false
+    private var columnWidth: CGFloat = 0
+    private var drag: Drag?
+
+    init(library: Library, id: UUID, widgets: WidgetHost) {
+        self.library = library
+        self.id = id
+        self.widgets = widgets
+        let storage = NSTextStorage()
+        let container = NSTextContainer(size: CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = true
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        layout.usesFontLeading = false
+        page = EditorTextView(frame: .zero, textContainer: container)
+        text = EditorText(storage: storage)
+        super.init(nibName: nil, bundle: nil)
+        layout.text = text
+        text.decorate = { [weak self] _, range in self?.decorate(range) }
+        text.load(library.records[id]?.document ?? PostDocument())
+        text.changed = { [weak self] in self?.textChanged() }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Setting up
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Look.paper
+        page.controller = self
+        page.delegate = self
+        page.backgroundColor = .clear
+        page.alwaysBounceVertical = true
+        page.keyboardDismissMode = .interactive
+        page.contentInsetAdjustmentBehavior = .always
+        page.allowsEditingTextAttributes = false
+        page.adjustsFontForContentSizeCategory = false
+        page.linkTextAttributes = [:]
+        page.tintColor = Look.accent
+        // The site curls quotes and lengthens dashes itself.
+        page.smartQuotesType = .no
+        page.smartDashesType = .no
+        page.smartInsertDeleteType = .no
+        page.accessibilityIdentifier = "page"
+        page.accessibilityLabel = "Post"
+        page.supportsAdaptiveImageGlyph = false
+        page.frame = view.bounds
+        page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(page)
+
+        for (hint, words) in [(titleHint, "Title"), (bodyHint, "Start writing")] {
+            hint.text = words
+            hint.textColor = Look.faded.withAlphaComponent(0.55)
+            hint.isAccessibilityElement = false
+            page.addSubview(hint)
+        }
+        dropLine.backgroundColor = Look.accent
+        dropLine.layer.cornerRadius = 1.5
+        dropLine.isHidden = true
+        page.addSubview(dropLine)
+
+        bar = UIHostingController(rootView: EditorBar(state: state, act: { [weak self] in self?.act($0) }))
+        bar.view.backgroundColor = .clear
+        bar.sizingOptions = .intrinsicContentSize
+        addChild(bar)
+        bar.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar.view)
+        bar.didMove(toParent: self)
+        barBottom = bar.view.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        NSLayoutConstraint.activate([
+            bar.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), bar.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), barBottom,
+        ])
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (self: EditorController, _) in self.restyle() }
+        settle()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // A new post is for writing in.
+        if text.document.isEmpty { page.becomeFirstResponder() }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let side = max(22, (view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - Look.widestColumn) / 2)
+        let insets = UIEdgeInsets(top: 10, left: side, bottom: 60, right: side)
+        if page.textContainerInset != insets { page.textContainerInset = insets }
+        // The text ends above the bar and the keyboard, and scrolls under
+        // them.
+        let covered = state.isWriting ? max(0, view.bounds.maxY - bar.view.frame.minY - view.safeAreaInsets.bottom) : 0
+        if abs(page.contentInset.bottom - covered) > 0.5 {
+            page.contentInset.bottom = covered
+            page.verticalScrollIndicatorInsets.bottom = covered
+            // The keyboard came up over what is being written.
+            if page.isFirstResponder { page.scrollRangeToVisible(text.selection) }
+            for case let photo as MediaBlockView in views.values where photo.isEditingCaption { photo.revealCaption() }
+        }
+        let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - side * 2
+        if width != columnWidth, width > 0 {
+            columnWidth = width
+            for id in views.keys { measure(id) }
+            page.setNeedsLayout()
+        }
+    }
+
+    /// The text size changed: every font is made again.
+    private func restyle() {
+        Look.fonts = Look.Fonts()
+        text.storage.beginEditing()
+        decorate(NSRange(location: 0, length: text.storage.length))
+        text.storage.endEditing()
+        for id in views.keys { views[id]?.refresh(); measure(id) }
+        settle()
+    }
+
+    /// Another version of the post has come from the site.
+    func reload() {
+        guard let document = library.records[id]?.document, document != text.document else { return }
+        edit { text.load(document) }
+        page.setContentOffset(CGPoint(x: 0, y: -page.adjustedContentInset.top), animated: false)
+    }
+
+    // MARK: How it looks
+
+    private func decorate(_ range: NSRange) {
+        guard text.storage.length > 0 else { return }
+        // Spacing depends on what is above and below.
+        var whole = text.paragraph(at: range.location).union(text.paragraph(at: max(range.upperBound - 1, range.location)))
+        if whole.location > 0 { whole = whole.union(text.paragraph(at: whole.location - 1)) }
+        if whole.upperBound < text.storage.length { whole = whole.union(text.paragraph(at: whole.upperBound)) }
+        for at in [whole.location, whole.upperBound - 1] { if let code = text.codeBlock(at: at) { whole = whole.union(code) } }
+
+        text.eachParagraph(in: whole) { range, mark in
+            let style = Look.paragraphStyle(text, range, mark)
+            text.storage.enumerateAttributes(in: range) { have, run, _ in
+                var want = Look.attributes(mark, EditorText.style(have), isLink: have[.address] != nil)
+                want[.paragraphStyle] = style
+                for key in [NSAttributedString.Key.block, .inlineStyle, .address] { want[key] = have[key] }
+                if let object = mark.object, (text.storage.string as NSString).character(at: run.location) == 0xFFFC {
+                    want[.attachment] = attachment(object)
+                }
+                text.storage.setAttributes(want, range: run)
+            }
+        }
+    }
+
+    private func attachment(_ id: UUID) -> ObjectAttachment {
+        if let have = attachments[id] { return have }
+        let new = ObjectAttachment(id: id)
+        attachments[id] = new
+        if let view = makeView(id) {
+            views[id] = view
+            new.height = columnWidth > 0 ? view.height(for: columnWidth) : 200
+        }
+        return new
+    }
+
+    private func makeView(_ id: UUID) -> BlockView? {
+        switch text.objects[id] {
+        case .media: MediaBlockView(id, self)
+        case .widget: WidgetBlockView(id, self)
+        case .divider: RuleBlockView(id, self, isSummary: false)
+        case .summaryBreak: RuleBlockView(id, self, isSummary: true)
+        case nil: nil
+        }
+    }
+
+    /// Gives an object the room its view needs.
+    func measure(_ id: UUID) {
+        guard columnWidth > 0, let view = views[id], let attachment = attachments[id] else { return }
+        let height = view.height(for: columnWidth).rounded(.up)
+        guard abs(height - attachment.height) > 0.5 else { return }
+        attachment.height = height
+        guard let at = text.location(of: id) else { return }
+        page.textStorage.edited(.editedAttributes, range: NSRange(location: at, length: 1), changeInLength: 0)
+        page.setNeedsLayout()
+    }
+
+    /// Puts each object's view over its place, and takes away the views of
+    /// ones no longer in the text. They are kept, for undo.
+    func place() {
+        guard columnWidth > 0 else { return }
+        let inset = page.textContainerInset
+        var seen: Set<UUID> = []
+        text.eachParagraph { range, mark in
+            guard let id = mark.object, let view = views[id], let attachment = attachments[id] else { return }
+            seen.insert(id)
+            let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: range.location), effectiveRange: nil)
+            let frame = CGRect(x: inset.left, y: inset.top + line.minY, width: columnWidth, height: attachment.height)
+            if view.superview == nil { page.addSubview(view) }
+            if drag?.id != id, view.frame != frame { view.frame = frame }
+            view.isSelected = text.selection.length > 0 && NSLocationInRange(range.location, text.selection)
+            view.isNear = frame.intersects(page.bounds.insetBy(dx: 0, dy: -page.bounds.height))
+        }
+        for (id, view) in views where !seen.contains(id) {
+            view.isNear = false
+            view.removeFromSuperview()
+        }
+        placeHints()
+        placeLanguages()
+    }
+
+    private func placeHints() {
+        let title = text.paragraph(at: 0)
+        titleHint.isHidden = title.length > 1 || page.markedTextRange != nil
+        titleHint.font = Look.fonts.title
+        let isBare = title.length > 1 && text.storage.length == title.length + 1 && text.mark(at: text.end) == .body && page.markedTextRange == nil
+        bodyHint.isHidden = !isBare
+        bodyHint.font = Look.fonts.body
+        for (hint, location) in [(titleHint, 0), (bodyHint, text.end)] where !hint.isHidden {
+            let line = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: location), effectiveRange: nil)
+            hint.sizeToFit()
+            hint.frame.origin = CGPoint(x: page.textContainerInset.left, y: page.textContainerInset.top + line.minY)
+        }
+    }
+
+    // MARK: Code's language, on the block itself
+
+    private var languages: [UIButton] = []
+
+    private func placeLanguages() {
+        var used = 0
+        var last: UUID?
+        text.eachParagraph { range, mark in
+            guard case .code(let group, let language) = mark.kind else { last = nil; return }
+            defer { last = group }
+            guard group != last else { return }
+            if used == languages.count {
+                let button = UIButton(configuration: .plain())
+                button.showsMenuAsPrimaryAction = true
+                button.configuration?.contentInsets = .init(top: 6, leading: 10, bottom: 6, trailing: 10)
+                button.configuration?.baseForegroundColor = Look.faded
+                languages.append(button)
+                page.addSubview(button)
+            }
+            let button = languages[used]
+            used += 1
+            let name = Languages.name(language)
+            if button.configuration?.title != name || button.tag != range.location {
+                button.configuration?.attributedTitle = AttributedString(name, attributes: AttributeContainer([.font: Look.fonts.small]))
+                button.tag = range.location
+                button.accessibilityLabel = "Code language, \(name)"
+                button.menu = UIMenu(title: "Language", children: Languages.all.map { value, name in
+                    UIAction(title: name, state: value == language ? .on : .off) { [weak self] _ in self?.edit { self?.text.setLanguage(value, ofCodeAt: button.tag) } }
+                })
+            }
+            let block = layout.frame(of: range)
+            button.sizeToFit()
+            button.frame.origin = CGPoint(x: page.textContainerInset.left + columnWidth - button.frame.width, y: page.textContainerInset.top + block.minY - Look.codeHead + 4)
+            button.isHidden = false
+        }
+        for button in languages[used...] { button.isHidden = true }
+    }
+
+    // MARK: Changing it
+
+    /// Does something to the text and shows what came of it.
+    func edit(_ change: () -> Void) {
+        page.inputDelegate?.textWillChange(page)
+        isApplying = true
+        page.textStorage.beginEditing()
+        change()
+        page.textStorage.endEditing()
+        page.selectedRange = text.selection
+        isApplying = false
+        page.inputDelegate?.textDidChange(page)
+        settle()
+        page.scrollRangeToVisible(text.selection)
+        page.setNeedsLayout()
+    }
+
+    private func textChanged() {
+        let document = text.document
+        library.edit(id) { $0.document = document }
+        for (id, view) in views where text.objects[id] != nil { view.refresh() }
+    }
+
+    /// What is typed next looks as it should, and the bar shows it.
+    private func settle() {
+        let mark = text.mark(at: text.selection.location)
+        var attributes = text.typingAttributes
+        attributes.merge(Look.attributes(mark, text.typingStyle, isLink: text.typingAddress != nil)) { $1 }
+        attributes[.paragraphStyle] = Look.paragraphStyle(text, text.paragraph(at: text.selection.location), mark)
+        page.typingAttributes = attributes
+
+        state.kind = mark.kind
+        state.style = text.selectedStyle
+        state.hasSelection = text.selection.length > 0
+        state.isInLink = text.link(at: text.selection.location) != nil
+        state.canIndent = text.canIndent(by: 1)
+        state.canOutdent = text.canIndent(by: -1)
+        state.canUndo = text.canUndo
+        state.canRedo = text.canRedo
+
+        // Code is not prose: nothing is corrected or capitalised in it.
+        let isCode = mark.isCode || text.typingStyle.contains(.code)
+        if (page.autocorrectionType == .no) != isCode {
+            page.autocorrectionType = isCode ? .no : .default
+            page.autocapitalizationType = isCode ? .none : .sentences
+            page.spellCheckingType = isCode ? .no : .default
+            if page.isFirstResponder, page.markedTextRange == nil { page.reloadInputViews() }
+        }
+    }
+
+    enum Action {
+        case style(InlineStyle), kind(ParagraphKind), code, leaveCode, language(String), indent(Int), undo, redo, link, media, widget, insert(EditorObject), hideKeyboard
+    }
+
+    func act(_ action: Action) {
+        switch action {
+        case .style(let style): edit { text.toggle(style) }
+        case .kind(let kind): edit { kind == .body ? text.set(.body) : text.toggle(kind) }
+        case .code: edit { text.toggleCode() }
+        case .leaveCode: edit { text.leaveCode() }
+        case .language(let name): edit { text.setLanguage(name, ofCodeAt: text.selection.location) }
+        case .indent(let step): edit { text.indent(by: step) }
+        case .undo: edit { text.undo() }
+        case .redo: edit { text.redo() }
+        case .insert(let object): edit { text.insert(object) }
+        case .media: state.sheet = .media(replacing: nil)
+        case .widget: state.sheet = .widgets
+        case .hideKeyboard: view.endEditing(true)
+        case .link:
+            let have = text.link(at: text.selection.location)
+            let range = text.selection.length > 0 ? text.selection : have?.range ?? text.selection
+            state.sheet = .link(address: have?.address ?? "", words: (text.storage.string as NSString).substring(with: range).replacing("\n", with: " "))
+        }
+        if case .hideKeyboard = action { return }
+        if state.sheet == nil, !page.isFirstResponder { page.becomeFirstResponder() }
+    }
+
+    // MARK: Photos and videos
+
+    /// Adds what was picked or pasted, in order, or puts the first in place
+    /// of [replacing].
+    func add(_ intakes: [MediaIntake], replacing: UUID? = nil) {
+        do {
+            for (n, intake) in intakes.enumerated() {
+                let asset = try library.add(intake, to: id)
+                if n == 0, let replacing {
+                    edit { text.update(replacing) { if case .media(var m) = $0 { m.asset = asset.id; m.path = nil; m.kind = asset.kind; $0 = .media(m) } } }
+                    measure(replacing)
+                } else {
+                    edit { text.insert(.media(MediaBlock(kind: asset.kind, asset: asset.id))) }
+                }
+            }
+        } catch {
+            state.problem = error.localizedDescription
+        }
+    }
+
+    /// Back to writing, where it was left.
+    func sheetClosed() {
+        if state.trying == nil { page.becomeFirstResponder() }
+    }
+
+    /// Another widget is being tried, or none.
+    func stoppedTrying(_ id: UUID) { (views[id] as? WidgetBlockView)?.showTrying() }
+
+    /// The post's photos and videos changed state: uploaded, converted.
+    func refreshMedia() {
+        for (id, view) in views where view is MediaBlockView {
+            view.refresh()
+            measure(id)
+        }
+    }
+
+    // MARK: Moving an object by hand
+
+    private struct Drag {
+        let id: UUID
+        let grip: CGFloat
+        var gap: Int?
+        var scroll: CADisplayLink?
+    }
+
+    func dragged(_ gesture: UILongPressGestureRecognizer, _ view: BlockView) {
+        let point = gesture.location(in: page)
+        switch gesture.state {
+        case .began:
+            drag = Drag(id: view.id, grip: point.y - view.frame.minY)
+            page.bringSubviewToFront(view)
+            page.bringSubviewToFront(dropLine)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            let link = CADisplayLink(target: self, selector: #selector(scrollWhileDragging))
+            link.add(to: .main, forMode: .common)
+            drag?.scroll = link
+            UIView.animate(withDuration: 0.2) { view.transform = CGAffineTransform(scaleX: 0.97, y: 0.97); view.alpha = 0.75 }
+        case .changed:
+            guard let drag else { return }
+            view.center.y = point.y - drag.grip + view.bounds.height / 2
+            showGap(near: point.y)
+        default:
+            guard let drag else { return }
+            drag.scroll?.invalidate()
+            self.drag = nil
+            dropLine.isHidden = true
+            if gesture.state == .ended, let gap = drag.gap {
+                edit { text.move(drag.id, to: gap) }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            UIView.animate(withDuration: 0.25) {
+                view.transform = .identity
+                view.alpha = 1
+                self.place()
+            }
+        }
+    }
+
+    @objc private func scrollWhileDragging() {
+        guard let drag, let view = views[drag.id] else { return }
+        let top = page.bounds.minY + page.adjustedContentInset.top, bottom = page.bounds.maxY - page.adjustedContentInset.bottom
+        let finger = view.frame.minY + drag.grip
+        let step: CGFloat = finger < top + 60 ? -6 : finger > bottom - 60 ? 6 : 0
+        let furthest = max(page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height, -page.adjustedContentInset.top)
+        let y = min(max(page.contentOffset.y + step, -page.adjustedContentInset.top), furthest)
+        guard step != 0, y != page.contentOffset.y else { return }
+        page.contentOffset.y = y
+        view.center.y += step
+        showGap(near: finger + step)
+    }
+
+    private func showGap(near y: CGFloat) {
+        let nearest = text.gaps.map { ($0, top(ofGap: $0)) }.min { abs($0.1 - y) < abs($1.1 - y) }
+        guard let nearest else { return }
+        if drag?.gap != nil, drag?.gap != nearest.0 { UISelectionFeedbackGenerator().selectionChanged() }
+        drag?.gap = nearest.0
+        dropLine.isHidden = false
+        dropLine.frame = CGRect(x: page.textContainerInset.left, y: nearest.1 - 6, width: columnWidth, height: 3)
+    }
+
+    private func top(ofGap location: Int) -> CGFloat {
+        let inset = page.textContainerInset.top
+        guard location < text.storage.length else { return inset + layout.usedRect(for: page.textContainer).maxY }
+        let range = text.paragraph(at: location)
+        return inset + (text.mark(at: location).isCode ? layout.frame(of: range).minY - Look.codeHead : layout.frame(of: range).minY)
+    }
+}
+
+// MARK: - The text view's own doings
+
+extension EditorController: UITextViewDelegate {
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText string: String) -> Bool {
+        guard page.markedTextRange == nil else { return true }
+        var done = false
+        page.textStorage.beginEditing()
+        isApplying = true
+        done = text.type(string, replacing: range)
+        isApplying = false
+        page.textStorage.endEditing()
+        if done { edit {} } else { isTyping = true }
+        return !done
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        isTyping = false
+        guard page.markedTextRange == nil else { return place() }
+        isApplying = true
+        page.textStorage.beginEditing()
+        text.typed(selection: page.selectedRange)
+        page.textStorage.endEditing()
+        if page.selectedRange != text.selection { page.selectedRange = text.selection }
+        isApplying = false
+        settle()
+        page.setNeedsLayout()
+        page.scrollRangeToVisible(text.selection)
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard !isApplying, !isTyping, page.markedTextRange == nil else { return }
+        let fixed = text.select(page.selectedRange)
+        if fixed != page.selectedRange {
+            isApplying = true
+            page.selectedRange = fixed
+            isApplying = false
+        }
+        settle()
+        page.setNeedsLayout()
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) { writing(true) }
+    func textViewDidEndEditing(_ textView: UITextView) { writing(false) }
+
+    func writing(_ isWriting: Bool, inCaption: Bool = false) {
+        // Moving between the text and a caption is not stopping.
+        DispatchQueue.main.async { [self] in
+            let caption = views.values.contains { ($0 as? MediaBlockView)?.isEditingCaption == true }
+            state.isInCaption = caption
+            state.isWriting = page.isFirstResponder || caption
+            view.setNeedsLayout()
+        }
+    }
+
+    func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard text.mark(at: range.location).text != nil, range.length > 0 else { return nil }
+        func action(_ title: String, _ symbol: String, _ action: Action) -> UIAction {
+            UIAction(title: title, image: UIImage(systemName: symbol)) { [weak self] _ in self?.act(action) }
+        }
+        let format = UIMenu(title: "Format", image: UIImage(systemName: "bold.italic.underline"), children: [
+            action("Bold", "bold", .style(.bold)), action("Italic", "italic", .style(.italic)), action("Code", "chevron.left.forwardslash.chevron.right", .style(.code)), action("Link", "link", .link),
+        ])
+        return UIMenu(children: suggestedActions.filter { ($0 as? UIMenu)?.identifier != .format } + [format])
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { page.setNeedsLayout() }
+}
+
+/// The text view, with this app's undo, clipboard, caret and keys.
+final class EditorTextView: UITextView {
+    weak var controller: EditorController?
+    private let undoing = PageUndo()
+
+    override var undoManager: UndoManager? {
+        undoing.controller = controller
+        return undoing
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        controller?.place()
+    }
+
+    /// Brings the caret into the room between the buttons and the bar, and
+    /// moves nothing when it is there already. The text view's own way counts
+    /// the space under the text and scrolls too soon.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard let position = position(from: beginningOfDocument, offset: range.upperBound) else { return }
+        layoutIfNeeded()
+        reveal(caretRect(for: position))
+    }
+
+    /// The text view asks for this itself when typing, with room added that
+    /// is not needed.
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+        if isFirstResponder { scrollRangeToVisible(selectedRange) }
+    }
+
+    func reveal(_ rect: CGRect) {
+        guard !rect.isNull, !rect.isInfinite else { return }
+        let top = bounds.minY + adjustedContentInset.top, bottom = bounds.maxY - adjustedContentInset.bottom
+        let furthest = max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
+        var y = contentOffset.y
+        if rect.maxY + 14 > bottom { y += rect.maxY + 14 - bottom } else if rect.minY - 8 < top { y -= top - rect.minY + 8 }
+        y = min(max(y, -adjustedContentInset.top), furthest)
+        if abs(y - contentOffset.y) > 0.5 { setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false) }
+    }
+
+    /// As tall as the letters beside it, not as the line and the room under
+    /// it, or as a photo.
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var rect = super.caretRect(for: position)
+        guard let controller, textStorage.length > 0 else { return rect }
+        let at = min(offset(from: beginningOfDocument, to: position), controller.text.end)
+        let mark = controller.text.mark(at: at)
+        if mark.object != nil {
+            let isAfter = at > controller.text.paragraph(at: at).location
+            rect.origin.x = isAfter ? textContainerInset.left + textContainer.size.width - 1 : textContainerInset.left - 5
+            return rect
+        }
+        let font = textStorage.attribute(.font, at: at, effectiveRange: nil) as? UIFont ?? Look.fonts.body
+        let glyph = layoutManager.glyphIndexForCharacter(at: at)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let baseline = textContainerInset.top + line.minY + layoutManager.location(forGlyphAt: glyph).y
+        // Only for the line the caret is on: at a wrap it may be shown at the
+        // end of the one before.
+        if abs(rect.midY - (baseline - font.capHeight / 2)) < line.height {
+            rect.origin.y = baseline - font.ascender
+            rect.size.height = font.ascender - font.descender + 1
+        }
+        return rect
+    }
+
+    override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        if markedTextRange == nil { controller?.text.willCompose() }
+        super.setMarkedText(markedText, selectedRange: selectedRange)
+    }
+
+    // MARK: Clipboard
+
+    static let blocks = UTType(exportedAs: "co.schier.blocks").identifier
+
+    struct Clip: Codable {
+        var post: UUID
+        var blocks: [Block]
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)) {
+            let board = UIPasteboard.general
+            return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: [Self.blocks, UTType.movie.identifier, UTType.image.identifier])
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func copy(_ sender: Any?) {
+        guard let controller else { return }
+        let blocks = controller.text.copied()
+        guard !blocks.isEmpty, let record = controller.library.records[controller.id] else { return }
+        // Text for anywhere, Markdown at that, and everything for here.
+        let words: String = if blocks.count == 1, case .paragraph(let p) = blocks[0] { p.text } else { MarkdownWriter(path: record.path).write(blocks) }
+        var item: [String: Any] = [UTType.utf8PlainText.identifier: words]
+        if let data = try? JSONEncoder().encode(Clip(post: controller.id, blocks: blocks)) { item[Self.blocks] = data }
+        UIPasteboard.general.setItems([item])
+    }
+
+    override func cut(_ sender: Any?) {
+        copy(sender)
+        controller?.edit { controller?.text.deleteSelection() }
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let controller else { return }
+        let board = UIPasteboard.general
+        if let data = board.data(forPasteboardType: Self.blocks), let clip = try? JSONDecoder().decode(Clip.self, from: data) {
+            return controller.paste(clip)
+        }
+        let media = board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        // A picture copied from a page comes with its address as text; one
+        // copied with words around it is words.
+        if !media.isEmpty, media.count == board.numberOfItems || !board.hasStrings {
+            return controller.take(media)
+        }
+        if let blocks = RichPaste.blocks(from: board) {
+            return controller.edit { controller.text.paste(blocks) }
+        }
+        if let string = board.string { controller.edit { controller.text.paste(text: string) } }
+    }
+
+    // MARK: Keys
+
+    override func toggleBoldface(_ sender: Any?) { controller?.act(.style(.bold)) }
+    override func toggleItalics(_ sender: Any?) { controller?.act(.style(.italic)) }
+    override func toggleUnderline(_ sender: Any?) {}
+
+    override var keyCommands: [UIKeyCommand]? {
+        func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
+            let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: modifiers)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+        return [
+            key("Indent", "\t", [], #selector(tab)), key("Outdent", "\t", .shift, #selector(backTab)),
+            key("Link", "k", .command, #selector(link)), key("Heading", "1", [.command, .alternate], #selector(heading)), key("Subheading", "2", [.command, .alternate], #selector(subheading)),
+            key("Body", "0", [.command, .alternate], #selector(plain)), key("Bulleted List", "8", [.command, .shift], #selector(bullets)), key("Numbered List", "7", [.command, .shift], #selector(numbers)),
+            key("Quote", "9", [.command, .shift], #selector(quote)), key("Code", "c", [.command, .alternate], #selector(code)),
+        ]
+    }
+
+    @objc private func tab() {
+        guard let controller else { return }
+        if controller.text.canIndent(by: 1) { controller.act(.indent(1)) }
+        // From the title, down to the body.
+        else if controller.text.mark(at: controller.text.selection.location) == .title { insertText("\n") }
+    }
+    @objc private func backTab() { controller?.act(.indent(-1)) }
+    @objc private func link() { controller?.act(.link) }
+    @objc private func heading() { controller?.act(.kind(.heading)) }
+    @objc private func subheading() { controller?.act(.kind(.subheading)) }
+    @objc private func plain() { controller?.act(.kind(.body)) }
+    @objc private func bullets() { controller?.act(.kind(.bullet(level: 0))) }
+    @objc private func numbers() { controller?.act(.kind(.numbered(level: 0))) }
+    @objc private func quote() { controller?.act(.kind(.quote)) }
+    @objc private func code() { controller?.act(.code) }
+}
+
+/// Undo as the system knows it (a shake, three fingers, ⌘Z), done by the
+/// document. What the text view would keep of its own is not wanted: it
+/// knows nothing of what the characters mean.
+final class PageUndo: UndoManager {
+    weak var controller: EditorController?
+
+    override init() {
+        super.init()
+        disableUndoRegistration()
+    }
+
+    override var canUndo: Bool { controller?.text.canUndo ?? false }
+    override var canRedo: Bool { controller?.text.canRedo ?? false }
+    override func undo() { controller?.act(.undo) }
+    override func redo() { controller?.act(.redo) }
+}
+
+extension EditorController {
+    /// Pastes blocks copied here. From another post, its photos come too.
+    func paste(_ clip: EditorTextView.Clip) {
+        var blocks = clip.blocks
+        if clip.post != id {
+            let from = library.records[clip.post]
+            blocks = blocks.compactMap { block in
+                guard case .media(var m) = block, let asset = m.asset.flatMap({ from?.assets[$0] }) else { return block }
+                if let path = asset.path { m.path = path }
+                let new = MediaAsset(kind: asset.kind, file: "\(UUID().uuidString).\((asset.file as NSString).pathExtension)", contentType: asset.contentType, width: asset.width, height: asset.height)
+                m.asset = try? library.add(MediaIntake(file: library.store.url(of: asset, in: clip.post), asset: new, path: asset.path, video: asset.video), to: id).id
+                return m.asset == nil && m.path == nil ? nil : .media(m)
+            }
+        }
+        edit { text.paste(blocks) }
+    }
+
+    /// Takes photos and videos from the clipboard or the picker.
+    func take(_ providers: [NSItemProvider], replacing: UUID? = nil) {
+        Task {
+            var intakes: [MediaIntake] = []
+            for provider in providers {
+                do { intakes.append(try await provider.intake()) } catch { state.problem = error.localizedDescription }
+            }
+            if !intakes.isEmpty { add(intakes, replacing: replacing) }
+        }
+    }
+}
+
+extension NSItemProvider {
+    /// Its photo or video, as a file of this app's.
+    func intake() async throws -> MediaIntake {
+        let types = registeredTypeIdentifiers.compactMap { UTType($0) }
+        guard let type = types.first(where: { $0.conforms(to: .movie) }) ?? types.first(where: { $0.conforms(to: .image) && $0 != .image }) ?? types.first(where: { $0.conforms(to: .image) }) else {
+            throw MediaIntake.Refusal("That is not a photo or a video.")
+        }
+        let copy: URL = try await withCheckedThrowingContinuation { continuation in
+            _ = loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                // The file is only there until this returns.
+                guard let url else { return continuation.resume(throwing: error ?? CocoaError(.fileNoSuchFile)) }
+                let suffix = url.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "bin" : url.pathExtension
+                let copy = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).\(suffix)")
+                continuation.resume(with: Result { try FileManager.default.copyItem(at: url, to: copy); return copy })
+            }
+        }
+        return try await MediaIntake.read(copy)
+    }
+}

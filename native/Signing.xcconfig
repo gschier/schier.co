@@ -1,0 +1,7 @@
+// Who signs the app. The team is each Mac's own: put
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+// in Signing.local.xcconfig beside this file (not committed). The simulator
+// needs none.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

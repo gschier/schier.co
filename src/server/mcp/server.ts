@@ -140,10 +140,14 @@ export function createAdminServer(access: Access | null = null): McpServer {
       // Not idempotent: a draft saved without a date is dated now each time.
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       description:
-        'Edit a draft or a published post. Only the fields given change. An empty slug on a draft makes one from the title; a slug another post has is refused, and a published post\'s slug cannot change (unpublish it first). A published post\'s content is refused when publish_post would refuse its widget fences. A draft saved without a date is dated now, as the site always did; a published post keeps its date unless one is given. editedAt moves when the content changes. Returns the post as saved.',
-      inputSchema: { post: POST, ...FIELDS },
+        'Edit a draft or a published post. Only the fields given change. An empty slug on a draft makes one from the title; a slug another post has is refused, and a published post\'s slug cannot change (unpublish it first). A published post\'s content is refused when publish_post would refuse its widget fences. A draft saved without a date is dated now, as the site always did; a published post keeps its date unless one is given. editedAt moves when the content changes. With expectedUpdatedAt, a post saved by anyone since then is refused and left as it is. Returns the post as saved.',
+      inputSchema: {
+        post: POST,
+        ...FIELDS,
+        expectedUpdatedAt: z.string().max(100).optional().describe('The post\'s updatedAt as you last read it, exactly as get_post or a save returned it, so that nothing written since is overwritten'),
+      },
     },
-    async ({ post, ...fields }) => text(await updatePost(post, fields as PostFields)),
+    async ({ post, expectedUpdatedAt, ...fields }) => text(await updatePost(post, fields as PostFields, expectedUpdatedAt)),
   )
 
   server.registerTool(

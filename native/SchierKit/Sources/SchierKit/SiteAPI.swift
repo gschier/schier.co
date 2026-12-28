@@ -1,0 +1,236 @@
+import Foundation
+
+/// A post as the site has it (get_post, and what every save returns). Its
+/// times are kept as the text the site sent, to be sent back unchanged.
+public struct SitePost: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var slug: String
+    public var title: String
+    public var content: String
+    public var summary: String
+    public var tags: [String]
+    public var image: String
+    public var published: Bool
+    public var unlisted: Bool
+    public var date: String
+    public var editedAt: String
+    public var updatedAt: String
+
+    public init(id: String, slug: String, title: String, content: String, summary: String = "", tags: [String] = [], image: String = "", published: Bool = false, unlisted: Bool = false, date: String = "", editedAt: String = "", updatedAt: String = "") {
+        self.id = id
+        self.slug = slug
+        self.title = title
+        self.content = content
+        self.summary = summary
+        self.tags = tags
+        self.image = image
+        self.published = published
+        self.unlisted = unlisted
+        self.date = date
+        self.editedAt = editedAt
+        self.updatedAt = updatedAt
+    }
+
+    /// Whether [other] says the same things, whatever its times and whether
+    /// it is out.
+    public func saysTheSame(as other: SitePost) -> Bool {
+        title == other.title && slug == other.slug && content == other.content && summary == other.summary && tags == other.tags && image == other.image
+    }
+}
+
+/// A post in a list (list_posts).
+public struct PostSummary: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var slug: String
+    public var title: String
+    public var published: Bool
+    public var unlisted: Bool
+    public var date: Date
+    public var editedAt: Date
+    public var tags: [String]
+    public var summary: String
+
+    public init(id: String, slug: String, title: String, published: Bool, unlisted: Bool = false, date: Date, editedAt: Date, tags: [String] = [], summary: String = "") {
+        self.id = id
+        self.slug = slug
+        self.title = title
+        self.published = published
+        self.unlisted = unlisted
+        self.date = date
+        self.editedAt = editedAt
+        self.tags = tags
+        self.summary = summary
+    }
+}
+
+public struct PostList: Codable, Sendable {
+    public var total: Int
+    public var posts: [PostSummary]
+    public init(total: Int, posts: [PostSummary]) {
+        self.total = total
+        self.posts = posts
+    }
+}
+
+/// What the app says about a post when it saves it.
+public struct PostFields: Codable, Hashable, Sendable {
+    public var title: String
+    /// Nil leaves it as it is.
+    public var slug: String?
+    public var content: String
+    public var summary: String
+    public var tags: [String]
+    public var image: String
+    public var unlisted: Bool
+
+    public init(title: String, slug: String? = nil, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false) {
+        self.title = title
+        self.slug = slug
+        self.content = content
+        self.summary = summary
+        self.tags = tags
+        self.image = image
+        self.unlisted = unlisted
+    }
+
+    /// Whether [post] is this, saved. The site capitalises titles its own
+    /// way, and lower-cases tags.
+    func isSaved(in post: SitePost) -> Bool {
+        func words(_ s: String) -> [String] { s.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) }
+        return words(title) == words(post.title) && content == post.content && summary == post.summary && Set(tags.map { $0.lowercased() }) == Set(post.tags) && image == post.image && unlisted == post.unlisted && (slug == nil || slug == post.slug)
+    }
+}
+
+public struct RenderedPreview: Codable, Hashable, Sendable {
+    public var html: String
+    public var summary: String
+    public init(html: String, summary: String) {
+        self.html = html
+        self.summary = summary
+    }
+}
+
+public struct VideoStatus: Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Sendable { case processing, ready, failed, unreadable }
+    public var path: String
+    public var status: Status
+    public var poster: String?
+    public var width: Int?
+    public var height: Int?
+    public var duration: Double?
+    public var error: String?
+    public init(path: String, status: Status, poster: String? = nil, width: Int? = nil, height: Int? = nil, duration: Double? = nil, error: String? = nil) {
+        self.path = path
+        self.status = status
+        self.poster = poster
+        self.width = width
+        self.height = height
+        self.duration = duration
+        self.error = error
+    }
+}
+
+public struct NewsletterStatus: Codable, Hashable, Sendable {
+    public struct Mail: Codable, Hashable, Sendable { public var configured: Bool }
+    public struct Subscribers: Codable, Hashable, Sendable { public var confirmed: Int }
+    public struct Send: Codable, Hashable, Sendable {
+        public var key: String
+        public var recipients: Int
+        public var createdAt: Date
+    }
+    public var mail: Mail
+    public var subscribers: Subscribers
+    public var canSend: Bool
+    public var reason: String?
+    public var sends: [Send]
+
+    public init(configured: Bool, confirmed: Int, canSend: Bool, reason: String? = nil, sends: [Send] = []) {
+        mail = Mail(configured: configured)
+        subscribers = Subscribers(confirmed: confirmed)
+        self.canSend = canSend
+        self.reason = reason
+        self.sends = sends
+    }
+
+    /// The real send, not a test to one address.
+    public var sent: Send? { sends.first { !$0.key.hasPrefix("TEST:") } }
+}
+
+public struct NewsletterResult: Codable, Hashable, Sendable {
+    public struct Email: Codable, Hashable, Sendable {
+        public var subject: String
+        public var text: String
+        public init(subject: String, text: String) {
+            self.subject = subject
+            self.text = text
+        }
+    }
+    public var recipients: Int
+    public var failed: Int
+    public var dryRun: Bool
+    public var email: Email?
+    public init(recipients: Int, failed: Int = 0, dryRun: Bool, email: Email? = nil) {
+        self.recipients = recipients
+        self.failed = failed
+        self.dryRun = dryRun
+        self.email = email
+    }
+}
+
+/// What went wrong talking to the site, in words for the writer.
+public enum SiteError: Error, Hashable, Sendable, LocalizedError {
+    /// Not signed in, or the sign-in ran out or was taken away.
+    case signedOut
+    /// The request never got there, so nothing happened.
+    case offline
+    /// It may have got there: the connection went before the answer came.
+    case unanswered
+    /// The site said no, and why.
+    case refused(String)
+    /// The site is in trouble, or answered something unexpected.
+    case trouble(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .signedOut: "Sign in to the site to sync."
+        case .offline: "The site cannot be reached right now."
+        case .unanswered: "The connection was lost before the site answered."
+        case .refused(let why): why
+        case .trouble(let why): "The site had a problem: \(why)"
+        }
+    }
+
+    /// Whether trying again later by itself makes sense.
+    var passes: Bool {
+        switch self {
+        case .offline, .unanswered, .trouble: true
+        case .signedOut, .refused: false
+        }
+    }
+}
+
+/// Everything the app asks of the site: the admin MCP's tools
+/// (src/server/mcp/server.ts), one method each.
+public protocol SiteAPI: Sendable {
+    func posts(offset: Int, limit: Int) async throws -> PostList
+    func post(_ slugOrID: String) async throws -> SitePost
+    func create(_ fields: PostFields) async throws -> SitePost
+    /// Saves [fields], refused if the post is no longer as it was at
+    /// [expectedUpdatedAt].
+    func update(_ id: String, _ fields: PostFields, expectedUpdatedAt: String) async throws -> SitePost
+    func publish(_ id: String) async throws -> SitePost
+    func unpublish(_ id: String) async throws -> SitePost
+    func setUnlisted(_ id: String, _ unlisted: Bool) async throws -> SitePost
+    func delete(_ id: String) async throws
+    func preview(_ markdown: String) async throws -> RenderedPreview
+    func widgets() async throws -> [CatalogueEntry]
+    /// Uploads an image and gives its path, telling [progress] how much has
+    /// gone, from 0 to 1.
+    func uploadImage(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String
+    func uploadVideo(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String
+    func videoStatus(_ path: String) async throws -> VideoStatus
+    func newsletterStatus(_ id: String) async throws -> NewsletterStatus
+    /// Who the newsletter would go to and what they would get, sending
+    /// nothing; or, with [dryRun] false, sends it to all of them.
+    func newsletter(_ id: String, dryRun: Bool) async throws -> NewsletterResult
+}
