@@ -125,6 +125,86 @@ test('every tool is listed with a title, a description and a schema', async () =
   }
 })
 
+const reads = { readOnlyHint: true, openWorldHint: false }
+const writes = (destructiveHint: boolean, idempotentHint: boolean, openWorldHint = false) => ({ readOnlyHint: false, destructiveHint, idempotentHint, openWorldHint })
+
+/// The hints each tool should give, written out here rather than read from
+/// the server. A new tool fails the test below until it has a line.
+const HINTS: Record<string, object> = {
+  list_posts: reads,
+  get_post: reads,
+  list_widgets: reads,
+  video_status: reads,
+  // These read as questions, but write on the way to the answer (see 'only
+  // the tools marked read-only leave the database as it was').
+  render_preview: writes(false, true),
+  list_post_media: writes(false, true),
+  newsletter_status: writes(true, true),
+  create_post: writes(false, true),
+  update_post: writes(true, false),
+  publish_post: writes(true, true),
+  unpublish_post: writes(true, true),
+  unlist_post: writes(true, true),
+  delete_post: writes(true, true),
+  upload_image: writes(false, false),
+  upload_video: writes(false, false),
+  attach_media: writes(false, true),
+  detach_media: writes(true, true),
+  send_newsletter: writes(true, false, true),
+}
+
+test('every tool says what a call can do, and only publishing, deleting and sending always ask first', async () => {
+  const { tools } = await client.listTools()
+  assert.deepEqual(Object.fromEntries(tools.map((t) => [t.name, t.annotations])), HINTS)
+
+  const ask = 'anthropic/requiresUserInteraction'
+  const marked = tools.filter((t) => t._meta && ask in t._meta)
+  assert.deepEqual(marked.map((t) => t.name).sort(), ['delete_post', 'publish_post', 'send_newsletter'])
+  // Claude Code ignores anything but the boolean.
+  for (const t of marked) assert.strictEqual(t._meta![ask], true, t.name)
+})
+
+test('only the tools marked read-only leave the database as it was', async () => {
+  const tables = (await s.rows<{ name: string }>(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1`)).map((t) => t.name)
+  const snapshot = async () => {
+    const rows: Record<string, unknown[]> = {}
+    for (const t of tables) rows[t] = await s.rows(`SELECT to_jsonb(t) AS row FROM "${t}" t ORDER BY to_jsonb(t)::text`)
+    return rows
+  }
+  /// The tables a call to [name] changes.
+  const changes = async (name: string, args: Record<string, unknown> = {}) => {
+    const was = await snapshot()
+    await call(name, args)
+    const is = await snapshot()
+    return tables.filter((t) => JSON.stringify(is[t]) !== JSON.stringify(was[t]))
+  }
+
+  // A post whose image the site has stored but never looked at, and has not
+  // put in the post's tray; a video; and a signup left for over a week.
+  const key = 'images/a/1.png'
+  await store.storage().put(key, TINY_PNG, TINY_PNG.length, 'image/png')
+  const markdown = `![Old](/media/${key})`
+  const post = await call('create_post', { title: 'Read me', content: markdown })
+  await db.postMedia.deleteMany({ where: { postId: post.id } })
+  await db.media.create({ data: { key: 'video/1.mp4', kind: 'video', format: 'mp4', status: 'ready' } })
+  await db.newsletterSubscriber.create({ data: { id: newId('sub_'), email: 'late@example.com', name: '', pending: true, createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } })
+
+  assert.deepEqual(await changes('list_posts', { query: 'read' }), [])
+  assert.deepEqual(await changes('get_post', { post: post.id }), [])
+  assert.deepEqual(await changes('list_widgets'), [])
+  assert.deepEqual(await changes('video_status', { path: '/media/video/1.mp4' }), [])
+
+  // Each writes once, and the same call again writes nothing more.
+  for (const [name, args, table] of [
+    ['render_preview', { markdown }, 'media'],
+    ['list_post_media', { post: post.id }, 'post_media'],
+    ['newsletter_status', {}, 'newsletter_subscribers'],
+  ] as const) {
+    assert.deepEqual(await changes(name, args), [table], name)
+    assert.deepEqual(await changes(name, args), [], `${name} again`)
+  }
+})
+
 test('create_post makes a draft with a slug from the title, and get_post finds it by slug or id', async () => {
   const created = await call('create_post', {
     title: 'the  art of writing a post',

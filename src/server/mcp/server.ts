@@ -66,6 +66,20 @@ const FIELDS = {
   unlisted: z.boolean().optional().describe('Unlisted: published at its URL but left out of the blog\'s lists, tags, search and feed'),
 }
 
+// Every tool says in its annotations what a call can do, for the client to
+// decide what to ask about and what to repeat, judged by the worst its
+// options allow. readOnlyHint is for one that writes nothing at all, not
+// even tidying up on the way to an answer. Of the rest, destructiveHint is
+// for one that can overwrite, hide or remove something rather than only
+// add, and idempotentHint for one where the same call again changes
+// nothing more. openWorldHint is for one that reaches past the site's own
+// database and storage. A new tool needs its hints in test/mcp.test.ts too.
+
+/// On a tool a person must agree to each time: Claude Code asks on every
+/// call, whatever it has been allowed to do
+/// (https://code.claude.com/docs/en/mcp). Other clients may ignore it.
+const ASK_FIRST = { 'anthropic/requiresUserInteraction': true }
+
 const INCLUDING = z.enum(['include', 'exclude', 'only'])
 
 /// The largest image upload_image takes.
@@ -80,6 +94,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'list_posts',
     {
       title: 'List posts',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         'Posts as summaries without their content, newest first by date: id, slug, title, published, unlisted, stage, date, editedAt, tags, image, views and summary (its own, else the opening of the content). Drafts and unlisted posts are included unless asked otherwise; drafts alone (drafts "only") are sorted furthest along (stage), then last edited, first. total counts every match before limit and offset. Use get_post for a post\'s markdown.',
       inputSchema: {
@@ -97,6 +112,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'get_post',
     {
       title: 'Get a post',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         'One post in full, with its markdown content: id, slug, title, content, summary, tags, image, date, editedAt, published, unlisted, stage, and its counters (views, shares, votes, donations). Its page is /blog/{slug} once published.',
       inputSchema: { post: POST },
@@ -108,6 +124,8 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'create_post',
     {
       title: 'Create a draft',
+      // The same call again is refused: its slug is taken.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Create a post as an unpublished draft. Give a title (the slug is made from it, as in "My New Post" to my-new-post) or a slug. A slug another post has is refused. Returns the new post; publish it with publish_post.',
       inputSchema: FIELDS,
@@ -119,6 +137,8 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'update_post',
     {
       title: 'Edit a post',
+      // Not idempotent: a draft saved without a date is dated now each time.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       description:
         'Edit a draft or a published post. Only the fields given change. An empty slug on a draft makes one from the title; a slug another post has is refused, and a published post\'s slug cannot change (unpublish it first). A published post\'s content is refused when publish_post would refuse its widget fences. A draft saved without a date is dated now, as the site always did; a published post keeps its date unless one is given. editedAt moves when the content changes. Returns the post as saved.',
       inputSchema: { post: POST, ...FIELDS },
@@ -130,6 +150,9 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'publish_post',
     {
       title: 'Publish a post',
+      // Destructive: the draft's own date is overwritten.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      _meta: ASK_FIRST,
       description:
         'Publish a draft: it appears on the blog at /blog/{slug}, in lists and the feed (unless unlisted), dated now so it is new and can go to the newsletter with send_newsletter (which only sends posts dated in the last day). A post with no title or no content is refused, and so is one whose widget fences pin a local {name}@dev build or a version list_widgets does not have. A post already published is left as it is, date included. Does not email anyone.',
       inputSchema: { post: POST },
@@ -141,6 +164,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'unpublish_post',
     {
       title: 'Unpublish a post',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description: 'Make a published post a draft again: gone from the site, its lists and feed until it is published again. Its date and content are kept.',
       inputSchema: { post: POST },
     },
@@ -151,6 +175,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'unlist_post',
     {
       title: 'Unlist a post',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description:
         'Unlist a post (unlisted true, the default): still at /blog/{slug} for whoever has the link, but left out of the blog\'s lists, tags, search and feed. unlisted false lists it again.',
       inputSchema: { post: POST, unlisted: z.boolean().default(true) },
@@ -162,6 +187,8 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'delete_post',
     {
       title: 'Delete a post',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      _meta: ASK_FIRST,
       description:
         'Delete a post for good, draft or published, with its counters. There is no undo: to take a post off the site and keep it, use unpublish_post. Returns the post as it was, content included.',
       inputSchema: { post: POST },
@@ -173,6 +200,9 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'render_preview',
     {
       title: 'Preview markdown',
+      // Not read-only: an image not seen before has its size recorded in the
+      // media table (src/server/media.ts).
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Render markdown as the post page renders a post\'s content, without saving anything: html, and summary, the plain-text opening a post gets when it has no summary of its own (the part before <!--more-->, else the first paragraph).',
       inputSchema: { markdown: z.string().max(2_000_000).describe('The markdown to render') },
@@ -184,6 +214,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'list_widgets',
     {
       title: 'List widgets',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         'The interactive widgets a post can embed, with what a fence for each needs: name (the id fences use), title, description, versions (every published version, oldest first), latest, props (the latest version\'s settings: key, label, help, type enum/number/boolean/string, default, and options for an enum or min, max, step and unit for a number) and fence, an example with every default. A post embeds one as a fenced block: ```widget {name}@{version} on the first line, then one `key: value` line per setting it changes, then ```. Pin a published version: publish_post refuses one that is not listed here.',
       inputSchema: {},
@@ -211,6 +242,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'upload_image',
     {
       title: 'Upload an image',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
         'Store an image for posts and return its path, /media/images/a/{unix}{ext}, to use in markdown (![alt](/media/...)) or as a post\'s image. A photo is cleaned first: its metadata (GPS location included) is removed, its EXIF rotation applied, and it is cut to 4000 pixels on its longest side; HEIC, HEIF, TIFF and AVIF become JPEG (.jpg). Posts show it in sizes to fit the reader\'s screen. The extension comes from fileName otherwise. A path is never reused: a second upload in the same second gets {unix}-2{ext}. When the photo was taken is read from its metadata before that is removed, and kept. With post, it goes in that post\'s media tray (list_post_media) without being put in its content. For a video, use upload_video.',
       inputSchema: {
@@ -245,6 +277,9 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'upload_video',
     {
       title: 'Upload a video',
+      // The call only signs an address, but it is judged by the upload that
+      // address allows.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
         'Get an address to upload a video (MP4, MOV or WebM, up to 500 MB) to, good for an hour: PUT the file there as the request body, as in curl -T clip.mov \'<uploadUrl>\'. The answer is JSON with its path, /media/video/{id}.mp4, to write in markdown as an image: ![caption](/media/video/{id}.mp4), or ![caption](/media/video/{id}.mp4 "loop") for a short clip that plays muted on a loop. It is then converted in the background to a 1080p MP4 with no metadata (location removed) and a poster frame; until that is done the post shows it to the admin as processing and to readers not at all. video_status says how it is going. With post, the video goes in that post\'s media tray (list_post_media) once uploaded.',
       inputSchema: {
@@ -268,6 +303,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'video_status',
     {
       title: 'How an uploaded video is doing',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         'Whether a video from upload_video plays yet: status processing, ready or failed (with error), its poster image path, its size in pixels, its length in seconds and its bytes.',
       inputSchema: {
@@ -286,6 +322,8 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'list_post_media',
     {
       title: 'List a post\'s media',
+      // Not read-only: what the content shows is added to the tray first.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'The images and videos kept with a post (its media tray), whether or not its content shows them: everything uploaded for it from the editor or with upload_image and upload_video\'s post, what attach_media added, and whatever its content shows (added to the tray when listed or saved, so taking a line out of the content leaves it here). In the order taken (from the photo\'s own metadata), else the order added. Each: path (/media/...), kind (image or video), width and height in pixels, bytes, takenAt (ISO 8601, or null when not known), used (whether the post\'s content shows it), and for a video its status (processing, ready or failed). To show some as a gallery, put them in a ```gallery fence in the content, one ![caption](path) line each.',
       inputSchema: { post: POST },
@@ -313,6 +351,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'attach_media',
     {
       title: 'Keep media with a post',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Put images or videos the site already has into a post\'s media tray, after what is there, without changing its content. Give each as its /media/... path. One already in the tray stays where it is; a path the site has no file for is refused. Returns the tray as list_post_media does.',
       inputSchema: {
@@ -339,6 +378,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'detach_media',
     {
       title: 'Take media out of a post\'s tray',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description:
         'Take images or videos out of a post\'s media tray. Only the link goes: the files stay on the site, and any other post that uses them is untouched. One the post\'s content still shows is refused, since the tray always holds what the content shows; take it out of the content with update_post first. Returns the tray as list_post_media does.',
       inputSchema: {
@@ -363,6 +403,10 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'send_newsletter',
     {
       title: 'Send a post to the newsletter',
+      // Judged by a real send, though a dry run is the default. A second real
+      // send is refused, but a test send goes out again each time.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      _meta: ASK_FIRST,
       description:
         'Email a published post to every confirmed subscriber (not pending, unsubscribed or suppressed by a bounce or complaint). dryRun (the default) sends and records nothing and returns who would get it (recipients) and the email the first of them would get (email: to, subject, text, html, headers): look at that first, then send with dryRun false. A post goes out once: a second send is refused. Only a published post dated in the last day can be sent (publish_post dates it now). A real send, test sends included, is refused while email is not set up on the site (newsletter_status says mail.configured); a dry run still works. to sends it to that one confirmed subscriber\'s address only, as a test, which does not stop the real send later. Returns recipients (sent, or that would be), failed, dryRun and email.',
       inputSchema: {
@@ -394,6 +438,9 @@ export function createAdminServer(access: Access | null = null): McpServer {
     'newsletter_status',
     {
       title: 'Newsletter status',
+      // Not read-only: counting the list first deletes signups left
+      // unconfirmed for a week (expire in src/server/newsletter.ts).
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description:
         'Whether email is set up (mail.configured: false means RESEND_API_KEY is not set, so real sends are refused and only dry runs work), subscribers counted by state (confirmed, who a send goes to; pending, signed up and not yet confirmed; unsubscribed; suppressed by a hard bounce or spam complaint) and, for a post, whether it can be sent (canSend, and reason when not; email not being set up is not counted here) and its sends: the real one (key post:{slug}, or the post\'s id for one the old site made) and test sends (keys starting TEST:), each with when and how many recipients. Without a post, the ten latest sends.',
       inputSchema: { post: POST.optional() },
