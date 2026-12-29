@@ -320,11 +320,12 @@ describe('the placeholder in a post', () => {
 })
 
 describe('publishing a post with widgets', () => {
-  const draft = (content: string) => actions.createPost({ title: `Widgets ${Math.random().toString(36).slice(2, 8)}`, content })
+  const WEB = { source: 'web' } as const
+  const draft = (content: string) => actions.createPost({ title: `Widgets ${Math.random().toString(36).slice(2, 8)}`, content }, WEB)
 
   test('a dev pin is refused, plainly', async () => {
     const post = await draft('Words.\n\n```widget hello@dev\n```')
-    await assert.rejects(actions.publishPost(post.id), (error: Error) => {
+    await assert.rejects(actions.publishPost(post.id, WEB), (error: Error) => {
       assert.ok(actions.isRefusal(error))
       assert.match(error.message, /cannot be published yet\. It pins hello@dev, a local build: use Prepare for publish in the editor/)
       return true
@@ -336,13 +337,13 @@ describe('publishing a post with widgets', () => {
     for (const content of ['- A step:\n\n    ```widget hello@dev\n    ```', '> ```widget hello@dev\n> count: 2\n> ```']) {
       assert.match(await markdown.renderMarkdown(content), /data-widget="hello@dev"/, 'rendered as a widget')
       const post = await draft(`Words.\n\n${content}`)
-      await assert.rejects(actions.publishPost(post.id), /It pins hello@dev, a local build/)
+      await assert.rejects(actions.publishPost(post.id, WEB), /It pins hello@dev, a local build/)
     }
     // One inside an HTML comment is not a widget, so it does not count.
     const comment = 'Words.\n\n<!--\n```widget hello@dev\n```\n-->\n\nMore.'
     const commented = await draft(comment)
     assert.doesNotMatch(await markdown.renderMarkdown(comment), /class="widget"/)
-    assert.equal((await actions.publishPost(commented.id)).published, true)
+    assert.equal((await actions.publishPost(commented.id, WEB)).published, true)
     // And a published pin in a quote, or in a fence of four backticks, runs.
     for (const content of ['> ```widget hello@1\n> ```', '````widget hello@1\n````']) {
       assert.equal(attr(await markdown.renderMarkdown(content), 'data-widget-src'), '/media/widgets/hello/1/index.js', content)
@@ -351,12 +352,12 @@ describe('publishing a post with widgets', () => {
 
   test("a published post's content is held to the same, and a draft's is not", async () => {
     const post = await draft('Words.\n\n```widget hello@1\n```')
-    await actions.publishPost(post.id)
-    await assert.rejects(actions.updatePost(post.id, { content: 'Words.\n\n```widget hello@dev\n```' }), /is published, so this cannot be saved yet\. It pins hello@dev, a local build/)
+    await actions.publishPost(post.id, WEB)
+    await assert.rejects(actions.updatePost(post.id, { content: 'Words.\n\n```widget hello@dev\n```' }, WEB), /is published, so this cannot be saved yet\. It pins hello@dev, a local build/)
     assert.match((await actions.getPost(post.id)).content, /hello@1/)
-    assert.equal((await actions.updatePost(post.id, { content: 'Other words.\n\n```widget hello@1\ncount: 3\n```' })).published, true)
+    assert.equal((await actions.updatePost(post.id, { content: 'Other words.\n\n```widget hello@1\ncount: 3\n```' }, WEB)).published, true)
     const other = await draft('Words.')
-    assert.match((await actions.updatePost(other.id, { content: '```widget hello@dev\n```' })).content, /hello@dev/)
+    assert.match((await actions.updatePost(other.id, { content: '```widget hello@dev\n```' }, WEB)).content, /hello@dev/)
   })
 
   test('a version or widget missing from the manifest is refused, and so is a fence with no pin', async () => {
@@ -366,13 +367,13 @@ describe('publishing a post with widgets', () => {
       ['```widget\n```', /pins no widget/],
     ] as const) {
       const post = await draft(`Words.\n\n${content}`)
-      await assert.rejects(actions.publishPost(post.id), said)
+      await assert.rejects(actions.publishPost(post.id, WEB), said)
     }
   })
 
   test('a published version publishes', async () => {
     const post = await draft('Words.\n\n```widget hello@1\ncount: 2\n```\n\n````md\n```widget quoted@dev\n```\n````')
-    assert.equal((await actions.publishPost(post.id)).published, true)
+    assert.equal((await actions.publishPost(post.id, WEB)).published, true)
   })
 })
 

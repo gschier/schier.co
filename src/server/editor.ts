@@ -25,14 +25,19 @@ import {
   PostActionError,
   publishPost,
   renderPreview,
+  restorePost,
   setUnlisted,
+  slugify,
   unpublishPost,
   updatePost,
   type PostSummary,
+  type StalePostError,
 } from '#/server/postActions'
+import { getRevision, listRevisions, type By, type Revision, type RevisionSummary } from '#/server/postHistory'
 import { readTime, tagCounts, wordCount } from '#/server/posts'
 import { goTime, isoformat } from '#/server/views'
 import { catalog, dev, widgetsDir } from '#/server/widgets'
+import { compare, type Compared } from '#/lib/versions'
 import { WIDGET_NAME, type Catalog } from '#/lib/widgets'
 import type { TrayItem } from '#/server/postMedia'
 import { join } from 'node:path'
@@ -51,18 +56,23 @@ export async function requireAdmin() {
   if (!(await isAdmin())) throw new NotAdmin()
 }
 
-/// What an action gives the editor: its value, or a refusal's message.
-export type Outcome<T> = { ok: true; value: T } | { ok: false; error: string }
+/// What an action gives the editor: its value, or a refusal's message, with
+/// the post as it is now when it was saved somewhere else since.
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: string; current?: EditorPost }
 
 async function attempt<T>(action: () => Promise<T>): Promise<Outcome<T>> {
   await requireAdmin()
   try {
     return { ok: true, value: await action() }
   } catch (error) {
-    if (isRefusal(error)) return { ok: false, error: error.message }
-    throw error
+    if (!isRefusal(error)) throw error
+    const current = (error as Partial<StalePostError>).current
+    return { ok: false, error: error.message, ...(current && { current: editorPost(current) }) }
   }
 }
+
+/// How the versions these actions save say where they came from.
+const WEB: By = { source: 'web' }
 
 // ---------------------------------------------------------------------------
 // The list
@@ -209,6 +219,9 @@ const saveInput = z.object({
   date: z.string().max(100).optional(),
   stage: z.number().int().min(-1000).max(1000),
   unlisted: z.boolean(),
+  /// The post's updatedAt as the editor last had it: a post saved somewhere
+  /// else since is left as it is, and comes back with the refusal.
+  expectedUpdatedAt: z.string().max(100).optional(),
 })
 
 export type SaveInput = z.input<typeof saveInput>
@@ -224,14 +237,30 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 /// updates it. Returns the post as saved (title capitalised, slug made).
 export async function savePost(input: SaveInput): Promise<Outcome<EditorPost>> {
   await requireAdmin()
-  const { id, ...fields } = parse(saveInput, input)
-  return attempt(async () => editorPost(id ? await updatePost(id, fields) : await createPost(fields)))
+  const { id, expectedUpdatedAt, ...fields } = parse(saveInput, input)
+  return attempt(async () => editorPost(id ? await updatePost(id, fields, WEB, expectedUpdatedAt) : await createPost(fields, WEB)))
+}
+
+/// Saves the editor's fields as a new draft beside the post they were
+/// written in, which is left alone: keeping both when it was saved somewhere
+/// else meanwhile. Its slug is theirs with a number after it.
+export async function saveCopy(input: SaveInput): Promise<Outcome<EditorPost>> {
+  await requireAdmin()
+  const { id: _, expectedUpdatedAt: __, ...fields } = parse(saveInput, input)
+  return attempt(async () => {
+    const wanted = slugify(fields.slug) || slugify(fields.title) || 'untitled'
+    for (let n = 2; n <= 50; n++) {
+      const slug = `${wanted.slice(0, 190)}-${n}`
+      if (!(await findPost(slug))) return editorPost(await createPost({ ...fields, slug }, WEB))
+    }
+    throw new PostActionError(`Every address like "${wanted}-2" is taken; give it another slug`)
+  })
 }
 
 const idInput = z.string().min(1).max(25)
 
-export const publish = (id: string) => attempt(async () => editorPost(await publishPost(parse(idInput, id))))
-export const unpublish = (id: string) => attempt(async () => editorPost(await unpublishPost(parse(idInput, id))))
+export const publish = (id: string) => attempt(async () => editorPost(await publishPost(parse(idInput, id), WEB)))
+export const unpublish = (id: string) => attempt(async () => editorPost(await unpublishPost(parse(idInput, id), WEB)))
 export const remove = (id: string) => attempt(async () => editorPost(await deletePost(parse(idInput, id))))
 
 const listedInput = z.object({ id: idInput, unlisted: z.boolean() })
@@ -239,7 +268,47 @@ const listedInput = z.object({ id: idInput, unlisted: z.boolean() })
 export async function setListed(input: { id: string; unlisted: boolean }): Promise<Outcome<EditorPost>> {
   await requireAdmin()
   const { id, unlisted } = parse(listedInput, input)
-  return attempt(async () => editorPost(await setUnlisted(id, unlisted)))
+  return attempt(async () => editorPost(await setUnlisted(id, unlisted, WEB)))
+}
+
+// ---------------------------------------------------------------------------
+// A post's versions (src/server/postHistory.ts), at /admin/versions/{id}
+
+const PER_PAGE = 50
+
+export type VersionsData = {
+  post: EditorPost
+  total: number
+  revisions: RevisionSummary[]
+  /// The version asked for, against the post as it is now.
+  shown: { revision: Revision; compared: Compared } | null
+}
+
+const versionsInput = z.object({ id: idInput, version: z.number().int().min(1).optional(), before: z.number().int().min(1).optional() })
+
+export type VersionsInput = z.input<typeof versionsInput>
+
+/// The post's saved versions, newest first, and the one asked for. Null
+/// without a signed-in session, or for a post or a version there is not.
+export async function versionsData(input: VersionsInput): Promise<VersionsData | null> {
+  if (!(await isAdmin())) return null
+  const asked = versionsInput.safeParse(input)
+  if (!asked.success) return null
+  const { id, version, before } = asked.data
+  const post = await findPost(id)
+  if (!post || post.id !== id) return null
+  const [list, revision] = await Promise.all([listRevisions(id, { limit: PER_PAGE, before }), version === undefined ? null : getRevision(post, version)])
+  if (version !== undefined && !revision) return null
+  return { post: editorPost(post), ...list, shown: revision && { revision, compared: compare(post, revision, revision.restore.changes) } }
+}
+
+const restoreInput = z.object({ id: idInput, version: z.number().int().min(1), expectedUpdatedAt: z.string().max(100) })
+
+/// Brings a version back as a save of its own (restorePost).
+export async function restoreVersion(input: z.input<typeof restoreInput>): Promise<Outcome<EditorPost>> {
+  await requireAdmin()
+  const { id, version, expectedUpdatedAt } = parse(restoreInput, input)
+  return attempt(async () => editorPost(await restorePost(id, version, WEB, expectedUpdatedAt)))
 }
 
 export type Preview = {

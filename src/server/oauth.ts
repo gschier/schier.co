@@ -412,19 +412,20 @@ export async function giveUp(request: Request): Promise<Response> {
   return new Response(null, { status: 200, headers: noStore })
 }
 
-/// What a grant that works right now lets in: the grant's id, and a secret
-/// only the server has, for signing an upload address in its name.
-export type Access = { grantId: string; key: string }
+/// What a grant that works right now lets in: the grant's id, a secret only
+/// the server has, for signing an upload address in its name, and what the
+/// app calls itself, which nothing checks.
+export type Access = { grantId: string; key: string; client: string }
 
 /// The access the grant found by [where] gives, or null unless its token is
 /// live, for this MCP, and its user still the owner.
 async function live(where: { tokenHash: string } | { id: string }): Promise<Access | null> {
   const on = await oauth()
   if (!on) return null
-  const grant = await db.oAuthGrant.findUnique({ where, include: { user: { select: { owner: true } } } })
+  const grant = await db.oAuthGrant.findUnique({ where, include: { user: { select: { owner: true } }, client: { select: { name: true } } } })
   if (!grant?.tokenHash || !grant.tokenExpiresAt || grant.revokedAt || grant.tokenExpiresAt.getTime() <= Date.now()) return null
   if (!grant.user.owner || grant.resource !== on.resource || grant.scope !== SCOPE) return null
-  return { grantId: grant.id, key: grant.tokenHash }
+  return { grantId: grant.id, key: grant.tokenHash, client: grant.client.name }
 }
 
 /// The access the bearer [token] gives, or null. Only a token made by the

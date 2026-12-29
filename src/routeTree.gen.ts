@@ -41,6 +41,7 @@ import { Route as PostSlugRouteImport } from './routes/post/$slug'
 import { Route as TagsTagRouteImport } from './routes/tags/$tag'
 import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource_.mcp'
 import { Route as AdminEditIdRouteImport } from './routes/admin/edit/$id'
+import { Route as AdminVersionsIdRouteImport } from './routes/admin/versions/$id'
 import { Route as ApiAdminMediaRouteImport } from './routes/api/admin/media'
 import { Route as ApiAdminUploadRouteImport } from './routes/api/admin/upload'
 import { Route as ApiBlogVoteRouteImport } from './routes/api/blog/vote'
@@ -219,6 +220,11 @@ const AdminEditIdRoute = AdminEditIdRouteImport.update({
   path: '/admin/edit/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminVersionsIdRoute = AdminVersionsIdRouteImport.update({
+  id: '/admin/versions/$id',
+  path: '/admin/versions/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdminMediaRoute = ApiAdminMediaRouteImport.update({
   id: '/api/admin/media',
   path: '/api/admin/media',
@@ -324,6 +330,7 @@ export interface FileRoutesByFullPath {
   '/newsletter/': typeof NewsletterIndexRoute
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
@@ -372,6 +379,7 @@ export interface FileRoutesByTo {
   '/newsletter': typeof NewsletterIndexRoute
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
@@ -421,6 +429,7 @@ export interface FileRoutesById {
   '/newsletter/': typeof NewsletterIndexRoute
   '/.well-known/oauth-protected-resource_/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
@@ -471,6 +480,7 @@ export interface FileRouteTypes {
     | '/newsletter/'
     | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
+    | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
@@ -519,6 +529,7 @@ export interface FileRouteTypes {
     | '/newsletter'
     | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
+    | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
@@ -567,6 +578,7 @@ export interface FileRouteTypes {
     | '/newsletter/'
     | '/.well-known/oauth-protected-resource_/mcp'
     | '/admin/edit/$id'
+    | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
@@ -616,6 +628,7 @@ export interface RootRouteChildren {
   NewsletterIndexRoute: typeof NewsletterIndexRoute
   DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
   AdminEditIdRoute: typeof AdminEditIdRoute
+  AdminVersionsIdRoute: typeof AdminVersionsIdRoute
   ApiAdminMediaRoute: typeof ApiAdminMediaRoute
   ApiAdminUploadRoute: typeof ApiAdminUploadRoute
   ApiBlogVoteRoute: typeof ApiBlogVoteRoute
@@ -858,6 +871,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminEditIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/versions/$id': {
+      id: '/admin/versions/$id'
+      path: '/admin/versions/$id'
+      fullPath: '/admin/versions/$id'
+      preLoaderRoute: typeof AdminVersionsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/admin/media': {
       id: '/api/admin/media'
       path: '/api/admin/media'
@@ -995,6 +1015,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownOauthProtectedResourceMcpRoute:
     DotwellKnownOauthProtectedResourceMcpRoute,
   AdminEditIdRoute: AdminEditIdRoute,
+  AdminVersionsIdRoute: AdminVersionsIdRoute,
   ApiAdminMediaRoute: ApiAdminMediaRoute,
   ApiAdminUploadRoute: ApiAdminUploadRoute,
   ApiBlogVoteRoute: ApiBlogVoteRoute,

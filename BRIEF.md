@@ -289,9 +289,10 @@ other/ 5, db-backups/ 951 (6 MB, not needed).
   service worker; offline is not a goal.
 - Nothing is lost: every change is kept in the browser's local storage
   under the post's id (one key for a new post) until a save succeeds. On
-  opening, a kept copy that differs from the server's and is newer than
-  its last change is offered with Restore and Discard, never restored
-  silently. This replaces "there is no autosave" above.
+  opening, a kept copy that differs from the server's is offered with
+  Restore and Discard, never restored silently (since 2026-12-28 also one
+  older than the server's last change; see Saves and versions). This
+  replaces "there is no autosave" above.
 - Left for the widget round: the widget card, the picker, Insert widget,
   fence rendering and the slash command. (Built in that round; see
   Widgets.)
@@ -792,8 +793,8 @@ Later. In `native/`; `native/README.md` says how it is built and why.
   change by saving, are read there and edited on the web. A simple draft
   from the web opens to be edited, since saving it changes nothing.
 - Writing never needs a connection or a sign-in. Drafts save themselves to
-  the site; nothing readers see changes by itself, and the newsletter is a
-  step apart from publishing.
+  the site (until the same day; see Saves and versions); nothing readers see
+  changes by itself, and the newsletter is a step apart from publishing.
 - When a post changed in both places nothing is saved until the writer
   chooses; keeping both is the first choice.
 - It signs in over the OAuth above, unchanged, coming back to a loopback
@@ -804,6 +805,50 @@ Later. In `native/`; `native/README.md` says how it is built and why.
   at.
 - Not in this round: galleries (a post with one is read), the camera, social
   image picking outside the post, a send to one address, and the App Store.
+
+## Saves and versions (2026-12-28)
+
+"I think I want explicit save but also persist any edits locally so they
+aren't lost. And then also want versioning of every post so I can go back."
+This replaces "Drafts save themselves to the site" above.
+
+- **Saving is asked for.** In the app a Save button and Cmd-S put a draft on
+  the site or save over it; typing, leaving, opening and coming back online
+  never do. One word in the bar says Unsaved. A published post asks first,
+  since readers see it. Photos and videos go up with the save.
+- **Every edit is kept on the device** within half a second, as before,
+  through quitting, signing out and being offline. A save that fails says so
+  and is safe to press again: a lost answer is looked up, not repeated.
+- **Earlier copies on the device**, for what was never saved: what the last
+  sitting left, one every five minutes while writing, and one before a good
+  part is taken out or another version takes its place. Kept are the newest
+  five whatever their age, all from the last hour, then one an hour for a
+  day and one a day for thirty, with those from before a loss kept the
+  thirty days; at most sixty a post. The photos they use stay with them.
+- **Every save is a version** on the site, whole, whoever made it
+  (`post_revisions`, `src/server/postHistory.ts`): the web editor, the app
+  and the MCP save through `src/server/postActions.ts`, which writes the post
+  and its version in one transaction with the post's row locked. Publishing,
+  unpublishing and listing are versions too. None is ever deleted but with
+  its post. The migration makes each post as it is its first version, and a
+  post changed some other way is kept as found before the next save.
+- **Restoring is a save of its own**, so it can be undone, and shows what it
+  changes first. It brings back what a post says. It never publishes,
+  unpublishes, dates or emails; a published post also keeps its address and
+  who can find it, and is refused a version publishing would refuse. It needs
+  the `updatedAt` it was compared with, and asked twice it happens once.
+- **Saved in two places**, both are compared before anything is replaced, and
+  keeping both is the first choice, in the web editor as in the app. The web
+  editor used to save over what it had not seen.
+- Versions are private: `/admin/versions/{id}`, the app, and the MCP's
+  `list_revisions`, `get_revision` and `restore_revision`, which Claude Code
+  asks about each time. A version the app cannot edit exactly is restored on
+  the web page.
+- To put it out: the site first (its migration only adds a table, and the
+  old site runs on beside it), then the app. An app from before still saves
+  by itself every few seconds of typing, and each of those is a version, so
+  update it soon after. The new app on the old site saves as it should and
+  says that versions are not there yet.
 
 ## Deploy
 

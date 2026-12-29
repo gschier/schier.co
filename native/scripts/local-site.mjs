@@ -154,52 +154,81 @@ try {
   await post(4, { title: 'A Draft Written on the Web', slug: 'a-draft-written-on-the-web', published: false, days: 2, content: 'Started at my desk.\n\n## Next\n\n- One\n- Two\n' })
   await post(5, { title: 'A Draft With HTML', slug: 'a-draft-with-html', published: false, days: 5, content: '<aside>Not something the app writes.</aside>\n\nBut it can show it.\n' })
 
-  // Someone else at the web editor, for trying what happens when a post
-  // changes in two places: GET /edit?slug=...&content=... on the next port.
+  // Their first versions, as the migration makes them of the posts it finds.
+  const migration = readFileSync(join(root, 'prisma/migrations/20261228180000_post_revisions/migration.sql'), 'utf8')
+  await s.db.query(migration.slice(migration.indexOf('INSERT INTO "post_revisions"')))
+
+  // For the UI tests, on the next port: someone else at the web editor, for
+  // when a post changes in two places (/edit?slug=...&content=...); what the
+  // site has, past the app (/post?slug=...); and the site going away and
+  // coming back (/off, /on).
+  const answers = {
+    '/edit': async (asked) => (await s.rows('UPDATE blog_posts SET content = $2, updated_at = now(), edited_at = now() WHERE slug = $1 RETURNING id', [asked.get('slug'), asked.get('content')]))[0],
+    '/post': async (asked) => (await s.rows('SELECT title, content, published, (SELECT count(*)::int FROM post_revisions r WHERE r.post_id = p.id) AS versions FROM blog_posts p WHERE slug = $1', [asked.get('slug')]))[0],
+    '/off': async () => {
+      isOff = true
+      const gone = new Promise((done) => server.once('exit', done))
+      server.kill('SIGKILL')
+      await gone
+      return {}
+    },
+    '/on': async () => {
+      if (isOff) {
+        start()
+        await up()
+        isOff = false
+      }
+      return {}
+    },
+  }
   createServer((request, response) => {
-    const asked = new URL(request.url, 'http://localhost').searchParams
-    s.rows("UPDATE blog_posts SET content = $2, updated_at = now(), edited_at = now() WHERE slug = $1 RETURNING id", [asked.get('slug'), asked.get('content')]).then(
-      (rows) => response.writeHead(rows.length ? 200 : 404).end(),
+    const asked = new URL(request.url, 'http://localhost')
+    Promise.resolve(answers[asked.pathname]?.(asked.searchParams)).then(
+      (found) => response.writeHead(found ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(found ?? null)),
       () => response.writeHead(500).end(),
     )
   }).listen(port + 1, '127.0.0.1')
 
-  server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'dev', '--port', String(port), '--strictPort'], {
-    cwd: root,
-    env: {
-      ...process.env,
-      BASE_URL: base,
-      DATABASE_URL: s.url,
-      DIRECT_URL: s.url,
-      ASSETS_DIR: media,
-      ASSETS_FALLBACK_URL: '',
-      WIDGETS_DIR: widgets,
-      MCP_TOKEN: '',
-      MCP_OAUTH: 'enable',
-      OUTBOX: outbox,
-      // A key no one has: with it the site counts email as set up, and
-      // no-outside.mjs keeps every send here. NO_MAIL=1 leaves it out.
-      RESEND_API_KEY: process.env.NO_MAIL ? '' : 'local-stub',
-      AWS_ENDPOINT_URL: '',
-      AWS_ACCESS_KEY_ID: '',
-      AWS_SECRET_ACCESS_KEY: '',
-      AWS_S3_BUCKET_NAME: '',
-      SENTRY_DSN: '',
-      TURNSTILE_SITE_KEY: '',
-      TURNSTILE_SECRET_KEY: '',
-      NODE_OPTIONS: `--import ${new URL('./no-outside.mjs', import.meta.url).href}`,
-    },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  })
-  server.once('exit', (code) => void stop(code ?? 1))
-
-  const deadline = Date.now() + 90_000
-  for (;;) {
-    assert.ok(Date.now() < deadline, 'the site did not start')
-    const ok = await fetch(`http://localhost:${port}/debug/health`).then((r) => r.ok, () => false)
-    if (ok) break
-    await new Promise((r) => setTimeout(r, 300))
+  let isOff = false
+  const start = () => {
+    server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'dev', '--port', String(port), '--strictPort'], {
+      cwd: root,
+      env: {
+        ...process.env,
+        BASE_URL: base,
+        DATABASE_URL: s.url,
+        DIRECT_URL: s.url,
+        ASSETS_DIR: media,
+        ASSETS_FALLBACK_URL: '',
+        WIDGETS_DIR: widgets,
+        MCP_TOKEN: '',
+        MCP_OAUTH: 'enable',
+        OUTBOX: outbox,
+        // A key no one has: with it the site counts email as set up, and
+        // no-outside.mjs keeps every send here. NO_MAIL=1 leaves it out.
+        RESEND_API_KEY: process.env.NO_MAIL ? '' : 'local-stub',
+        AWS_ENDPOINT_URL: '',
+        AWS_ACCESS_KEY_ID: '',
+        AWS_SECRET_ACCESS_KEY: '',
+        AWS_S3_BUCKET_NAME: '',
+        SENTRY_DSN: '',
+        TURNSTILE_SITE_KEY: '',
+        TURNSTILE_SECRET_KEY: '',
+        NODE_OPTIONS: `--import ${new URL('./no-outside.mjs', import.meta.url).href}`,
+      },
+      stdio: ['ignore', 'inherit', 'inherit'],
+    })
+    server.once('exit', (code) => isOff || void stop(code ?? 1))
   }
+  const up = async () => {
+    const deadline = Date.now() + 90_000
+    while (!(await fetch(`http://localhost:${port}/debug/health`).then((r) => r.ok, () => false))) {
+      assert.ok(Date.now() < deadline, 'the site did not start')
+      await new Promise((r) => setTimeout(r, 300))
+    }
+  }
+  start()
+  await up()
   // The site registers ten apps an hour from one address, which trying
   // sign-in out passes quickly: here, they were all registered yesterday.
   setInterval(() => void s.rows("UPDATE oauth_clients SET created_at = created_at - interval '1 day' WHERE created_at > now() - interval '1 hour'").catch(() => {}), 3000).unref()

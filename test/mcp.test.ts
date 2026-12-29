@@ -104,12 +104,15 @@ test('every tool is listed with a title, a description and a schema', async () =
     'delete_post',
     'detach_media',
     'get_post',
+    'get_revision',
     'list_post_media',
     'list_posts',
+    'list_revisions',
     'list_widgets',
     'newsletter_status',
     'publish_post',
     'render_preview',
+    'restore_revision',
     'send_newsletter',
     'unlist_post',
     'unpublish_post',
@@ -133,6 +136,8 @@ const writes = (destructiveHint: boolean, idempotentHint: boolean, openWorldHint
 const HINTS: Record<string, object> = {
   list_posts: reads,
   get_post: reads,
+  list_revisions: reads,
+  get_revision: reads,
   list_widgets: reads,
   video_status: reads,
   // These read as questions, but write on the way to the answer (see 'only
@@ -146,6 +151,7 @@ const HINTS: Record<string, object> = {
   unpublish_post: writes(true, true),
   unlist_post: writes(true, true),
   delete_post: writes(true, true),
+  restore_revision: writes(true, true),
   upload_image: writes(false, false),
   upload_video: writes(false, false),
   attach_media: writes(false, true),
@@ -153,13 +159,13 @@ const HINTS: Record<string, object> = {
   send_newsletter: writes(true, false, true),
 }
 
-test('every tool says what a call can do, and only publishing, deleting and sending always ask first', async () => {
+test('every tool says what a call can do, and only publishing, restoring, deleting and sending always ask first', async () => {
   const { tools } = await client.listTools()
   assert.deepEqual(Object.fromEntries(tools.map((t) => [t.name, t.annotations])), HINTS)
 
   const ask = 'anthropic/requiresUserInteraction'
   const marked = tools.filter((t) => t._meta && ask in t._meta)
-  assert.deepEqual(marked.map((t) => t.name).sort(), ['delete_post', 'publish_post', 'send_newsletter'])
+  assert.deepEqual(marked.map((t) => t.name).sort(), ['delete_post', 'publish_post', 'restore_revision', 'send_newsletter'])
   // Claude Code ignores anything but the boolean.
   for (const t of marked) assert.strictEqual(t._meta![ask], true, t.name)
 })
@@ -191,6 +197,8 @@ test('only the tools marked read-only leave the database as it was', async () =>
 
   assert.deepEqual(await changes('list_posts', { query: 'read' }), [])
   assert.deepEqual(await changes('get_post', { post: post.id }), [])
+  assert.deepEqual(await changes('list_revisions', { post: post.id }), [])
+  assert.deepEqual(await changes('get_revision', { post: post.id, revision: 1 }), [])
   assert.deepEqual(await changes('list_widgets'), [])
   assert.deepEqual(await changes('video_status', { path: '/media/video/1.mp4' }), [])
 

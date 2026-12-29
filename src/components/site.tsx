@@ -18,6 +18,7 @@ export const adminLinks = {
   drafts: '/admin',
   newPost: '/admin/new',
   edit: (id: string) => `/admin/edit/${encodeURIComponent(id)}`,
+  versions: (id: string) => `/admin/versions/${encodeURIComponent(id)}`,
   logout: '/logout',
 }
 

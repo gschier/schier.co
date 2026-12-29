@@ -32,7 +32,9 @@
 // post gives the page its /admin/edit/{id} address. Every change is kept in
 // the browser until it is saved (src/components/editor/draft.ts). Leaving
 // with unsaved changes asks first. Refusals (a taken slug, a post too old to
-// send) are shown beside the buttons.
+// send) are shown beside the buttons. A post saved somewhere else since it
+// was opened is not saved over: both are kept, compared, or one chosen.
+// Versions (src/components/editor/versions.tsx) has every save of the post.
 
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -42,6 +44,7 @@ import { clearDraft, draftKey, readDraft, writeDraft, type Draft } from '#/compo
 import { Ico } from '#/components/editor/icons'
 import { GalleryCard } from '#/components/editor/galleryCard'
 import { MediaTray, type Picked, type TrayProps } from '#/components/editor/mediaTray'
+import { Comparison } from '#/components/editor/versions'
 import { WidgetCard, WidgetPicker, type PickerProps } from '#/components/editor/widgetCard'
 import {
   attachFn,
@@ -50,6 +53,7 @@ import {
   prepareWidgetsFn,
   previewFn,
   publishFn,
+  saveCopyFn,
   savePostFn,
   sendNewsletterFn,
   setListedFn,
@@ -59,6 +63,7 @@ import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
 import { galleryFence, itemLine } from '#/lib/gallery'
 import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
+import { compare, type Said } from '#/lib/versions'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
 import { findFences, type Catalog } from '#/lib/widgets'
@@ -108,12 +113,36 @@ const fieldsOf = (post: EditorPost | null): Fields =>
 
 const same = (a: Fields, b: Fields) => JSON.stringify(a) === JSON.stringify(b)
 
-/// What Save sends. The date goes only when it was changed here, so a draft
-/// saved without touching it is dated then, as on the Go site.
-function saveInput(fields: Fields, baseline: Fields, id: string | undefined): SaveInput {
+/// What the fields say, as it is saved and compared.
+function saying(fields: Fields): Said {
   const stage = Number.parseInt(fields.stage, 10)
+  return { ...fields, stage: Number.isNaN(stage) ? 0 : stage }
+}
+
+/// Whether [post] is [fields], saved: the site capitalises titles, lowers
+/// tags and makes an empty slug, and dates a draft each time.
+function isSaved(fields: Fields, post: EditorPost): boolean {
+  const mine = saying(fields)
+  const plain = (title: string) => title.toLowerCase().split(/\s+/).filter(Boolean).join(' ')
+  return (
+    plain(mine.title) === plain(post.title) &&
+    (!mine.slug.trim() || mine.slug.trim() === post.slug) &&
+    mine.content === post.content &&
+    mine.summary === post.summary &&
+    mine.image.trim() === post.image &&
+    mine.stage === post.stage &&
+    mine.unlisted === post.unlisted &&
+    [...new Set(mine.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].join() === post.tags.join()
+  )
+}
+
+/// What Save sends. The date goes only when it was changed here, so a draft
+/// saved without touching it is dated then, as on the Go site. With [seen],
+/// the save is refused if the post was saved somewhere else since then.
+function saveInput(fields: Fields, baseline: Fields, id: string | undefined, seen: string | undefined): SaveInput {
   return {
     id,
+    expectedUpdatedAt: seen,
     title: fields.title,
     slug: fields.slug,
     content: fields.content,
@@ -121,10 +150,13 @@ function saveInput(fields: Fields, baseline: Fields, id: string | undefined): Sa
     image: fields.image,
     summary: fields.summary,
     date: fields.date && fields.date !== baseline.date ? fromInput(fields.date) : undefined,
-    stage: Number.isNaN(stage) ? 0 : stage,
+    stage: saying(fields).stage,
     unlisted: fields.unlisted,
   }
 }
+
+/// Before any save there could be.
+const NEVER = new Date(0).toISOString()
 
 // ---------------------------------------------------------------------------
 // Images
@@ -196,6 +228,8 @@ const reason = (error: unknown) => (error instanceof Error && error.message ? er
 
 const STATE_LABELS = { draft: 'Draft', published: 'Published', unlisted: 'Unlisted' }
 
+const VERSIONS_TITLE = 'Every save of this post, to compare and go back to'
+
 const subscribers = (n: number) => `${n} subscriber${n === 1 ? '' : 's'}`
 
 /// Where one pane is shown at a time (iPad upright and phones).
@@ -238,6 +272,11 @@ export function Editor({ data }: { data: EditorData }) {
   const [other, setOther] = useState(false)
   const [onePane, setOnePane] = useState(false)
   const [kept, setKept] = useState<Draft<Fields> | null>(null)
+  // The post as it was saved somewhere else while it was edited here.
+  const [theirs, setTheirs] = useState<EditorPost | null>(null)
+  const [comparing, setComparing] = useState(false)
+  // The post's updatedAt that what is in the form was written over.
+  const seen = useRef(data.post?.updatedAt)
   const [ready, setReady] = useState(false)
   const [testTo, setTestTo] = useState('')
   const [newTag, setNewTag] = useState('')
@@ -418,12 +457,12 @@ export function Editor({ data }: { data: EditorData }) {
   }, [])
 
   // A copy kept in this browser, offered back when it differs from the
-  // server's and is newer than the server's last change.
+  // server's.
   const key = draftKey(saved?.id)
   useEffect(() => {
     const copy = readDraft<Fields>(draftKey(data.post?.id))
     const fresh = copy && { ...copy, fields: { ...EMPTY, ...copy.fields } }
-    if (fresh && !same(fresh.fields, fieldsOf(data.post)) && (!data.post || fresh.at > Date.parse(data.post.updatedAt))) setKept(fresh)
+    if (fresh && !same(fresh.fields, fieldsOf(data.post)) && !(data.post && isSaved(fresh.fields, data.post))) setKept(fresh)
     else holding.current = false
   }, [])
 
@@ -431,14 +470,21 @@ export function Editor({ data }: { data: EditorData }) {
   useEffect(() => {
     if (holding.current) return
     if (same(fields, baseline)) clearDraft(key)
-    else writeDraft(key, fields)
+    else writeDraft(key, fields, seen.current)
   }, [fields, baseline, key, kept])
+
+  /// Whether the post was saved somewhere else after [copy] was written.
+  const isBehind = (copy: Draft<Fields>) => !!data.post && (copy.over ? copy.over !== data.post.updatedAt : copy.at <= Date.parse(data.post.updatedAt))
 
   function restore() {
     if (!kept) return
     holding.current = false
     setKept(null)
-    setFields(kept.fields)
+    // Saving it is then refused, and both are shown. The date is the post's:
+    // its own may be from before the post was published.
+    const behind = isBehind(kept)
+    if (behind) seen.current = kept.over ?? NEVER
+    setFields(behind ? { ...kept.fields, date: baseline.date } : kept.fields)
     if (body.current) cm.current?.setBody(body.current, kept.fields.content)
   }
 
@@ -601,6 +647,8 @@ export function Editor({ data }: { data: EditorData }) {
   /// edited while the server was answering, which then stays unsaved.
   function accept(post: EditorPost, sent?: Fields) {
     const fresh = fieldsOf(post)
+    seen.current = post.updatedAt
+    setTheirs(null)
     setSaved(post)
     setBaseline(fresh)
     if (!sent || same(current.current, sent)) {
@@ -635,13 +683,52 @@ export function Editor({ data }: { data: EditorData }) {
   async function persist(): Promise<EditorPost | null> {
     if (saved && same(current.current, baseline)) return saved
     const sent = current.current
-    const out = await savePostFn({ data: saveInput(sent, baseline, saved?.id) })
+    const out = await savePostFn({ data: saveInput(sent, baseline, saved?.id, saved ? seen.current : undefined) })
     if (!out.ok) {
-      setMessage({ kind: 'error', text: out.error })
+      if (out.current && isSaved(sent, out.current)) {
+        // This editor's own save, whose answer never came.
+        accept(out.current, sent)
+        return out.current
+      }
+      if (out.current) setTheirs(out.current)
+      else setMessage({ kind: 'error', text: out.error })
       return null
     }
     accept(out.value, sent)
     return out.value
+  }
+
+  /// Saved somewhere else meanwhile: what is here becomes a draft of its
+  /// own, and the post is left as it was saved.
+  async function keepBoth() {
+    if (!saved || busy) return
+    setBusy('copy')
+    setMessage(null)
+    try {
+      const copy = check(await saveCopyFn({ data: saveInput(current.current, baseline, undefined, undefined) }))
+      if (!copy) return
+      leaving.current = true
+      clearDraft(draftKey(saved.id))
+      window.location.href = adminLinks.edit(copy.id)
+    } catch (error) {
+      setMessage({ kind: 'error', text: reason(error) })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /// The one saved somewhere else, in place of what is here.
+  function useTheirs() {
+    if (theirs && window.confirm('Use the saved version? What you changed here is dropped.')) accept(theirs)
+  }
+
+  /// What is here, saved over it. It stays in the post's versions.
+  function replaceTheirs() {
+    if (!theirs || busy) return
+    if (!window.confirm(`Save yours over it? ${theirs.published ? 'Readers see it at once. ' : ''}The other one stays in the post’s versions.`)) return
+    seen.current = theirs.updatedAt
+    setTheirs(null)
+    void run('save', null, 'Saved')
   }
 
   /// Saves, then does [action] to the saved post and says [done].
@@ -888,6 +975,11 @@ export function Editor({ data }: { data: EditorData }) {
       View
     </a>
   )
+  const versionsLink = saved && (
+    <a className="btn btn--gray" href={adminLinks.versions(saved.id)} title={VERSIONS_TITLE}>
+      Versions
+    </a>
+  )
   const deleteButton = saved && (
     <button type="button" className="btn btn--danger" disabled={!can} onClick={remove}>
       Delete
@@ -948,6 +1040,11 @@ export function Editor({ data }: { data: EditorData }) {
             <div className="editor__title-top">
               <label htmlFor="i-title">Title</label>
               {pill}
+              {saved && (
+                <a href={adminLinks.versions(saved.id)} className="editor__back" title={VERSIONS_TITLE}>
+                  Versions
+                </a>
+              )}
               <a href={adminLinks.drafts} className="editor__back">
                 <Ico name="back" />
                 All posts
@@ -958,7 +1055,10 @@ export function Editor({ data }: { data: EditorData }) {
 
           {kept && (
             <div className="notice notice--info editor__kept" role="status">
-              <p>This browser kept changes from {keptAt(kept.at)} that were not saved. Restore or discard them to go on writing.</p>
+              <p>
+                This browser kept changes from {keptAt(kept.at)} that were not saved. Restore or discard them to go on writing.
+                {isBehind(kept) && ' The post was saved somewhere else since; saving these shows you both first.'}
+              </p>
               <div>
                 <button type="button" className="btn btn--sm" onClick={restore}>
                   Restore
@@ -967,6 +1067,27 @@ export function Editor({ data }: { data: EditorData }) {
                   Discard
                 </button>
               </div>
+            </div>
+          )}
+
+          {theirs && (
+            <div className="notice notice--warning editor__kept editor__theirs" role="alert">
+              <p>This post was saved somewhere else on {keptAt(Date.parse(theirs.updatedAt))}, after you opened it. Yours is not saved, and nothing of it is lost.</p>
+              <div>
+                <button type="button" className="btn btn--sm btn--gray" aria-expanded={comparing} onClick={() => setComparing(!comparing)}>
+                  {comparing ? 'Hide' : 'Compare'}
+                </button>
+                <button type="button" className="btn btn--sm" disabled={!can} title="Yours becomes a new draft" onClick={keepBoth}>
+                  Keep both
+                </button>
+                <button type="button" className="btn btn--sm btn--gray" disabled={!can} onClick={useTheirs}>
+                  Use the saved one…
+                </button>
+                <button type="button" className="btn btn--sm btn--gray" disabled={!can} onClick={replaceTheirs}>
+                  Save mine over it…
+                </button>
+              </div>
+              {comparing && <Comparison compared={compare(theirs, saying(fields))} removed="In the saved one" added="In yours" />}
             </div>
           )}
 
@@ -1101,6 +1222,7 @@ export function Editor({ data }: { data: EditorData }) {
               {saved && (
                 <div className="editor__sheet-actions">
                   {viewLink}
+                  {versionsLink}
                   {listButton}
                   {deleteButton}
                 </div>

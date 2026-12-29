@@ -1,0 +1,16 @@
+[
+  { "name": "the same", "from": "One.\n\nTwo.", "to": "One.\n\nTwo.", "rows": ["skipped 3"] },
+  { "name": "a word", "from": "I built it out of lumber.", "to": "I built it out of steel.", "rows": ["changed I built it out of [-lumber-]{+steel+}."] },
+  { "name": "a line in, a line out", "from": "One.\n\nTwo.", "to": "One.\n\nThree, which is something else entirely.\n\nTwo.", "rows": ["same One.", "same ", "added Three, which is something else entirely.", "added ", "same Two."] },
+  { "name": "another line altogether", "from": "The quick brown fox", "to": "Seven bridges in Konigsberg", "rows": ["removed The quick brown fox", "added Seven bridges in Konigsberg"] },
+  { "name": "everything gone", "from": "One.\nTwo.", "to": "", "rows": ["removed One.", "added ", "removed Two."] },
+  {
+    "name": "long runs of the same left out",
+    "from": "a\nb\nc\nd\ne\nf\ng\nh",
+    "to": "a\nb\nc\nd\ne\nf\ng\nh\ni",
+    "rows": ["skipped 6", "same g", "same h", "added i"]
+  },
+  { "name": "a widget's setting", "from": "```widget hello@1\ncount: 3\n```", "to": "```widget hello@1\ncount: 12\n```", "rows": ["same ```widget hello@1", "changed count: [-3-]{+12+}", "same ```"] },
+  { "name": "letters past ASCII", "from": "Un café très noir 👩‍🍳", "to": "Un café très blanc 👩‍🍳", "rows": ["changed Un café très [-noir-]{+blanc+} 👩‍🍳"] },
+  { "name": "moved", "from": "One.\nTwo.\nThree.", "to": "Two.\nThree.\nOne.", "rows": ["removed One.", "same Two.", "same Three.", "added One."] }
+]

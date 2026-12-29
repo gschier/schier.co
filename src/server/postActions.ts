@@ -10,11 +10,16 @@
 // published post keeps its slug, since links point at it. Unlike Go,
 // publishing sets the post's date to now (BRIEF.md, Newsletter), so a new
 // post can go to the newsletter, which only sends posts from the last day.
+//
+// Everything that changes a post does it through here, and says who is
+// asking: each save and the version it makes (src/server/postHistory.ts) are
+// one transaction.
 
 import type { BlogPost, Prisma } from '#/generated/prisma/client'
 import { db, newId } from '#/server/db'
 import { renderMarkdown, summarize, widgetInfos } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
+import { captureBefore, planRestore, record, type By, type RevisionAction, type Tx } from '#/server/postHistory'
 import { publishProblem } from '#/server/widgets'
 
 /// A refusal meant for the person or agent asking: a duplicate slug, a post
@@ -30,6 +35,16 @@ export class PostActionError extends Error {
 
 /// Whether [error] is a refusal (PostActionError) rather than a fault.
 export const isRefusal = (error: unknown): error is PostActionError => (error as { refusal?: unknown } | null)?.refusal === true
+
+/// The refusal of a save made from a reading of the post that is no longer
+/// how it is, with the post as it is now.
+export class StalePostError extends PostActionError {
+  readonly current: BlogPost
+  constructor(current: BlogPost, seen: Date) {
+    super(`"${current.slug}" has changed since ${seen.toISOString()}; get it again before saving`)
+    this.current = current
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Titles, slugs and tags as the Go site made them.
@@ -146,8 +161,8 @@ export async function getPost(slugOrId: string): Promise<BlogPost> {
   return post
 }
 
-async function refuseTakenSlug(slug: string, exceptId?: string) {
-  const other = await db.blogPost.findUnique({ where: { slug }, select: { id: true, title: true } })
+async function refuseTakenSlug(tx: Tx, slug: string, exceptId?: string) {
+  const other = await tx.blogPost.findUnique({ where: { slug }, select: { id: true, title: true } })
   if (other && other.id !== exceptId) throw new PostActionError(`Another post already has the slug "${slug}" ("${other.title}", ${other.id}); choose another slug`)
 }
 
@@ -200,35 +215,71 @@ async function author(): Promise<string | null> {
   return user?.id ?? null
 }
 
+/// Room for a long post on a busy database; Prisma's own limits are shorter.
+const SAVING = { maxWait: 10_000, timeout: 20_000 }
+
+/// Changes the post [slugOrId] as [edit] says and keeps the version that
+/// makes, both or neither. One save at a time for each post, and [edit] is
+/// given the post as the save before left it; it may refuse by throwing, or
+/// give null to leave the post as it is. With [seen], a post saved since is
+/// refused before anything else (StalePostError).
+async function save(
+  slugOrId: string,
+  by: By,
+  action: RevisionAction,
+  edit: (post: BlogPost, tx: Tx) => Promise<Prisma.BlogPostUpdateInput | null> | Prisma.BlogPostUpdateInput | null,
+  { seen, restored }: { seen?: Date; restored?: number } = {},
+): Promise<BlogPost> {
+  const { id } = await getPost(slugOrId)
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM blog_posts WHERE id = ${id} FOR UPDATE`
+    const post = await tx.blogPost.findUnique({ where: { id } })
+    if (!post) throw new PostActionError(`No post has the slug or id "${slugOrId}"`)
+    if (seen && seen.getTime() !== post.updatedAt.getTime()) throw new StalePostError(post, seen)
+    const data = await edit(post, tx)
+    if (!data) return post
+    await captureBefore(tx, post)
+    // Never the same moment as the save before, which is what tells two
+    // readings of a post apart.
+    const updatedAt = new Date(Math.max(Date.now(), post.updatedAt.getTime() + 1))
+    const saved = await tx.blogPost.update({ where: { id }, data: { ...data, updatedAt } })
+    await record(tx, saved, action, by, restored)
+    return saved
+  }, SAVING)
+}
+
 /// Creates a draft. Its slug is [fields.slug], or made from the title when
 /// that is empty; a slug another post has is refused.
-export async function createPost(fields: PostFields): Promise<BlogPost> {
+export async function createPost(fields: PostFields, by: By): Promise<BlogPost> {
   const title = capitalizeTitle(fields.title ?? '')
   const slug = fields.slug?.trim() || slugify(title)
   if (!slug) throw new PostActionError('A post needs a title or a slug')
   checkSlug(slug)
   if (fields.stage !== undefined) checkStage(fields.stage)
-  await refuseTakenSlug(slug)
   const now = new Date()
+  const data = {
+    id: newId('pst_'),
+    userId: await author(),
+    slug,
+    title,
+    content: lineEndings(fields.content ?? ''),
+    image: fields.image?.trim() ?? '',
+    summary: fields.summary ?? '',
+    tags: cleanTags(fields.tags ?? []),
+    date: fields.date !== undefined ? toDate(fields.date) : now,
+    editedAt: now,
+    stage: fields.stage ?? 0,
+    unlisted: fields.unlisted ?? false,
+    published: false,
+  }
   let post: BlogPost
   try {
-    post = await db.blogPost.create({
-      data: {
-        id: newId('pst_'),
-        userId: await author(),
-        slug,
-        title,
-        content: lineEndings(fields.content ?? ''),
-        image: fields.image?.trim() ?? '',
-        summary: fields.summary ?? '',
-        tags: cleanTags(fields.tags ?? []),
-        date: fields.date !== undefined ? toDate(fields.date) : now,
-        editedAt: now,
-        stage: fields.stage ?? 0,
-        unlisted: fields.unlisted ?? false,
-        published: false,
-      },
-    })
+    post = await db.$transaction(async (tx) => {
+      await refuseTakenSlug(tx, slug)
+      const made = await tx.blogPost.create({ data })
+      await record(tx, made, 'create', by)
+      return made
+    }, SAVING)
   } catch (error) {
     slugRace(error, slug)
   }
@@ -236,11 +287,13 @@ export async function createPost(fields: PostFields): Promise<BlogPost> {
 }
 
 /// [post], once what its body shows is in its media tray
-/// (src/server/postMedia.ts). The save is done by then, so a failure here is
-/// logged, not the save's; the tray is filled again when it is next listed.
-async function withTray(post: BlogPost): Promise<BlogPost> {
+/// (src/server/postMedia.ts), and what a restored version had ([more], by
+/// storage key). The save is done by then, so a failure here is logged, not
+/// the save's; the tray is filled again when it is next listed.
+async function withTray(post: BlogPost, more: string[] = []): Promise<BlogPost> {
   try {
-    const { attachBody } = await import('#/server/postMedia')
+    const { attachBody, attachMedia } = await import('#/server/postMedia')
+    await attachMedia(post.id, more)
     await attachBody(post.id, post.content)
   } catch (error) {
     console.error(`posts: attaching ${post.slug}'s media to its tray failed:`, error)
@@ -255,56 +308,92 @@ async function withTray(post: BlogPost): Promise<BlogPost> {
 /// would be (see publishPost). With [expectedUpdatedAt], the post's
 /// updatedAt as the caller last saw it, a post saved by anyone since is
 /// refused and left as it is.
-export async function updatePost(slugOrId: string, fields: PostFields, expectedUpdatedAt?: string): Promise<BlogPost> {
-  const post = await getPost(slugOrId)
+export async function updatePost(slugOrId: string, fields: PostFields, by: By, expectedUpdatedAt?: string): Promise<BlogPost> {
   const seen = expectedUpdatedAt === undefined ? undefined : toDate(expectedUpdatedAt)
-  const data: Prisma.BlogPostUpdateInput = {}
+  let wanted = ''
+  let hasNewContent = false
+  const edit = async (post: BlogPost, tx: Tx) => {
+    const data: Prisma.BlogPostUpdateInput = {}
 
-  const title = fields.title !== undefined ? capitalizeTitle(fields.title) : post.title
-  if (fields.title !== undefined) data.title = title
+    const title = fields.title !== undefined ? capitalizeTitle(fields.title) : post.title
+    if (fields.title !== undefined) data.title = title
 
-  if (fields.slug !== undefined) {
-    const slug = fields.slug.trim() || (post.published ? post.slug : slugify(title))
-    if (!slug) throw new PostActionError('A post needs a title or a slug')
-    if (slug !== post.slug) {
-      if (post.published) throw new PostActionError(`"${post.slug}" is published, so its slug cannot change; unpublish it first`)
-      checkSlug(slug)
-      await refuseTakenSlug(slug, post.id)
-      data.slug = slug
+    if (fields.slug !== undefined) {
+      const slug = fields.slug.trim() || (post.published ? post.slug : slugify(title))
+      if (!slug) throw new PostActionError('A post needs a title or a slug')
+      if (slug !== post.slug) {
+        if (post.published) throw new PostActionError(`"${post.slug}" is published, so its slug cannot change; unpublish it first`)
+        checkSlug(slug)
+        await refuseTakenSlug(tx, slug, post.id)
+        data.slug = wanted = slug
+      }
     }
-  }
 
-  if (fields.content !== undefined) {
-    const content = lineEndings(fields.content)
-    if (content !== post.content) {
-      // A published post's readers get what is saved, so its widgets are
-      // held to what publishing asks of them; a draft's are not, yet.
-      const widgets = post.published ? publishProblem(widgetInfos(content)) : null
-      if (widgets) throw new PostActionError(`"${post.slug}" is published, so this cannot be saved yet. ${widgets}`)
-      data.content = content
-      data.editedAt = new Date()
+    if (fields.content !== undefined) {
+      const content = lineEndings(fields.content)
+      if (content !== post.content) {
+        // A published post's readers get what is saved, so its widgets are
+        // held to what publishing asks of them; a draft's are not, yet.
+        const widgets = post.published ? publishProblem(widgetInfos(content)) : null
+        if (widgets) throw new PostActionError(`"${post.slug}" is published, so this cannot be saved yet. ${widgets}`)
+        data.content = content
+        data.editedAt = new Date()
+        hasNewContent = true
+      }
     }
+    if (fields.tags !== undefined) data.tags = cleanTags(fields.tags)
+    if (fields.image !== undefined) data.image = fields.image.trim()
+    if (fields.summary !== undefined) data.summary = fields.summary
+    if (fields.stage !== undefined) {
+      checkStage(fields.stage)
+      data.stage = fields.stage
+    }
+    if (fields.unlisted !== undefined) data.unlisted = fields.unlisted
+    if (fields.date !== undefined) data.date = toDate(fields.date)
+    else if (!post.published) data.date = new Date()
+    return data
   }
-  if (fields.tags !== undefined) data.tags = cleanTags(fields.tags)
-  if (fields.image !== undefined) data.image = fields.image.trim()
-  if (fields.summary !== undefined) data.summary = fields.summary
-  if (fields.stage !== undefined) {
-    checkStage(fields.stage)
-    data.stage = fields.stage
-  }
-  if (fields.unlisted !== undefined) data.unlisted = fields.unlisted
-  if (fields.date !== undefined) data.date = toDate(fields.date)
-  else if (!post.published) data.date = new Date()
 
   let saved: BlogPost
   try {
-    // Checked by the write itself, so a save between the two is not missed.
-    saved = await db.blogPost.update({ where: { id: post.id, ...(seen && { updatedAt: seen }) }, data })
+    saved = await save(slugOrId, by, 'update', edit, { seen })
   } catch (error) {
-    if (seen && (error as { code?: string } | null)?.code === 'P2025') throw new PostActionError(`"${post.slug}" has changed since ${seen.toISOString()}; get it again before saving`)
-    slugRace(error, String(data.slug ?? post.slug))
+    slugRace(error, wanted)
   }
-  return data.content !== undefined ? withTray(saved) : saved
+  return hasNewContent ? withTray(saved) : saved
+}
+
+/// Brings the version [number] of the post [slugOrId] back, as a save of its
+/// own, so what it replaces is the version before it. What comes back and
+/// what stays as it is now are planRestore's to say; it never publishes,
+/// unpublishes, moves a published post or emails anyone. Refused when the
+/// post has been saved since [expectedUpdatedAt], unless it already says
+/// what was asked for: that is this same call, asked again.
+export async function restorePost(slugOrId: string, number: number, by: By, expectedUpdatedAt: string): Promise<BlogPost> {
+  const seen = toDate(expectedUpdatedAt)
+  let slug = ''
+  let media: string[] = []
+  const edit = async (post: BlogPost, tx: Tx) => {
+    const revision = await tx.postRevision.findUnique({ where: { postId_number: { postId: post.id, number } } })
+    if (!revision) throw new PostActionError(`"${post.slug}" has no version ${number}`)
+    const { plan, data } = await planRestore(tx, post, revision)
+    if (!plan.changes.length) return null
+    if (seen.getTime() !== post.updatedAt.getTime()) throw new StalePostError(post, seen)
+    if (plan.problem) throw new PostActionError(plan.problem)
+    slug = revision.slug
+    media = revision.media
+    const now = new Date()
+    if (data.content !== undefined) data.editedAt = now
+    if (!post.published) data.date = now
+    return data
+  }
+  let saved: BlogPost
+  try {
+    saved = await save(slugOrId, by, 'restore', edit, { restored: number })
+  } catch (error) {
+    slugRace(error, slug)
+  }
+  return withTray(saved, media)
 }
 
 /// Publishes the post [slugOrId] and dates it now, so it is new on the blog
@@ -312,33 +401,31 @@ export async function updatePost(slugOrId: string, fields: PostFields, expectedU
 /// as it is, date included. A post pinning a widget production does not
 /// have (a local {name}@dev build, or a version not in
 /// widgets/manifest.json) is refused, so readers never get a broken widget.
-export async function publishPost(slugOrId: string): Promise<BlogPost> {
-  const post = await getPost(slugOrId)
-  if (post.published) return post
-  if (!post.title.trim()) throw new PostActionError(`"${post.slug}" has no title; give it one before publishing`)
-  if (!post.content.trim()) throw new PostActionError(`"${post.slug}" has no content; write something before publishing`)
-  const widgets = publishProblem(widgetInfos(post.content))
-  if (widgets) throw new PostActionError(`"${post.slug}" cannot be published yet. ${widgets}`)
-  return db.blogPost.update({ where: { id: post.id }, data: { published: true, date: new Date() } })
+export function publishPost(slugOrId: string, by: By): Promise<BlogPost> {
+  return save(slugOrId, by, 'publish', (post) => {
+    if (post.published) return null
+    if (!post.title.trim()) throw new PostActionError(`"${post.slug}" has no title; give it one before publishing`)
+    if (!post.content.trim()) throw new PostActionError(`"${post.slug}" has no content; write something before publishing`)
+    const widgets = publishProblem(widgetInfos(post.content))
+    if (widgets) throw new PostActionError(`"${post.slug}" cannot be published yet. ${widgets}`)
+    return { published: true, date: new Date() }
+  })
 }
 
 /// Makes the post [slugOrId] a draft again: gone from the site until it is
 /// published once more.
-export async function unpublishPost(slugOrId: string): Promise<BlogPost> {
-  const post = await getPost(slugOrId)
-  if (!post.published) return post
-  return db.blogPost.update({ where: { id: post.id }, data: { published: false } })
+export function unpublishPost(slugOrId: string, by: By): Promise<BlogPost> {
+  return save(slugOrId, by, 'unpublish', (post) => (post.published ? { published: false } : null))
 }
 
 /// Unlists the post [slugOrId] (still at its URL, out of lists, feeds and
 /// search), or lists it again with [unlisted] false.
-export async function setUnlisted(slugOrId: string, unlisted: boolean): Promise<BlogPost> {
-  const post = await getPost(slugOrId)
-  if (post.unlisted === unlisted) return post
-  return db.blogPost.update({ where: { id: post.id }, data: { unlisted } })
+export function setUnlisted(slugOrId: string, unlisted: boolean, by: By): Promise<BlogPost> {
+  return save(slugOrId, by, unlisted ? 'unlist' : 'list', (post) => (post.unlisted === unlisted ? null : { unlisted }))
 }
 
-/// Deletes the post [slugOrId] for good, returning it as it was.
+/// Deletes the post [slugOrId] for good, its versions with it, returning it
+/// as it was.
 export async function deletePost(slugOrId: string): Promise<BlogPost> {
   const post = await getPost(slugOrId)
   await db.blogPost.delete({ where: { id: post.id } })

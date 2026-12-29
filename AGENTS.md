@@ -71,6 +71,9 @@ guess. Decisions are Greg's.
   server, the build or `npm run generate-routes`; committed) and
   `src/generated` (by `prisma generate`, which `npm run db:migrate` and
   the build run; ignored).
+- Everything that changes a post goes through `src/server/postActions.ts`,
+  which keeps a version of it in the same transaction
+  (`src/server/postHistory.ts`). Never write to `blog_posts` past it.
 - The tables are the Go site's, mapped in `prisma/schema.prisma`. The
   baseline migration matches production exactly, where it is marked
   applied rather than run; a schema change is a new migration.

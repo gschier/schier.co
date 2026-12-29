@@ -10,11 +10,15 @@ import {
   preview,
   publish,
   remove,
+  restoreVersion,
+  saveCopy,
   savePost,
   sendNewsletter,
   setListed,
   unpublish,
+  versionsData,
   type SaveInput,
+  type VersionsInput,
 } from '#/server/editor'
 
 // The admin pages' server functions, each a call into src/server/editor.ts,
@@ -30,6 +34,19 @@ export const getEditor = createServerFn({ method: 'GET' })
 export const savePostFn = createServerFn({ method: 'POST' })
   .validator((input: SaveInput) => input)
   .handler(({ data }) => savePost(data))
+
+export const saveCopyFn = createServerFn({ method: 'POST' })
+  .validator((input: SaveInput) => input)
+  .handler(({ data }) => saveCopy(data))
+
+/// A post's saved versions; the site's 404 as getEditor's.
+export const getVersions = createServerFn({ method: 'GET' })
+  .validator((input: VersionsInput) => input)
+  .handler(async ({ data }) => (await versionsData(data)) ?? notFoundData())
+
+export const restoreVersionFn = createServerFn({ method: 'POST' })
+  .validator((input: { id: string; version: number; expectedUpdatedAt: string }) => input)
+  .handler(({ data }) => restoreVersion(data))
 
 export const publishFn = createServerFn({ method: 'POST' })
   .validator((id: string) => id)

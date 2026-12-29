@@ -13,6 +13,7 @@ import {
   listPosts,
   publishPost,
   renderPreview,
+  restorePost,
   setUnlisted,
   unpublishPost,
   updatePost,
@@ -20,6 +21,7 @@ import {
 } from '#/server/postActions'
 import { BusyError } from '#/server/images'
 import type { Access } from '#/server/oauth'
+import { getRevision, listRevisions, type By } from '#/server/postHistory'
 import { uploadImage, UploadRefusal } from '#/server/uploads'
 import { fenceText, latest } from '#/lib/widgets'
 import { catalog } from '#/server/widgets'
@@ -27,7 +29,8 @@ import { catalog } from '#/server/widgets'
 // The admin MCP (BRIEF.md, Admin and auth): drafting, editing and
 // publishing posts, images and videos and the media kept with each post
 // (BRIEF.md, Gallery, media tray and large view), the widgets a post can
-// embed (BRIEF.md, Widgets), and sending a post to the newsletter, for
+// embed (BRIEF.md, Widgets), a post's saved versions (BRIEF.md, Saves and
+// versions), and sending a post to the newsletter, for
 // agents and later a mobile companion. Served at /mcp (src/routes/mcp.ts)
 // behind the MCP_TOKEN bearer or an app's access token. Every tool answers
 // in JSON text; what it refuses (a duplicate slug, a post that does not
@@ -89,6 +92,7 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 /// access token rather than MCP_TOKEN.
 export function createAdminServer(access: Access | null = null): McpServer {
   const server = reported(new McpServer({ name: 'schier-co-admin', version: '0.1.0' }))
+  const by: By = { source: 'mcp', client: access?.client }
 
   server.registerTool(
     'list_posts',
@@ -130,7 +134,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
         'Create a post as an unpublished draft. Give a title (the slug is made from it, as in "My New Post" to my-new-post) or a slug. A slug another post has is refused. Returns the new post; publish it with publish_post.',
       inputSchema: FIELDS,
     },
-    async (fields) => text(await createPost(fields as PostFields)),
+    async (fields) => text(await createPost(fields as PostFields, by)),
   )
 
   server.registerTool(
@@ -147,7 +151,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
         expectedUpdatedAt: z.string().max(100).optional().describe('The post\'s updatedAt as you last read it, exactly as get_post or a save returned it, so that nothing written since is overwritten'),
       },
     },
-    async ({ post, expectedUpdatedAt, ...fields }) => text(await updatePost(post, fields as PostFields, expectedUpdatedAt)),
+    async ({ post, expectedUpdatedAt, ...fields }) => text(await updatePost(post, fields as PostFields, by, expectedUpdatedAt)),
   )
 
   server.registerTool(
@@ -161,7 +165,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
         'Publish a draft: it appears on the blog at /blog/{slug}, in lists and the feed (unless unlisted), dated now so it is new and can go to the newsletter with send_newsletter (which only sends posts dated in the last day). A post with no title or no content is refused, and so is one whose widget fences pin a local {name}@dev build or a version list_widgets does not have. A post already published is left as it is, date included. Does not email anyone.',
       inputSchema: { post: POST },
     },
-    async ({ post }) => text(await publishPost(post)),
+    async ({ post }) => text(await publishPost(post, by)),
   )
 
   server.registerTool(
@@ -172,7 +176,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       description: 'Make a published post a draft again: gone from the site, its lists and feed until it is published again. Its date and content are kept.',
       inputSchema: { post: POST },
     },
-    async ({ post }) => text(await unpublishPost(post)),
+    async ({ post }) => text(await unpublishPost(post, by)),
   )
 
   server.registerTool(
@@ -184,7 +188,59 @@ export function createAdminServer(access: Access | null = null): McpServer {
         'Unlist a post (unlisted true, the default): still at /blog/{slug} for whoever has the link, but left out of the blog\'s lists, tags, search and feed. unlisted false lists it again.',
       inputSchema: { post: POST, unlisted: z.boolean().default(true) },
     },
-    async ({ post, unlisted }) => text(await setUnlisted(post, unlisted)),
+    async ({ post, unlisted }) => text(await setUnlisted(post, unlisted, by)),
+  )
+
+  const VERSION = z.number().int().min(1).describe('The version\'s number (revision), from list_revisions')
+
+  server.registerTool(
+    'list_revisions',
+    {
+      title: 'List a post\'s versions',
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      description:
+        'The saved versions of a post, newest first, without their content. Every save makes one, from the web editor, an app or this MCP: revision (its number, 1 being the first), savedAt, action (create, update, publish, unpublish, unlist, list or restore; baseline for a post as it was found, saved before versions were kept or past them), source (web or mcp) and client (the app\'s own name for itself), restored (the version a restore brought back), changed (the fields it changed), and its title, slug, published and unlisted. total counts them all. The newest is the post as it is now. Use get_revision for one\'s content.',
+      inputSchema: {
+        post: POST,
+        limit: z.number().int().min(1).max(200).default(50),
+        before: z.number().int().min(1).optional().describe('Only versions numbered below this, for the next page'),
+      },
+    },
+    async ({ post, limit, before }) => text(await listRevisions((await getPost(post)).id, { limit, before })),
+  )
+
+  server.registerTool(
+    'get_revision',
+    {
+      title: 'Get a version of a post',
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      description:
+        'One saved version of a post in full: what list_revisions gives, its markdown content exactly as it was, summary, tags, image, date, editedAt, stage, the media it had (paths) and the widgets it embeds ({name}@{version}). restore says what restore_revision would do now: changes (the fields that would change), keeps (what would stay as it is, and why), problem (why it would be refused, or null) and the expectedUpdatedAt to give it.',
+      inputSchema: { post: POST, revision: VERSION },
+    },
+    async ({ post: slugOrId, revision }) => {
+      const post = await getPost(slugOrId)
+      const found = await getRevision(post, revision)
+      if (!found) throw new PostActionError(`"${post.slug}" has no version ${revision}`)
+      return text(found)
+    },
+  )
+
+  server.registerTool(
+    'restore_revision',
+    {
+      title: 'Restore a version of a post',
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      _meta: ASK_FIRST,
+      description:
+        'Make a post say what a saved version of it said: title, content, summary, tags, image and stage, and for a draft its slug (unless another post has it now) and unlisted too. Look at get_revision first for what would change. It is saved as a new version, so nothing is lost and it can be undone by restoring the one before. For a published post readers see it at once; it never publishes, unpublishes, dates, moves or emails anything. Refused when the post was saved since expectedUpdatedAt, and for a published post when publish_post would refuse the version. Returns the post as saved.',
+      inputSchema: {
+        post: POST,
+        revision: VERSION,
+        expectedUpdatedAt: z.string().max(100).describe('The post\'s updatedAt as you last read it, from get_revision\'s restore or get_post, so that nothing written since is replaced unseen'),
+      },
+    },
+    async ({ post, revision, expectedUpdatedAt }) => text(await restorePost(post, revision, by, expectedUpdatedAt)),
   )
 
   server.registerTool(
@@ -194,7 +250,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       _meta: ASK_FIRST,
       description:
-        'Delete a post for good, draft or published, with its counters. There is no undo: to take a post off the site and keep it, use unpublish_post. Returns the post as it was, content included.',
+        'Delete a post for good, draft or published, with its counters and every saved version. There is no undo: to take a post off the site and keep it, use unpublish_post. Returns the post as it was, content included.',
       inputSchema: { post: POST },
     },
     async ({ post }) => text({ deleted: await deletePost(post) }),

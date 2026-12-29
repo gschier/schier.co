@@ -29,7 +29,7 @@ test('the migrations make the ten tables, and Prisma sees nothing to change', as
   )
   assert.deepEqual(
     tables.map((t) => t.table_name),
-    ['blog_posts', 'media', 'newsletter_sends', 'newsletter_signups', 'newsletter_subscribers', 'oauth_clients', 'oauth_grants', 'post_media','sessions', 'users'],
+    ['blog_posts', 'media', 'newsletter_sends', 'newsletter_signups', 'newsletter_subscribers', 'oauth_clients', 'oauth_grants', 'post_media', 'post_revisions', 'sessions', 'users'],
   )
   const [tags] = await s.rows<{ data_type: string; column_default: string }>(
     `SELECT data_type, column_default FROM information_schema.columns WHERE table_name = 'blog_posts' AND column_name = 'tags'`,

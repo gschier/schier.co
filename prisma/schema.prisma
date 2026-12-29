@@ -39,6 +39,7 @@ model BlogPost {
   summary    String   @default("")
   user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   media      PostMedia[]
+  revisions  PostRevision[]
 
   @@map("blog_posts")
 }
@@ -232,4 +233,45 @@ model PostMedia {
 
   @@id([postId, key])
   @@map("post_media")
+}
+
+/// One saved version of a post, exactly as it was (BRIEF.md, Saves and
+/// versions): written in the same transaction as the save that made it
+/// (src/server/postHistory.ts), never changed after, and never public. It
+/// goes when its post is deleted.
+model PostRevision {
+  postId   String   @map("post_id") @db.VarChar(25)
+  /// 1 for the post's first, then one more for each save.
+  number   Int
+  /// The post's updated_at in this version, so when it was saved.
+  savedAt  DateTime @map("saved_at")
+  /// create, update, publish, unpublish, unlist, list or restore; baseline
+  /// for a post as it was found, saved before history began or past it.
+  action   String
+  /// What saved it: web, mcp, or empty when that is not known.
+  source   String   @default("")
+  /// The app that saved it over the MCP, by the name it gave itself; empty
+  /// for MCP_TOKEN and the web.
+  client   String   @default("")
+  /// For a restore, the version it brought back.
+  restored Int?
+  /// What it changed from the version before it: title, content and so on.
+  changed  String[] @default([])
+  slug      String
+  title     String
+  content   String
+  summary   String
+  image     String
+  tags      String[] @default([])
+  date      DateTime
+  editedAt  DateTime @map("edited_at")
+  stage     Int
+  published Boolean
+  unlisted  Boolean
+  /// What was in the post's media tray, by storage key.
+  media     String[] @default([])
+  post      BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([postId, number])
+  @@map("post_revisions")
 }

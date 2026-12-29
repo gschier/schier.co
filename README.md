@@ -18,6 +18,10 @@ The admin pages are under `/admin`, after signing in at `/login` with a
 user from the local database. `/register` makes one while
 `REGISTRATION=enable`.
 
+Every save of a post is kept as a version, to compare and go back to:
+Versions in the editor, `/admin/versions/{id}`, or in the app. They are in
+`post_revisions`, and only a post's deletion deletes them.
+
 ## Connecting an app to the MCP
 
 Add `https://schier.co/mcp` to the app (in Claude Code,

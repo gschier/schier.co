@@ -2354,6 +2354,189 @@ form input#i-title {
   gap: 0.5rem;
 }
 
+.editor__theirs > div:not(.diff) {
+  flex-wrap: wrap;
+}
+
+.editor__theirs .diff {
+  display: block;
+  flex: 1 1 100%;
+  max-height: 40dvh;
+  overflow-y: auto;
+  border-radius: 0.25rem;
+  background-color: var(--bg);
+  padding: 0.75rem;
+}
+
+/* What differs between two readings of a post
+ * (src/components/editor/versions.tsx): struck out goes, underlined comes,
+ * so it does not hang on colour. */
+.diff {
+  font-size: 0.875rem;
+  line-height: 1.4rem;
+  text-align: left;
+  color: var(--gray-800);
+}
+
+.diff p,
+.diff dl {
+  margin: 0;
+}
+
+.diff del,
+.diff ins {
+  border-radius: 0.15rem;
+  padding: 0 0.1em;
+  color: var(--gray-900);
+}
+
+.diff del {
+  background-color: var(--danger-200);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger-400);
+}
+
+.diff ins {
+  background-color: hsla(var(--hue), 62%, 50%, 0.18);
+  text-decoration: underline;
+  text-decoration-color: var(--primary-300);
+}
+
+.diff__key {
+  font-size: 0.75rem;
+}
+
+.diff__fields {
+  padding-top: 0.75rem;
+}
+
+.diff__fields div {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.diff__fields dt {
+  flex: 0 0 6rem;
+  color: var(--gray-600);
+}
+
+.diff__fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diff__text {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--gray-200);
+  padding-top: 0.75rem;
+}
+
+.diff__text p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff__text .diff__skipped {
+  margin: 0.35rem 0;
+  font-size: 0.75rem;
+  color: var(--gray-500);
+}
+
+/* A post's versions: the list beside the one shown, or over it on a
+ * phone. */
+.container.versions--shown {
+  max-width: 70rem;
+}
+
+.versions__panes {
+  display: grid;
+  gap: 2rem;
+}
+
+.versions--shown .versions__panes {
+  grid-template-columns: 17rem minmax(0, 1fr);
+  align-items: start;
+}
+
+.content .versions__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.content .versions__list li {
+  margin: 0;
+  padding: 0;
+}
+
+/* The newest is first, so the list's own numbers would be wrong. */
+.content .versions__list > li::before {
+  content: none;
+}
+
+.content .versions__list a {
+  display: block;
+  border-width: 0;
+  border-bottom: 1px solid var(--gray-200);
+  padding: 0.55rem 0.6rem;
+  line-height: 1.3rem;
+  color: var(--gray-800);
+}
+
+.content .versions__list a:hover,
+.content .versions__list a[aria-current] {
+  background-color: var(--primary-050);
+}
+
+.versions__did {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.versions__list small {
+  font-size: 0.75rem;
+  color: var(--gray-600);
+}
+
+.versions__pages {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.875rem;
+}
+
+.versions__hint,
+.versions__keeps {
+  font-size: 0.875rem;
+  color: var(--gray-600);
+}
+
+.content .versions__shown h2 {
+  margin-top: 0;
+}
+
+.versions__shown h2 small {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--gray-600);
+}
+
+.versions__shown > .btn,
+.versions__shown > .notice,
+.versions__shown > details {
+  margin-top: 1rem;
+}
+
+@media (max-width: 799px) {
+  .versions--shown .versions__panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .versions--shown .versions__shown {
+    order: -1;
+  }
+}
+
 /* The rest waits, quieter, until Restore or Discard. */
 .editor [inert] {
   opacity: 0.55;
