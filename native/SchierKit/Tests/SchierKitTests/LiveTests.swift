@@ -56,9 +56,7 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
     func library() async throws -> Library {
         let access = try await signIn()
         #expect(access.isLive && access.expires.timeIntervalSinceNow > 29 * 86400)
-        let library = Library(site: site, store: try PostStore(root: .temporaryDirectory.appending(path: "live/\(UUID().uuidString)")), access: MemoryAccessStore(access))
-        library.syncDelay = .milliseconds(50)
-        return library
+        return Library(site: site, store: try PostStore(root: .temporaryDirectory.appending(path: "live/\(UUID().uuidString)")), access: MemoryAccessStore(access))
     }
 
     func until(_ what: String, seconds: Double = 20, _ test: () async throws -> Bool) async throws {
@@ -104,7 +102,9 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
             ])
             $0.details.tags = ["testing"]
         }
-        try await until("saved") { library.records[id]?.standing == .saved }
+        #expect(library.records[id]?.standing == .local)
+        try await library.save(id)
+        #expect(library.records[id]?.standing == .saved)
         let post = try #require(library.records[id]?.link?.post)
         #expect(post.title == "Written on a Phone" && post.slug == "written-on-a-phone" && !post.published)
         #expect(post.content.contains(/!\[A test\]\(\/media\/images\/a\/\d+(-\d+)?\.jpg\)/))
@@ -122,7 +122,8 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
 
         // An edit to it stays here until asked for.
         library.edit(id) { $0.document.blocks[0] = .paragraph(Paragraph(.body, "It still works.")) }
-        library.sync(id)
+        library.close(id)
+        await library.refresh()
         try await Task.sleep(for: .milliseconds(500))
         #expect(try await library.api.post(post.id).content.contains("**works**"))
         try await library.publish(id)
@@ -156,7 +157,7 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         let library = try await library()
         let id = library.newPost()
         library.edit(id) { $0.document = LibraryTests.document("Two Hands", "One.") }
-        try await until("saved") { library.records[id]?.standing == .saved }
+        try await library.save(id)
         let post = library.records[id]!.link!.post
         // Another device, or the web, with the same reading of it.
         var fields = library.records[id]!.fields
@@ -165,9 +166,60 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         fields.content = "Mine.\n"
         await #expect(throws: SiteError.self) { try await library.api.update(post.id, fields, expectedUpdatedAt: post.updatedAt) }
         library.edit(id) { $0.document = LibraryTests.document("Two Hands", "Mine.") }
-        try await until("stopped") { library.records[id]?.standing == .conflict }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(library.records[id]?.standing == .conflict)
         #expect(try await library.api.post(post.id).content == "Theirs.\n")
         try await library.deleteEverywhere(id)
+    }
+
+    /// The site's versions as the app reads them, and one brought back over
+    /// work it had not saved.
+    @Test func versionsAreListedComparedAndRestored() async throws {
+        let library = try await library()
+        await library.refresh()
+        let id = library.newPost()
+        library.edit(id) { $0.document = LibraryTests.document("Many Lives", "The first words of it."); $0.details.tags = ["one"] }
+        try await library.save(id)
+        let post = library.records[id]!.link!.post.id
+        library.edit(id) { $0.document = LibraryTests.document("Many Lives", "The second words of it."); $0.details.tags = [] }
+        try await library.save(id)
+
+        let list = try await library.revisions(post)
+        #expect(list.total == 2 && list.revisions.map(\.revision) == [2, 1])
+        #expect(list.revisions.map(\.whoDidIt) == ["schier.co for iPhone", "schier.co for iPhone"])
+        #expect(list.revisions.map(\.whatItDid) == ["Changed the text and tags", "Created"])
+        #expect(try await library.revisions(post, before: 2).revisions.map(\.revision) == [1])
+        #expect(abs(list.revisions[0].savedAt.timeIntervalSinceNow) < 60)
+
+        library.edit(id) { $0.document = LibraryTests.document("Many Lives", "Never saved.") }
+        let first = try await library.revision(post, 1)
+        #expect(first.content == "The first words of it.\n" && first.restore.changes == ["content", "tags"] && first.restore.problem == nil)
+        try await library.restore(first, of: post)
+        #expect(library.records[id]?.document.plainText == "The first words of it." && library.records[id]?.standing == .saved)
+        #expect(library.records[id]?.details.tags == ["one"])
+        #expect(library.snapshots(id).map(\.document.plainText) == ["Never saved."])
+        #expect(try await library.api.post(post).content == "The first words of it.\n")
+        #expect(try await library.revisions(post).revisions.first?.whatItDid == "Restored version 1")
+        // Looked at before someone else saved, it is refused.
+        let second = try await library.revision(post, 2)
+        _ = try await library.api.update(post, library.records[id]!.fields, expectedUpdatedAt: library.records[id]!.link!.post.updatedAt)
+        await #expect(throws: SiteError.self) { try await library.restore(second, of: post) }
+        await #expect(throws: SiteError.self) { try await library.revision(post, 99) }
+        try await library.deleteEverywhere(id)
+
+        // One the app only reads is brought back all the same.
+        let legacy = try #require(library.remote.first { $0.slug == "older-than-markdown" })
+        guard case .reader(let read) = try await library.open(legacy) else { Issue.record("not read"); return }
+        #expect(try await library.revisions(legacy.id).revisions.last?.action == "baseline")
+        _ = try await library.api.update(legacy.id, PostFields(title: read.title, content: "Replaced.\n", tags: read.tags), expectedUpdatedAt: read.updatedAt)
+        let back = try await library.restore(try await library.revision(legacy.id, 1), of: legacy.id)
+        #expect(back.content == read.content && back.published && back.date == read.date && back.slug == read.slug)
+    }
+
+    @Test func anOlderSiteIsToldApart() async throws {
+        struct Nothing: Decodable {}
+        let access = try await signIn()
+        await #expect(throws: SiteError.refused("The site is older than this app, and cannot do this yet.")) { let _: Nothing = try await MCPClient(site: site) { access.token }.call("no_such_tool", [:]) }
     }
 
     @Test func aVideoIsUploadedAndConverted() async throws {
@@ -176,7 +228,8 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         let id = library.newPost()
         let asset = try library.add(try await MediaIntake.read(file), to: id)
         library.edit(id) { $0.document = PostDocument(title: "Moving pictures", blocks: [.media(MediaBlock(kind: .video, asset: asset.id))]) }
-        try await until("uploaded") { library.records[id]?.standing == .saved }
+        try await library.save(id)
+        #expect(library.records[id]?.standing == .saved)
         #expect(library.records[id]?.unready.count == 1)
         try await until("converted", seconds: 90) {
             await library.checkVideos(id)

@@ -5,6 +5,7 @@ import Foundation
 ///     Posts/{id}/post.json            the record
 ///     Posts/{id}/post.previous.json   the one before it
 ///     Posts/{id}/media/...            its photos and videos
+///     Posts/{id}/snapshots/...        earlier copies of it (Snapshot)
 ///
 /// A record is written whole to a new file and moved into place, so a crash
 /// or a full disk never leaves half of one, and one that cannot be read is
@@ -67,13 +68,57 @@ public struct PostStore: Sendable {
         try FileManager.default.copyItem(at: file, to: media(id).appending(path: name))
     }
 
-    /// Deletes files of photos no longer anywhere in [record]. Done when a
-    /// post is closed, once undo can no longer bring them back.
+    /// Deletes files of photos no longer anywhere in [record], or in an
+    /// earlier copy of it. Done when a post is closed, once undo can no
+    /// longer bring them back.
     public func tidy(_ record: PostRecord) {
         let used = Set(record.assets.values.map(\.file))
-        for file in (try? FileManager.default.contentsOfDirectory(at: media(record.id), includingPropertiesForKeys: nil)) ?? [] where !used.contains(file.lastPathComponent) {
-            try? FileManager.default.removeItem(at: file)
+        let unused = ((try? FileManager.default.contentsOfDirectory(at: media(record.id), includingPropertiesForKeys: nil)) ?? []).filter { !used.contains($0.lastPathComponent) }
+        guard !unused.isEmpty else { return }
+        var kept: Set<String> = []
+        for entry in entries(record.id) {
+            // One that cannot be read may still need them all.
+            guard let snapshot = snapshot(entry) else { return }
+            kept.formUnion(snapshot.assets.values.map(\.file))
         }
+        for file in unused where !kept.contains(file.lastPathComponent) { try? FileManager.default.removeItem(at: file) }
+    }
+
+    // MARK: Earlier copies
+
+    /// When a copy was taken and why are in its file's name, so letting old
+    /// ones go reads none of them.
+    private struct Entry {
+        var file: URL
+        var taken: Date
+        var reason: Snapshot.Reason
+    }
+
+    private func snapshots(in id: UUID) -> URL { folder(id).appending(path: "snapshots", directoryHint: .isDirectory) }
+
+    private func entries(_ id: UUID) -> [Entry] {
+        ((try? FileManager.default.contentsOfDirectory(at: snapshots(in: id), includingPropertiesForKeys: nil)) ?? []).compactMap { file in
+            let parts = file.deletingPathExtension().lastPathComponent.split(separator: "-", maxSplits: 2).map(String.init)
+            guard file.pathExtension == "json", parts.count == 3, let ms = Double(parts[0]), let reason = Snapshot.Reason(rawValue: parts[1]) else { return nil }
+            return Entry(file: file, taken: Date(timeIntervalSince1970: ms / 1000), reason: reason)
+        }.sorted { $0.taken > $1.taken }
+    }
+
+    private func snapshot(_ entry: Entry) -> Snapshot? { (try? Data(contentsOf: entry.file)).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } }
+
+    /// The post's earlier copies here, newest first.
+    public func snapshots(_ id: UUID) -> [Snapshot] { entries(id).compactMap(snapshot) }
+
+    /// The latest of them, without reading the rest.
+    func lastSnapshot(_ id: UUID) -> Snapshot? { entries(id).first.flatMap(snapshot) }
+
+    /// Keeps [new] with the post, whole or not at all, and lets go of the
+    /// ones it makes too many.
+    func keep(_ new: Snapshot, in id: UUID) throws {
+        try FileManager.default.createDirectory(at: snapshots(in: id), withIntermediateDirectories: true)
+        let name = "\(Int(new.taken.timeIntervalSince1970 * 1000))-\(new.reason.rawValue)-\(new.id.uuidString).json"
+        try JSONEncoder().encode(new).write(to: snapshots(in: id).appending(path: name), options: .atomic)
+        for file in Snapshot.surplus(entries(id).map { ($0.file, $0.taken, $0.reason) }, now: new.taken) { try? FileManager.default.removeItem(at: file) }
     }
 
     // MARK: What the site said, kept to be shown offline

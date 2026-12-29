@@ -2,8 +2,8 @@
 
 schier.co on an iPhone, for writing posts: an app in SwiftUI with one
 TextKit page for the title and the body, photos, videos and the site's own
-widgets in the text, and drafts that are kept on the device first and save
-themselves to the site. An iPad gets the list beside the page, and the same
+widgets in the text, kept on the device as it is typed and saved to the site
+when Save is pressed. An iPad gets the list beside the page, and the same
 target builds for the Mac (Catalyst). The site is not changed by any of
 this: the app is a client of the admin MCP (`src/server/mcp/server.ts`),
 signed in over its OAuth.
@@ -90,12 +90,21 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   each paragraph says what it is, an object is one character on a line of
   its own, and undo is the document's. The text view types; everything else
   is done there.
-- **Saving** (`Library.swift`) looks at the site's copy first, and the save
-  carries the `updatedAt` it saw (`update_post`'s `expectedUpdatedAt`), so
-  the site refuses it if someone saved in between. A site without that
-  parameter ignores it, and the look alone remains. Drafts save themselves;
-  publishing, changing a published post, unpublishing and the newsletter
-  are asked for, once each, and never tried again by themselves.
+- **Saving** (`Library.swift`) happens on this device by itself, within half
+  a second, and on the site only when asked: `save` for a draft, and
+  `showChanges` for a published post, which the screen confirms first. It
+  looks at the site's copy first, and the save carries the `updatedAt` it saw
+  (`update_post`'s `expectedUpdatedAt`), so the site refuses it if someone
+  saved in between. What was asked is written down before asking
+  (`PostRecord.attempt`), so when no answer comes the next look finds out
+  whether it happened. Refreshing looks and never saves.
+- **Going back** (`Versions.swift`) is two things kept apart. Copies on this
+  device (`Snapshot`, in each post's `snapshots/`) are taken while writing
+  and before something is lost or replaced, thinned with age, and hold on to
+  the photos they use. The site's versions are every save from anywhere
+  (`list_revisions`), and restoring one keeps what is unsaved here as a copy
+  first. Anything that takes the place of unsaved work goes through
+  `protect`, and does not happen if that fails.
 - **Signing in** (`OAuth.swift`) comes back to `http://127.0.0.1`, on
   whatever port the app is listening on, since the site takes no app's own
   scheme. The token is in the keychain, for this device alone, and lasts

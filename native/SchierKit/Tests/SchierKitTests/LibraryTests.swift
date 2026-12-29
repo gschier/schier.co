@@ -17,26 +17,46 @@ actor FakeSite: SiteAPI {
     var sent = 0
     var catalogue = [CatalogueEntry(name: "hello", title: "Hello shapes", description: "", versions: [1], latest: 1, props: helloDefinition.props)]
     var statuses: [VideoStatus.Status] = [.processing, .ready]
+    /// Every save of each post, oldest first.
+    var history: [String: [(action: String, post: SitePost, restored: Int?)]] = [:]
+
+    /// The next call of this name waits for resume(), before anything
+    /// happens.
+    private var pausing: String?
+    private var waiting: CheckedContinuation<Void, Never>?
+    var isPaused: Bool { waiting != nil }
+    func pause(_ call: String) { pausing = call }
+    func resume() {
+        waiting?.resume()
+        waiting = nil
+    }
+    private func hold(_ call: String) async {
+        guard pausing == call else { return }
+        pausing = nil
+        await withCheckedContinuation { waiting = $0 }
+    }
 
     func fail(_ call: String, _ error: SiteError) { fails[call] = error }
     func lose(_ call: String) { loses.insert(call) }
     func said() -> [String] { calls }
     func the(_ id: String) -> SitePost? { held[id] }
     var all: [SitePost] { Array(held.values) }
-    func put(_ post: SitePost) { held[post.id] = stamp(post) }
+    func put(_ post: SitePost) { held[post.id] = stamp(post, "create") }
 
     /// Someone at the web editor.
     func webEdits(_ id: String, _ change: @Sendable (inout SitePost) -> Void) {
-        change(&held[id]!)
-        held[id] = stamp(held[id]!)
+        var post = held[id]!
+        change(&post)
+        held[id] = stamp(post)
     }
 
-    private func stamp(_ post: SitePost) -> SitePost {
+    private func stamp(_ post: SitePost, _ action: String = "update", restored: Int? = nil) -> SitePost {
         var post = post
         clock += 1
         post.updatedAt = String(format: "2026-12-28T10:00:00.%03dZ", clock)
         if post.editedAt.isEmpty || held[post.id]?.content != post.content { post.editedAt = post.updatedAt }
         if post.date.isEmpty { post.date = post.updatedAt }
+        history[post.id, default: []].append((action, post, restored))
         return post
     }
 
@@ -75,13 +95,14 @@ actor FakeSite: SiteAPI {
         try called("create") {
             var post = SitePost(id: "pst_\(held.count + 1)", slug: "", title: "", content: "")
             try fill(&post, f)
-            held[post.id] = stamp(post)
+            held[post.id] = stamp(post, "create")
             return held[post.id]!
         }
     }
 
-    func update(_ id: String, _ f: PostFields, expectedUpdatedAt: String) throws -> SitePost {
-        try called("update") {
+    func update(_ id: String, _ f: PostFields, expectedUpdatedAt: String) async throws -> SitePost {
+        await hold("update")
+        return try called("update") {
             var post = try found(id)
             guard post.updatedAt == expectedUpdatedAt else { throw SiteError.refused("\"\(post.slug)\" has changed since \(expectedUpdatedAt); get it again before saving") }
             try fill(&post, f)
@@ -90,11 +111,43 @@ actor FakeSite: SiteAPI {
         }
     }
 
+    func revisions(_ id: String, before: Int?) throws -> RevisionList {
+        try called("revisions") {
+            let all = history[try found(id).id]!.enumerated().map { n, save in RevisionSummary(revision: n + 1, savedAt: Date(timeIntervalSince1970: Double(n)), action: save.action, source: "mcp", restored: save.restored, title: save.post.title, slug: save.post.slug, published: save.post.published) }
+            return RevisionList(total: all.count, revisions: all.reversed().filter { $0.revision < before ?? .max })
+        }
+    }
+
+    func revision(_ id: String, _ number: Int) throws -> Revision {
+        try called("revision") {
+            let now = try found(id)
+            guard let all = history[now.id], all.indices.contains(number - 1) else { throw SiteError.refused("no version \(number)") }
+            let old = all[number - 1].post
+            return Revision(revision: number, title: old.title, slug: old.slug, content: old.content, summary: old.summary, tags: old.tags, image: old.image, unlisted: old.unlisted, restore: .init(expectedUpdatedAt: now.updatedAt, changes: old.saysTheSame(as: now) ? [] : ["content"]))
+        }
+    }
+
+    func restore(_ id: String, _ number: Int, expectedUpdatedAt: String) async throws -> SitePost {
+        await hold("restore")
+        return try called("restore") {
+            var post = try found(id)
+            let old = history[post.id]![number - 1].post
+            var back = old
+            (back.id, back.published, back.date, back.editedAt, back.updatedAt) = (post.id, post.published, post.date, post.editedAt, post.updatedAt)
+            if post.published { (back.slug, back.unlisted) = (post.slug, post.unlisted) }
+            if back == post { return post }
+            guard post.updatedAt == expectedUpdatedAt else { throw SiteError.refused("\"\(post.slug)\" has changed since \(expectedUpdatedAt); get it again before saving") }
+            post = back
+            held[id] = stamp(post, "restore", restored: number)
+            return held[id]!
+        }
+    }
+
     private func change(_ name: String, _ id: String, _ work: (inout SitePost) -> Void) throws -> SitePost {
         try called(name) {
             var post = try found(id)
             work(&post)
-            held[id] = stamp(post)
+            held[id] = stamp(post, name)
             return held[id]!
         }
     }
@@ -143,7 +196,6 @@ actor FakeSite: SiteAPI {
     func library(signedIn: Bool = true) throws -> Library {
         let access = signedIn ? Access(token: "t", clientID: "c", expires: .distantFuture) : nil
         let library = Library(site: URL(string: "https://site.test")!, store: try PostStore(root: folder), access: MemoryAccessStore(access), api: site)
-        library.syncDelay = .milliseconds(10)
         return library
     }
 
@@ -158,10 +210,6 @@ actor FakeSite: SiteAPI {
             try? await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("never happened: \(what)", sourceLocation: location)
-    }
-
-    func settled(_ library: Library, _ id: UUID) async {
-        await until("settled") { library.records[id]?.standing == .saved && library.syncing.isEmpty }
     }
 
     func photo() throws -> MediaIntake {
@@ -241,37 +289,75 @@ actor FakeSite: SiteAPI {
         #expect(!FileManager.default.fileExists(atPath: library.store.url(of: removed, in: id).path))
     }
 
-    // MARK: Drafts
+    // MARK: Saving
 
-    @Test func draftsSaveThemselvesToTheSiteAndNothingElseHappens() async throws {
+    @Test func nothingIsSavedToTheSiteUntilAsked() async throws {
         let library = try library()
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("my draft", "Words.") }
-        await settled(library, id)
-        library.edit(id) { $0.document = Self.document("my draft", "More words.") }
-        await until("saved again") { await site.the("pst_1")?.content == "More words.\n" }
-        await settled(library, id)
+        #expect(library.records[id]?.standing == .local)
+        library.close(id)
+        await library.refresh()
+        try await Task.sleep(for: .milliseconds(500))
+        // Nor by opening the app again, or coming back to a connection.
+        let again = try self.library()
+        await again.refresh()
+        #expect(await site.all.isEmpty)
+        #expect(await Set(site.said()) == ["posts", "widgets"])
+        #expect(again.records[id]?.document.plainText == "Words.")
+
+        try await again.save(id)
+        #expect(await site.the("pst_1")?.content == "Words.\n")
+        #expect(again.records[id]?.standing == .saved && again.saves[id] == 1)
+        again.edit(id) { $0.document = Self.document("my draft", "More words.") }
+        #expect(again.records[id]?.standing == .unsaved)
+        again.close(id)
+        await again.refresh()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(await site.the("pst_1")?.content == "Words.\n")
+        #expect(try self.library().records[id]?.standing == .unsaved)
+
+        try await again.save(id)
         let post = await site.the("pst_1")
-        #expect(post?.title == "My Draft")
-        #expect(post?.slug == "my-draft")
-        #expect(post?.published == false)
-        #expect(library.records[id]?.document.title == "my draft", "the title stays as it was typed here")
-        #expect(await Set(site.said()) == ["create", "post", "update"])
+        #expect(post?.content == "More words.\n")
+        #expect(post?.title == "My Draft" && post?.slug == "my-draft" && post?.published == false)
+        #expect(again.records[id]?.document.title == "my draft", "the title stays as it was typed here")
+        #expect(await site.all.count == 1, "the same draft each time")
         // Nothing to save, so nothing is.
         let before = await site.said().filter { $0 != "post" }
-        library.sync(id)
-        await settled(library, id)
+        try await again.save(id)
         #expect(await site.said().filter { $0 != "post" } == before)
+    }
+
+    @Test func whatIsTypedDuringASaveStaysUnsavedAndIsNotLost() async throws {
+        let library = try library()
+        let id = await shared(library)
+        library.edit(id) { $0.document = Self.document("Shared", "Two.") }
+        await site.pause("update")
+        let saving = Task { try await library.save(id) }
+        await until("asked") { await site.isPaused }
+        #expect(library.saving == [id])
+        library.edit(id) { $0.document = Self.document("Shared", "Two, and three."); $0.details.summary = "S" }
+        // Asked for again meanwhile, it waits its turn.
+        let again = Task { try await library.save(id) }
+        await site.resume()
+        try await saving.value
+        #expect(library.records[id]?.document.plainText == "Two, and three.")
+        try await again.value
+        #expect(await site.the("pst_1")?.content == "Two, and three.\n")
+        #expect(library.records[id]?.standing == .saved && library.saving.isEmpty)
+        #expect(await site.history["pst_1"]!.map(\.post.content) == ["One.\n", "Two.\n", "Two, and three.\n"])
     }
 
     @Test func anUntitledDraftGetsItsAddressFromItsTitleLater() async throws {
         let library = try library()
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("", "Words first.") }
-        await settled(library, id)
+        try await library.save(id)
         #expect(library.records[id]!.link!.post.slug.hasPrefix("untitled-"))
         library.edit(id) { $0.document.title = "Named & Known" }
-        await until("renamed") { library.records[id]?.link?.post.slug == "named-and-known" }
+        try await library.save(id)
+        #expect(library.records[id]?.link?.post.slug == "named-and-known")
     }
 
     @Test func aTakenAddressGetsANumber() async throws {
@@ -279,13 +365,18 @@ actor FakeSite: SiteAPI {
         let library = try library()
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("Same", "mine") }
-        await settled(library, id)
+        try await library.save(id)
         #expect(library.records[id]?.link?.post.slug == "same-2")
         #expect(await site.the("pst_old")?.content == "theirs")
         #expect(library.records[id]?.isChanged == false)
         // One asked for by name is the writer's to change.
         library.edit(id) { $0.details.slug = "same" }
-        await until("refused") { if case .refused(let why) = library.records[id]?.standing { why.contains("already has the slug") } else { false } }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(library.failures[id]?.contains("already has the slug") == true)
+        guard case .refused = library.records[id]?.standing else { Issue.record("not told"); return }
+        library.edit(id) { $0.details.slug = "another" }
+        try await library.save(id)
+        #expect(library.failures[id] == nil)
     }
 
     @Test func aLostAnswerToCreatingMakesOnePost() async throws {
@@ -293,38 +384,54 @@ actor FakeSite: SiteAPI {
         await site.lose("create")
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("Once", "Words.") }
-        await until("tried") { library.trouble == .unanswered }
-        #expect(library.records[id]?.link == nil)
-        library.sync(id)
-        await settled(library, id)
-        #expect(await site.all.count == 1)
+        await #expect(throws: SiteError.unanswered) { try await library.save(id) }
+        #expect(library.records[id]?.link == nil && library.failures[id] != nil)
+        // Written more, and the app started again, before asking again.
+        library.edit(id) { $0.document = Self.document("Twice", "More words.") }
+        library.flush()
+        let again = try self.library()
+        try await again.save(id)
+        #expect(await site.all.map(\.content) == ["More words.\n"])
+        #expect(await site.all.map(\.slug) == ["twice"])
         #expect(await site.said().filter { $0 == "create" }.count == 1)
+    }
+
+    @Test func aLostAnswerIsFoundOutByLookingWithoutSaving() async throws {
+        let library = try library()
+        await site.lose("create")
+        let id = library.newPost()
+        library.edit(id) { $0.document = Self.document("Once", "Words.") }
+        await #expect(throws: SiteError.unanswered) { try await library.save(id) }
+        await library.refresh()
+        await until("found") { library.records[id]?.standing == .saved && library.failures[id] == nil }
+        #expect(await site.said().filter { $0 == "create" || $0 == "update" } == ["create"])
     }
 
     @Test func aLostAnswerToSavingIsNotAConflict() async throws {
         let library = try library()
-        let id = library.newPost()
-        library.edit(id) { $0.document = Self.document("T", "One.") }
-        await settled(library, id)
+        let id = await shared(library)
         await site.lose("update")
-        library.edit(id) { $0.document = Self.document("T", "Two.") }
-        await until("tried") { library.trouble == .unanswered }
-        library.edit(id) { $0.document = Self.document("T", "Three.") }
-        library.sync(id)
-        await until("saved") { await site.the("pst_1")?.content == "Three.\n" }
+        library.edit(id) { $0.document = Self.document("Shared", "Two.") }
+        await #expect(throws: SiteError.unanswered) { try await library.save(id) }
+        library.edit(id) { $0.document = Self.document("Shared", "Three.") }
+        try await library.save(id)
+        #expect(await site.the("pst_1")?.content == "Three.\n")
         #expect(library.records[id]?.conflict == nil)
     }
 
-    @Test func offlineKeepsTryingWithoutLosingWords() async throws {
+    @Test func offlineSaysSoAndKeepsTheWords() async throws {
         let library = try library()
-        await site.fail("create", .offline)
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("T", "Words.") }
-        await until("offline") { library.trouble == .offline }
-        #expect(library.records[id]?.standing == .local)
-        library.sync(id)
-        await settled(library, id)
-        await until("no trouble left") { library.trouble == nil }
+        await site.fail("create", .offline)
+        await #expect(throws: SiteError.offline) { try await library.save(id) }
+        #expect(library.records[id]?.standing == .local && library.failures[id] != nil && library.saves[id] == nil)
+        // It does not try again by itself.
+        await library.refresh()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await site.all.isEmpty)
+        try await library.save(id)
+        #expect(library.records[id]?.standing == .saved && library.failures[id] == nil && library.trouble == nil)
     }
 
     @Test func runningOutOfAccessKeepsWriting() async throws {
@@ -332,10 +439,90 @@ actor FakeSite: SiteAPI {
         await site.fail("create", .signedOut)
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("T", "Words.") }
-        await until("signed out") { library.needsSignIn }
+        await #expect(throws: SiteError.signedOut) { try await library.save(id) }
+        #expect(library.needsSignIn)
         library.edit(id) { $0.document = Self.document("T", "More.") }
         library.flush()
         #expect(try self.library().records[id]?.document.plainText == "More.")
+        // Signed out altogether, asking says so and sends nothing.
+        await library.signOut()
+        let calls = await site.said().count
+        await #expect(throws: SiteError.signedOut) { try await library.save(id) }
+        #expect(await site.said().count == calls)
+        // And back in, it is the writer's to ask again.
+        try library.signIn(Access(token: "t", clientID: "c", expires: .distantFuture))
+        await library.refresh()
+        #expect(await site.all.isEmpty)
+        try await library.save(id)
+        #expect(await site.all.map(\.content) == ["More.\n"])
+    }
+
+    @Test func savingNeverChangesWhatReadersSee() async throws {
+        let library = try library()
+        let id = await shared(library)
+        try await library.publish(id)
+        library.edit(id) { $0.document = Self.document("Shared", "Not yet.") }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(await site.the("pst_1")?.content == "One.\n")
+
+        // Nor when it was published somewhere else and this device had not
+        // heard.
+        let draft = library.newPost()
+        library.edit(draft) { $0.document = Self.document("Other", "One.") }
+        try await library.save(draft)
+        _ = try await site.publish("pst_2")
+        library.edit(draft) { $0.document = Self.document("Other", "Two.") }
+        await #expect(throws: SiteError.self) { try await library.save(draft) }
+        #expect(await site.the("pst_2")?.content == "One.\n")
+        #expect(library.records[draft]?.standing == .edited)
+        #expect(library.failures[draft]?.contains("published somewhere else") == true)
+        try await library.showChanges(draft)
+        #expect(await site.the("pst_2")?.content == "Two.\n")
+        #expect(library.failures[draft] == nil)
+
+        // And one unpublished meanwhile is not put out again by it.
+        _ = try await site.unpublish("pst_2")
+        library.edit(draft) { $0.document = Self.document("Other", "Three.") }
+        await #expect(throws: SiteError.self) { try await library.showChanges(draft) }
+        #expect(await site.the("pst_2")?.published == false)
+        #expect(await site.the("pst_2")?.content == "Three.\n")
+        #expect(library.records[draft]?.standing == .saved)
+    }
+
+    /// Files written by the app when it saved by itself: a draft with work
+    /// it could not send, one never sent, and a published post with an edit.
+    @Test func opensWhatTheAutosavingAppLeft() async throws {
+        let old = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/autosaving")
+        try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: old, to: folder)
+        await site.put(SitePost(id: "pst_1", slug: "edited-offline", title: "Edited Offline", content: "What the site has.\n"))
+        await site.put(SitePost(id: "pst_2", slug: "out-there", title: "Out There", content: "Read by people.\n", published: true))
+
+        let library = try library()
+        #expect(library.diskProblem == nil && library.records.count == 3 && library.remote.count == 2)
+        func post(_ title: String) throws -> PostRecord { try #require(library.records.values.first { $0.document.title == title }) }
+        #expect(try post("Edited offline").standing == .unsaved)
+        #expect(try post("Edited offline").document.blocks.count == 3)
+        #expect(try post("Edited offline").details.tags == ["upgrade"])
+        #expect(try post("Only here").standing == .local)
+        #expect(try post("Out there").standing == .edited)
+        await library.refresh()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await !site.said().contains { ["create", "update", "publish", "image"].contains($0) }, "coming up to date sends nothing")
+        #expect(try post("Edited offline").document.plainText.hasPrefix("What the site has, and more."))
+
+        // Its first change keeps what the old app left, and Save sends it.
+        let id = try post("Edited offline").id
+        library.edit(id) { $0.document.blocks = [.paragraph(Paragraph(.body, "Started over."))] }
+        #expect(library.snapshots(id).first?.document.blocks.count == 3)
+        library.close(id)
+        #expect(FileManager.default.fileExists(atPath: library.store.url(of: try #require(library.snapshots(id).first?.assets.values.first), in: id).path))
+        try library.recover(library.snapshots(id)[0], in: id)
+        try await library.save(id)
+        #expect(await site.the("pst_1")?.content.contains("![Not uploaded yet](/media/images/a/1.jpg)") == true)
+        let new = try post("Only here").id
+        try await library.save(new)
+        #expect(await site.held.values.contains { $0.slug == "only-here" })
     }
 
     // MARK: Changed on both sides
@@ -343,7 +530,17 @@ actor FakeSite: SiteAPI {
     func shared(_ library: Library) async -> UUID {
         let id = library.newPost()
         library.edit(id) { $0.document = Self.document("Shared", "One.") }
-        await settled(library, id)
+        do { try await library.save(id) } catch { Issue.record(error) }
+        return id
+    }
+
+    /// Theirs saved from somewhere else, and mine here, found out by saving.
+    func conflicted(_ library: Library, theirs: String = "Theirs.\n") async -> UUID {
+        let id = await shared(library)
+        await site.webEdits("pst_1") { $0.content = theirs }
+        library.edit(id) { $0.document = Self.document("Shared", "Mine.") }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(library.records[id]?.standing == .conflict)
         return id
     }
 
@@ -351,28 +548,47 @@ actor FakeSite: SiteAPI {
         let library = try library()
         let id = await shared(library)
         await site.webEdits("pst_1") { $0.content = "One, **edited**.\n"; $0.title = "Renamed" }
-        library.sync(id)
+        library.check(id)
         await until("taken in") { library.records[id]?.document.title == "Renamed" }
         #expect(library.records[id]?.document.blocks == [.paragraph(Paragraph(.body, [Span("One, "), Span("edited", .bold), Span(".")]))])
         #expect(library.reloads[id] == 1)
         #expect(library.records[id]?.isChanged == false)
     }
 
-    @Test func neverSavesOverAChangeFromTheWeb() async throws {
+    @Test func aRefreshFindsAConflictAndTouchesNeitherSide() async throws {
         let library = try library()
         let id = await shared(library)
         await site.webEdits("pst_1") { $0.content = "Theirs.\n" }
         library.edit(id) { $0.document = Self.document("Shared", "Mine.") }
-        await until("stopped") { library.records[id]?.standing == .conflict }
+        await library.refresh()
+        await until("found") { library.records[id]?.standing == .conflict }
+        #expect(await site.the("pst_1")?.content == "Theirs.\n")
+        #expect(library.records[id]?.document.plainText == "Mine.")
+    }
+
+    @Test func theSameChangeMadeTwiceIsNoConflict() async throws {
+        let library = try library()
+        let id = await shared(library)
+        await site.webEdits("pst_1") { $0.content = "Two.\n" }
+        library.edit(id) { $0.document = Self.document("Shared", "Two.") }
+        try await library.save(id)
+        #expect(library.records[id]?.standing == .saved)
+        #expect(await !site.said().contains("update"))
+    }
+
+    @Test func neverSavesOverAChangeFromTheWeb() async throws {
+        let library = try library()
+        let id = await conflicted(library)
         library.edit(id) { $0.document = Self.document("Shared", "Mine, and more.") }
-        library.sync(id)
-        try await Task.sleep(for: .milliseconds(80))
+        await #expect(throws: SiteError.self) { try await library.save(id) }
         #expect(await site.the("pst_1")?.content == "Theirs.\n")
         #expect(library.records[id]?.document.plainText == "Mine, and more.")
 
-        // Keeping both leaves the site's alone.
+        // Keeping both leaves the site's alone, and mine is mine to save.
         library.keepBoth(id)
-        await settled(library, id)
+        #expect(library.records[id]?.standing == .local && library.failures[id] == nil)
+        #expect(await site.all.count == 1)
+        try await library.save(id)
         #expect(await site.the("pst_1")?.content == "Theirs.\n")
         #expect(await site.the("pst_2")?.content == "Mine, and more.\n")
     }
@@ -380,38 +596,64 @@ actor FakeSite: SiteAPI {
     @Test func aChangeThatLandsBetweenLookingAndSavingIsCaught() async throws {
         let library = try library()
         let id = await shared(library)
-        // The look finds nothing new; the save is refused by the site.
-        await site.fail("update", .refused("\"shared\" has changed since then; get it again before saving"))
         library.edit(id) { $0.document = Self.document("Shared", "Mine.") }
-        await until("told why") { if case .refused = library.records[id]?.standing { true } else { false } }
-        // And when it really had:
-        let before = library.records[id]!.link!.post.updatedAt
+        // The look finds nothing new, and then theirs gets in first.
+        await site.pause("update")
+        let saving = Task { try await library.save(id) }
+        await until("asked") { await site.isPaused }
         await site.webEdits("pst_1") { $0.summary = "Theirs" }
-        await #expect(throws: SiteError.self) { try await site.update("pst_1", library.records[id]!.fields, expectedUpdatedAt: before) }
-        library.edit(id) { $0.document = Self.document("Shared", "Mine again.") }
-        await until("stopped") { library.records[id]?.standing == .conflict }
+        await site.resume()
+        await #expect(throws: SiteError.self) { try await saving.value }
+        #expect(library.records[id]?.standing == .conflict)
+        #expect(await site.the("pst_1")?.content == "One.\n")
     }
 
     @Test func replacesTheSitesOnlyWhenToldTo() async throws {
         let library = try library()
-        let id = await shared(library)
-        await site.webEdits("pst_1") { $0.content = "Theirs.\n" }
-        library.edit(id) { $0.document = Self.document("Shared", "Mine.") }
-        await until("stopped") { library.records[id]?.standing == .conflict }
+        let id = await conflicted(library)
         try await library.replaceSites(id)
         #expect(await site.the("pst_1")?.content == "Mine.\n")
         #expect(library.records[id]?.standing == .saved)
+        #expect(await site.history["pst_1"]!.map(\.post.content) == ["One.\n", "Theirs.\n", "Mine.\n"], "theirs is still a version")
     }
 
-    @Test func leavesWhatItCannotHoldToTheWeb() async throws {
+    @Test func usingTheSitesKeepsMineAsACopy() async throws {
         let library = try library()
-        let id = await shared(library)
-        await site.webEdits("pst_1") { $0.content = "<div>html</div>\n" }
-        library.sync(id)
-        await until("stopped") { library.records[id]?.standing == .conflict }
-        #expect(library.useSites(id) == false)
-        #expect(library.records[id] == nil)
+        let id = await conflicted(library)
+        #expect(try library.useSites(id))
+        #expect(library.records[id]?.document.plainText == "Theirs." && library.records[id]?.standing == .saved)
+        let copy = try #require(library.snapshots(id).first)
+        #expect(copy.document.plainText == "Mine." && copy.reason == .replacing)
+        try library.recover(copy, in: id)
+        #expect(library.records[id]?.document.plainText == "Mine." && library.records[id]?.standing == .unsaved)
+        #expect(await site.the("pst_1")?.content == "Theirs.\n")
+    }
+
+    @Test func leavesWhatItCannotHoldToTheWebAndKeepsMine() async throws {
+        let library = try library()
+        let id = await conflicted(library, theirs: "<div>html</div>\n")
+        await library.refresh()
+        #expect(try library.useSites(id) == false)
+        // Read from the site from now on, with mine to go back to.
+        #expect(library.record(of: "pst_1") == nil)
+        guard case .reader = try await library.open(library.remote[0]) else { Issue.record("not read"); return }
+        let again = try self.library()
+        #expect(again.snapshots(id).map(\.document.plainText) == ["Mine."])
+        let copy = try again.openCopy(again.snapshots(id)[0], of: id)
+        #expect(again.records[copy]?.standing == .local && again.records[copy]?.document.plainText == "Mine.")
         #expect(await site.the("pst_1")?.content == "<div>html</div>\n")
+        // Made simple again on the web, it is edited here again.
+        await site.webEdits("pst_1") { $0.content = "Simple.\n" }
+        #expect(try await again.open(again.remote[0]) == .editor(id))
+        #expect(again.snapshots(id).count == 1)
+        // And gone from the web, it is not forgotten here.
+        await site.webEdits("pst_1") { $0.content = "<div>html</div>\n" }
+        again.edit(id) { $0.document = Self.document("Shared", "Last words.") }
+        await #expect(throws: SiteError.self) { try await again.save(id) }
+        #expect(try again.useSites(id) == false)
+        try await site.delete("pst_1")
+        await again.refresh()
+        #expect(again.records[id]?.conflict == .deleted)
     }
 
     @Test func aPostDeletedOnTheWebIsKeptHere() async throws {
@@ -419,10 +661,11 @@ actor FakeSite: SiteAPI {
         let id = await shared(library)
         try await site.delete("pst_1")
         library.edit(id) { $0.document = Self.document("Shared", "Still here.") }
-        await until("stopped") { library.records[id]?.conflict == .deleted }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(library.records[id]?.conflict == .deleted)
         #expect(library.records[id]?.document.plainText == "Still here.")
         library.keepBoth(id)
-        await settled(library, id)
+        try await library.save(id)
         #expect(await site.all.map(\.content) == ["Still here.\n"])
     }
 
@@ -433,7 +676,7 @@ actor FakeSite: SiteAPI {
         let id = library.newPost()
         let asset = try library.add(try photo(), to: id)
         library.edit(id) { $0.document = PostDocument(title: "P", blocks: [.media(MediaBlock(kind: .image, asset: asset.id, caption: "A bench"))]) }
-        await settled(library, id)
+        try await library.save(id)
         #expect(await site.the("pst_1")?.content == "![A bench](/media/images/a/1.jpg)\n")
         #expect(library.progress.isEmpty)
     }
@@ -444,8 +687,10 @@ actor FakeSite: SiteAPI {
         let id = library.newPost()
         let asset = try library.add(try photo(), to: id)
         library.edit(id) { $0.document = PostDocument(title: "P", blocks: [.paragraph(Paragraph(.body, "Text")), .media(MediaBlock(kind: .image, asset: asset.id))]) }
-        await until("failed") { library.records[id]?.assets[asset.id]?.failure != nil }
-        // The words are saved without it.
+        // The words are saved without it, which is not called saved.
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        #expect(library.failures[id]?.contains("could not be decoded") == true && library.saves[id] == nil)
+        #expect(library.records[id]?.standing == .unsaved)
         #expect(await site.the("pst_1")?.content == "Text\n")
         await #expect(throws: Never.self) { try await library.publish(id) }
         #expect(await site.the("pst_1")?.content == "Text\n\n![](/media/images/a/2.jpg)\n")
@@ -469,7 +714,7 @@ actor FakeSite: SiteAPI {
         video.kind = .video
         let asset = try library.add(MediaIntake(file: intake.file, asset: video), to: id)
         library.edit(id) { $0.document = PostDocument(title: "V", blocks: [.media(MediaBlock(kind: .video, asset: asset.id, loops: true))]) }
-        await settled(library, id)
+        try await library.save(id)
         #expect(await site.the("pst_1")?.content == "![](/media/video/1-ab.mp4 \"loop\")\n")
         await library.checkVideos(id)
         #expect(library.records[id]?.unready.count == 1)
@@ -489,12 +734,12 @@ actor FakeSite: SiteAPI {
 
         // Changes to it stay here until asked for.
         library.edit(id) { $0.document = Self.document("Shared", "Fixed a typo.") }
-        library.sync(id)
+        library.close(id)
         await library.refresh()
         try await Task.sleep(for: .milliseconds(80))
         #expect(await site.the("pst_1")?.content == "One.\n")
         #expect(library.records[id]?.standing == .edited)
-        try await library.publish(id)
+        try await library.showChanges(id)
         #expect(await site.the("pst_1")?.content == "Fixed a typo.\n")
         #expect(await site.said().filter { $0 == "publish" }.count == 1)
 
@@ -598,7 +843,7 @@ actor FakeSite: SiteAPI {
         var widget = WidgetBlock(library.catalogue[0].definition)
         widget.values["count"] = .number(9)
         library.edit(id) { $0.document = PostDocument(title: "W", blocks: [.widget(widget)]) }
-        await settled(library, id)
+        try await library.save(id)
         await site.moveOn()
         await library.refresh()
         #expect(library.catalogue[0].latest == 2)
@@ -627,7 +872,7 @@ actor FakeSite: SiteAPI {
         #expect(library.records[id]?.document.title == "Shared")
         let calls = await site.said().count
         library.edit(id) { $0.document.title = "Later" }
-        library.sync(id)
+        library.check(id)
         try await Task.sleep(for: .milliseconds(50))
         #expect(await site.said().count == calls)
     }

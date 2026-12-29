@@ -422,8 +422,6 @@ final class EditorController: UIViewController {
         } catch {
             state.problem = error.localizedDescription
         }
-        // They take a while to go up, so they start now.
-        library.sync(id)
     }
 
     /// Back to writing, where it was left.

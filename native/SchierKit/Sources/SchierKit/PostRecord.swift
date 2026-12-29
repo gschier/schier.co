@@ -23,6 +23,11 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
     /// When the newsletter was asked to be sent, kept before asking, so an
     /// answer that never came is never taken for a no.
     public var newsletterAsked: Date?
+    /// When an earlier copy of it was last kept here (Snapshot).
+    public var snapped: Date?
+    /// The site's version was chosen and this app cannot edit it, so the
+    /// site's is what is read; this stays for its earlier copies alone.
+    public var shelved: Bool?
 
     public init(id: UUID = UUID(), document: PostDocument = PostDocument(), details: PostDetails = PostDetails(), now: Date = Date()) {
         self.id = id
@@ -46,8 +51,9 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
 
     public var isPublished: Bool { link?.post.published == true }
 
-    /// Nothing written and nothing on the site: not worth keeping.
-    public var isBlank: Bool { document.isEmpty && link == nil }
+    /// Nothing written, nothing on the site and nothing to go back to: not
+    /// worth keeping.
+    public var isBlank: Bool { document.isEmpty && link == nil && snapped == nil }
 
     /// Where the site keeps [media], once it does.
     public func path(_ media: MediaBlock) -> String? {
@@ -94,6 +100,9 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
         return fields != link.sent
     }
 
+    /// Whether Save has anything to do.
+    public var isUnsaved: Bool { isChanged || !waiting.isEmpty }
+
     /// Photos and videos in the post that are not on the site yet.
     public var waiting: [MediaAsset] {
         var used = document.media.compactMap(\.asset)
@@ -110,8 +119,8 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
     public enum Standing: Hashable, Sendable {
         /// Only here.
         case local
-        /// A draft with changes the site does not have yet.
-        case waiting
+        /// A draft with changes the site does not have.
+        case unsaved
         case saved
         case published
         /// Published, with changes readers do not see.
@@ -124,9 +133,8 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
         if conflict != nil { return .conflict }
         if let refusal { return .refused(refusal) }
         guard let link else { return .local }
-        let changed = isChanged || !waiting.isEmpty
-        if link.post.published { return changed ? .edited : .published }
-        return changed ? .waiting : .saved
+        if link.post.published { return isUnsaved ? .edited : .published }
+        return isUnsaved ? .unsaved : .saved
     }
 }
 

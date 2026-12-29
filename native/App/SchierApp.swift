@@ -14,11 +14,17 @@ struct SchierApp: App {
                 .tint(Color(Look.accent))
                 .preferredColorScheme(AppModel.appearance)
                 .task { await model.keepUp() }
+                // Quitting on a Mac does not always pass through the
+                // background first.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in model.library.flush() }
         }
         .onChange(of: phase) { _, now in model.sceneChanged(now) }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Post") { model.compose() }.keyboardShortcut("n")
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Save") { model.save() }.keyboardShortcut("s")
             }
         }
     }
@@ -33,6 +39,19 @@ final class AppModel {
     var open: Destination?
     var isSigningIn = false
     var signInProblem: String?
+    /// What Save has to ask or say, over the post on screen.
+    var saveStep: SaveStep?
+    /// Something is open over the post, where Save cannot ask anything.
+    @ObservationIgnored var isCovered = false
+
+    enum SaveStep: Hashable {
+        /// Readers would see it.
+        case update
+        case signIn
+        case failed(String)
+        /// It was saved somewhere else too: which to keep is in its details.
+        case choose
+    }
 
     @ObservationIgnored private var loopback: Loopback?
     @ObservationIgnored private var browser: ASWebAuthenticationSession?
@@ -84,6 +103,50 @@ final class AppModel {
 
     func compose() { open = .editor(library.newPost()) }
 
+    // MARK: Saving
+
+    /// Saves the post on screen: the button and ⌘S. A published one asks
+    /// first, since readers see it.
+    func save() {
+        guard case .editor(let id) = open, let record = library.records[id] else { return }
+        library.flush()
+        guard record.isUnsaved || record.conflict != nil else { return }
+        let step: SaveStep? = if record.conflict != nil { .choose } else if !library.isSignedIn || library.needsSignIn { .signIn } else if record.isPublished { .update } else { nil }
+        if let step {
+            if !isCovered { saveStep = step }
+        } else {
+            attempt(id) { try await self.library.save(id) }
+        }
+    }
+
+    /// Readers get the changes, having been asked about.
+    func update() {
+        guard case .editor(let id) = open else { return }
+        attempt(id) { try await self.library.showChanges(id) }
+    }
+
+    private func attempt(_ id: UUID, _ work: @escaping () async throws -> Void) {
+        Task {
+            // Pressed and then put in a pocket, it still gets to finish.
+            var time = UIBackgroundTaskIdentifier.invalid
+            func end() {
+                UIApplication.shared.endBackgroundTask(time)
+                time = .invalid
+            }
+            time = UIApplication.shared.beginBackgroundTask { end() }
+            defer { end() }
+            do { try await work() } catch {
+                guard !(error is CancellationError), open == .editor(id), !isCovered else { return }
+                saveStep = library.records[id]?.conflict != nil ? .choose : .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func signInAndSave() async {
+        await signIn()
+        if library.isSignedIn, !library.needsSignIn { save() } else if let signInProblem { saveStep = .failed(signInProblem) }
+    }
+
     func sceneChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
@@ -99,7 +162,7 @@ final class AppModel {
         for entry in library.catalogue { await widgets.prepare(name: entry.name, version: entry.latest) }
     }
 
-    /// Saves what is waiting as soon as there is a connection again.
+    /// Looks at the site again as soon as there is a connection.
     func keepUp() async {
         for await path in network where path.status == .satisfied { await refresh() }
     }

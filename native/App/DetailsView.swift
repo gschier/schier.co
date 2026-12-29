@@ -39,6 +39,13 @@ struct DetailsView: View {
 
                 action
 
+                if record.link != nil || record.snapped != nil {
+                    Section {
+                        NavigationLink("Versions") { VersionsView(model: model, post: record.link?.post.id, record: id, done: { dismiss() }) }
+                            .accessibilityIdentifier("versions")
+                    }
+                }
+
                 Section {
                     LabeledContent("Address") {
                         TextField("Address", text: detail(\.slug), prompt: Text(record.link?.post.slug ?? record.wantedSlug))
@@ -86,16 +93,16 @@ struct DetailsView: View {
             .confirmationDialog(question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { ask in
                 switch ask {
                 case .publish: Button("Publish") { work { try await library.publish(id) } }
-                case .update: Button("Update the Post") { work { try await library.publish(id) } }
+                case .update: Button("Update the Post") { work { try await library.showChanges(id) } }
                 case .unpublish: Button("Unpublish", role: .destructive) { work { try await library.unpublish(id) } }
-                case .replace: Button("Replace the Web’s Version", role: .destructive) { work { try await library.replaceSites(id) } }
+                case .replace: Button("Save Mine Over It", role: .destructive) { work { try await library.replaceSites(id) } }
                 }
             } message: { ask in
                 switch ask {
                 case .publish: Text((record.details.unlisted ? "Anyone with the link can read it. " : "Everyone can read it, and it goes in the blog’s feed. ") + videoNote + "Nobody is emailed.")
                 case .update: Text("Readers see your changes at once. " + videoNote)
                 case .unpublish: Text("It leaves the site and becomes a draft again.")
-                case .replace: Text("What was written on the web is lost" + (record.isPublished ? ", and readers see this version at once." : "."))
+                case .replace: Text((record.isPublished ? "Readers see yours at once. " : "") + "The other one stays in the post’s versions.")
                 }
             }
         }
@@ -108,7 +115,7 @@ struct DetailsView: View {
         case .publish: "Publish “\(record.document.title)”?"
         case .update: "Update “\(record.document.title)”?"
         case .unpublish: "Unpublish “\(record.document.title)”?"
-        case .replace: "Replace the version on the web?"
+        case .replace: "Save yours over the one on the site?"
         case nil: ""
         }
     }
@@ -130,6 +137,11 @@ struct DetailsView: View {
                     Button("Open on the Site") { openURL(library.site.appending(path: "blog/\(slug)")) }
                 }
             } else {
+                if record.isUnsaved, record.conflict == nil {
+                    Button { work { try await library.save(id) } } label: { Text(record.link == nil ? "Save as a Draft" : "Save the Draft") }
+                        .disabled(isWorking)
+                        .accessibilityIdentifier("details.save")
+                }
                 Button { asking = .publish } label: { working("Publish…") }
                     .disabled(isWorking || library.obstacle(id) != nil)
                     .accessibilityIdentifier("publish")
@@ -154,11 +166,11 @@ struct DetailsView: View {
     private var standing: String {
         switch record.standing {
         case .local: "Only on this device."
-        case .waiting: library.trouble.map { "Not all of it is on the site yet. \($0.localizedDescription)" } ?? (record.waiting.isEmpty ? "Saving to the site…" : "Uploading photos and videos…")
+        case .unsaved: library.failures[id].map { "The last save did not finish. \($0)" } ?? "What you changed since the last save is only on this device."
         case .saved: "Saved to the site as a draft. Only you can see it."
         case .published: "Readers see this version."
         case .edited: "Readers see the version before your changes."
-        case .conflict: "It changed on the web and here."
+        case .conflict: "It was saved somewhere else and changed here."
         case .refused: "The site did not save it."
         }
     }
@@ -181,7 +193,8 @@ struct DetailsView: View {
     }
 }
 
-/// Both sides changed. The safe choice is first, and neither is made alone.
+/// Saved somewhere else and changed here. The safe choice is first, and none
+/// is made alone.
 private struct ConflictSection: View {
     let model: AppModel
     let conflict: PostRecord.Conflict
@@ -189,32 +202,38 @@ private struct ConflictSection: View {
     let isPublished: Bool
     let replace: () -> Void
     let leave: () -> Void
-    @State private var isReading = false
     @State private var isDropping = false
+    @State private var problem: String?
 
     var body: some View {
         Section {
             switch conflict {
             case .changed(let post):
-                Label("This post was changed on the web since you last had it here. Nothing is saved until you choose.", systemImage: "exclamationmark.arrow.triangle.2.circlepath").font(.subheadline)
-                Button("Read the Web’s Version") { isReading = true }
-                    .sheet(isPresented: $isReading) { NavigationStack { PostPage(model: model, post: post).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { isReading = false } } } } }
+                Label("This post was saved from another device or the web since you last had it here. Nothing is saved until you choose.", systemImage: "exclamationmark.arrow.triangle.2.circlepath").font(.subheadline)
+                NavigationLink("Compare the Two") {
+                    ComparePage(model: model, title: "Theirs and Yours", from: post, to: model.library.records[id], removed: "On the site", added: "Yours, here")
+                }
+                .accessibilityIdentifier("conflict.compare")
                 Button("Keep Both, Mine as a New Draft") { model.library.keepBoth(id) }.accessibilityIdentifier("conflict.both")
-                Button("Use the Web’s Version") { isDropping = true }
-                    .confirmationDialog("Use the web’s version?", isPresented: $isDropping, titleVisibility: .visible) {
-                        Button("Use the Web’s Version", role: .destructive) {
-                            if !model.library.useSites(id) {
-                                leave()
-                                model.open = model.library.remote.first { $0.id == post.id }.map { .site($0) }
-                            }
+                Button("Use the One on the Site…") { isDropping = true }
+                    .accessibilityIdentifier("conflict.theirs")
+                    .confirmationDialog("Use the one on the site?", isPresented: $isDropping, titleVisibility: .visible) {
+                        Button("Use the One on the Site") {
+                            do {
+                                if try !model.library.useSites(id) {
+                                    leave()
+                                    model.open = model.library.remote.first { $0.id == post.id }.map { .site($0) }
+                                }
+                            } catch { problem = error.localizedDescription }
                         }
-                    } message: { Text("What you changed here since is lost.") }
-                Button("Replace It with Mine…", role: .destructive, action: replace)
+                    } message: { Text("Yours is kept on this device, in the post’s versions.") }
+                Button("Save Mine Over It…", role: .destructive, action: replace)
             case .deleted:
-                Label("This post was deleted on the web. It is still here.", systemImage: "trash.slash").font(.subheadline)
-                Button("Save It as a New Draft") { model.library.keepBoth(id) }
+                Label("This post was deleted from the site. It is still here.", systemImage: "trash.slash").font(.subheadline)
+                Button("Keep It as a New Draft") { model.library.keepBoth(id) }
             }
-        } header: { Text("Changed on the web") }
+            if let problem { Text(problem).foregroundStyle(.orange) }
+        } header: { Text("Saved somewhere else") }
     }
 }
 

@@ -5,10 +5,13 @@ import Observation
 /// this device first, then on the site.
 ///
 /// What it promises:
-/// - A change is on this device within half a second, signed in or not.
-/// - Drafts are saved to the site by themselves. Nothing a reader can see
-///   is: publishing, changing a published post, unpublishing and emailing
-///   happen only when asked, once each, and are never tried again by
+/// - A change is on this device within half a second, signed in or not, and
+///   stays through anything. Earlier copies are kept now and then, and
+///   before something is lost or replaced (Snapshot).
+/// - Nothing is saved to the site by itself: not on typing, leaving,
+///   opening or coming back online. Save makes the post there or saves over
+///   it. Publishing, changing a published post, unpublishing and emailing
+///   are each asked for apart, happen once, and are never tried again by
 ///   themselves.
 /// - Before saving over the site's copy it looks at it, and the save itself
 ///   is refused if the copy has changed since. When both sides have changed,
@@ -22,7 +25,12 @@ public final class Library {
     public private(set) var catalogue: [CatalogueEntry] = []
     /// How much of each file has gone up, while it is going.
     public private(set) var progress: [UUID: Double] = [:]
-    public private(set) var syncing: Set<UUID> = []
+    /// The posts being saved now, because their writer asked.
+    public private(set) var saving: Set<UUID> = []
+    /// Why a post's last save did not go through, until one does.
+    public private(set) var failures: [UUID: String] = [:]
+    /// Counts up when a post is saved.
+    public private(set) var saves: [UUID: Int] = [:]
     public private(set) var isRefreshing = false
     /// What the last talk with the site came to, nil when it went well.
     public private(set) var trouble: SiteError?
@@ -39,13 +47,15 @@ public final class Library {
     @ObservationIgnored private let accessStore: AccessStore
 
     @ObservationIgnored private var unsaved: Set<UUID> = []
-    @ObservationIgnored private var saving: Task<Void, Never>?
-    @ObservationIgnored private var scheduled: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var writing: Task<Void, Never>?
     @ObservationIgnored private var running: [UUID: Task<Void, Error>] = [:]
-    @ObservationIgnored private var failures: [UUID: Int] = [:]
 
-    /// How long after the last change a draft is saved to the site.
-    @ObservationIgnored public var syncDelay: Duration = .seconds(3)
+    /// How often a post being written is copied.
+    @ObservationIgnored public var snapshotEvery: TimeInterval = 5 * 60
+    /// Since when each post has been written in without a copy.
+    @ObservationIgnored private var since: [UUID: Date] = [:]
+    /// Each post at its fullest since something was last taken out of it.
+    @ObservationIgnored private var fullest: [UUID: (weight: Int, record: PostRecord, isCopied: Bool)] = [:]
 
     public init(site: URL, store: PostStore, access accessStore: AccessStore, api: SiteAPI? = nil) {
         self.site = site
@@ -81,9 +91,9 @@ public final class Library {
         guard record != records[id] else { return }
         record.modified = Date()
         record.refusal = nil
+        if remember(records[id]!, before: record) { record.snapped = record.modified }
         records[id] = record
         keep(id)
-        scheduleSync(id)
     }
 
     /// Changes what the app knows about a post, not what was written.
@@ -97,17 +107,22 @@ public final class Library {
 
     private func keep(_ id: UUID) {
         unsaved.insert(id)
-        guard saving == nil else { return }
-        saving = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
+        writeSoon(.milliseconds(400))
+    }
+
+    private func writeSoon(_ delay: Duration) {
+        guard writing == nil else { return }
+        writing = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
             self?.flush()
         }
     }
 
     /// Writes everything not yet written, now.
     public func flush() {
-        saving?.cancel()
-        saving = nil
+        writing?.cancel()
+        writing = nil
         for id in unsaved {
             guard let record = records[id] else { unsaved.remove(id); continue }
             do {
@@ -118,11 +133,15 @@ public final class Library {
                 diskProblem = "This post could not be saved on this device: \(error.localizedDescription)"
             }
         }
+        // Room may be made, with no more typed to try it on.
+        if !unsaved.isEmpty { writeSoon(.seconds(5)) }
     }
 
-    /// The writer has left a post: it is written, files it no longer uses
-    /// go, and so does the post if there is nothing in it.
+    /// The writer has left a post: it is written here, files it no longer
+    /// uses go, and so does the post if there is nothing in it.
     public func close(_ id: UUID) {
+        since[id] = nil
+        fullest[id] = nil
         guard let record = records[id] else { return }
         if record.isBlank {
             records[id] = nil
@@ -134,7 +153,6 @@ public final class Library {
         if running[id] == nil { note(id) { $0.assets = $0.assets.filter { used.contains($0.key) } } }
         flush()
         if let record = records[id] { store.tidy(record) }
-        sync(id)
     }
 
     /// Keeps a photo or video with a post, copied from [file].
@@ -146,11 +164,103 @@ public final class Library {
 
     /// Forgets a post on this device only.
     public func discard(_ id: UUID) {
-        scheduled.removeValue(forKey: id)?.cancel()
         running.removeValue(forKey: id)?.cancel()
         records[id] = nil
         unsaved.remove(id)
+        failures[id] = nil
+        since[id] = nil
+        fullest[id] = nil
         try? store.delete(id)
+    }
+
+    // MARK: Earlier copies, on this device
+
+    /// Copies [old], which is about to become [new], when it is time to:
+    /// what an earlier sitting left, every few minutes after that, and what
+    /// was there before a good part of it is taken out. Says whether it did.
+    /// The page is written either way, so one that cannot be made is passed
+    /// over.
+    private func remember(_ old: PostRecord, before new: PostRecord) -> Bool {
+        let id = old.id, now = Date(), was = old.document.weight, left = new.document.weight
+        var copy: (PostRecord, Snapshot.Reason)?
+        if since[id].map({ now.timeIntervalSince($0) >= snapshotEvery }) ?? (old.link != nil || !old.document.isEmpty) { copy = (old, .writing) }
+        if since[id] == nil || copy != nil { since[id] = now }
+
+        let full = fullest[id] ?? (was, old, false), gone = full.weight - left
+        if left > was {
+            if gone <= 0 { fullest[id] = (left, new, false) }
+        } else if left < was {
+            if full.isCopied {
+                // Once is enough, until there is more again.
+                fullest[id] = (left, new, true)
+            } else if gone >= 200 || (gone >= 20 && left * 2 < full.weight) {
+                copy = (full.record, .clearing)
+                fullest[id] = (left, new, true)
+            }
+        }
+        guard let (record, reason) = copy else { return false }
+        return (try? snapshot(record, reason)) == true
+    }
+
+    /// Keeps a copy of [record] here, unless the site or the latest copy has
+    /// the same. Says whether it did.
+    @discardableResult
+    private func snapshot(_ record: PostRecord, _ reason: Snapshot.Reason) throws -> Bool {
+        guard !record.document.isEmpty, record.link == nil || record.isUnsaved, store.lastSnapshot(record.id)?.saysTheSame(as: record) != true else { return false }
+        try store.keep(Snapshot(record, reason), in: record.id)
+        return true
+    }
+
+    /// Keeps what is here now before something takes its place, or throws,
+    /// and then nothing should.
+    private func protect(_ id: UUID) throws {
+        guard let record = records[id] else { return }
+        do {
+            if try snapshot(record, .replacing) { note(id) { $0.snapped = Date() } }
+        } catch {
+            throw SiteError.refused("What you have here could not be kept first, so nothing was changed. \(error.localizedDescription)")
+        }
+    }
+
+    /// The post's earlier copies on this device, newest first.
+    public func snapshots(_ id: UUID) -> [Snapshot] { store.snapshots(id) }
+
+    /// Puts an earlier copy back in the post, on this device alone: Save is
+    /// still the writer's to press. What was there is kept as a copy too.
+    public func recover(_ snapshot: Snapshot, in id: UUID) throws {
+        guard records[id] != nil else { return }
+        try protect(id)
+        note(id) {
+            $0.document = snapshot.document
+            // Who can find a published post is its readers' already.
+            let unlisted = $0.isPublished ? $0.details.unlisted : snapshot.details.unlisted
+            $0.details = snapshot.details
+            $0.details.unlisted = unlisted
+            // A photo that has gone up since has its address.
+            $0.assets.merge(snapshot.assets) { have, _ in have }
+            $0.modified = Date()
+            $0.refusal = nil
+        }
+        since[id] = nil
+        fullest[id] = nil
+        reloads[id, default: 0] += 1
+        flush()
+    }
+
+    /// Makes an earlier copy a new post of its own here, with its photos,
+    /// leaving the one it was of alone.
+    public func openCopy(_ snapshot: Snapshot, of id: UUID) throws -> UUID {
+        var record = PostRecord(document: snapshot.document, details: snapshot.details)
+        record.details.slug = ""
+        for asset in snapshot.assets.values {
+            let file = store.url(of: asset, in: id)
+            if FileManager.default.fileExists(atPath: file.path) { try store.keep(file, named: asset.file, in: record.id) }
+        }
+        record.assets = snapshot.assets
+        records[record.id] = record
+        keep(record.id)
+        flush()
+        return record.id
     }
 
     // MARK: Signing in and out
@@ -173,7 +283,8 @@ public final class Library {
 
     // MARK: Keeping up with the site
 
-    /// Looks at the site's posts and widgets, then saves what is waiting.
+    /// Looks at the site's posts and widgets, and takes in what was saved
+    /// there from somewhere else. Saves nothing.
     public func refresh() async {
         guard isSignedIn, !isRefreshing else { return }
         isRefreshing = true
@@ -194,16 +305,32 @@ public final class Library {
             note(error)
             return
         }
-        for record in records.values where record.link != nil || !record.document.isEmpty {
+        for record in records.values where record.shelved == true && !remote.contains(where: { $0.id == record.link?.post.id }) {
+            // The site's is gone, so this is the only one there is.
+            note(record.id) { $0.shelved = nil; $0.conflict = .deleted }
+        }
+        for record in records.values where record.shelved != true {
             let summary = record.link.flatMap { link in remote.first { $0.id == link.post.id } }
-            let isStale = record.link.map { link in summary == nil || summary!.published != link.post.published || summary!.title != link.post.title || summary!.slug != link.post.slug || !Self.same(summary!.editedAt, link.post.editedAt) } ?? true
-            if isStale || (!record.isPublished && (record.isChanged || !record.waiting.isEmpty)) { sync(record.id) }
+            let isStale = record.link.map { link in summary == nil || summary!.published != link.post.published || summary!.unlisted != link.post.unlisted || summary!.title != link.post.title || summary!.slug != link.post.slug || summary!.tags != link.post.tags || !Self.same(summary!.editedAt, link.post.editedAt) } ?? false
+            if isStale || record.attempt != nil { check(record.id) }
             if !record.unready.isEmpty { Task { await checkVideos(record.id) } }
         }
     }
 
+    /// Looks whether a post was saved from somewhere else, or whether a save
+    /// from here whose answer was lost went through. Saves nothing.
+    public func check(_ id: UUID) {
+        guard isSignedIn, let record = records[id], record.conflict == nil, record.link != nil || record.attempt != nil else { return }
+        Task {
+            do {
+                try await alone(id) { try await self.look(id) }
+                if records[id]?.standing == .saved { failures[id] = nil }
+            } catch { note(error) }
+        }
+    }
+
     private static func same(_ date: Date, _ text: String) -> Bool {
-        (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(text)\"]".utf8)))?.first.map { abs($0.timeIntervalSince(date)) < 0.01 } ?? false
+        (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(text)\"]".utf8)))?.first.map { abs($0.timeIntervalSince(date)) < 0.0005 } ?? false
     }
 
     private func note(_ error: Error) {
@@ -221,60 +348,55 @@ public final class Library {
         }
     }
 
-    // MARK: Saving drafts
+    // MARK: Saving
 
-    private func scheduleSync(_ id: UUID, after delay: Duration? = nil) {
-        guard isSignedIn, records[id]?.isPublished == false else { return }
-        scheduled[id]?.cancel()
-        let delay = delay ?? syncDelay
-        scheduled[id] = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.sync(id)
-        }
+    /// Saves the post to the site as a draft, because its writer asked:
+    /// makes it there the first time. What is typed meanwhile stays unsaved
+    /// here. Throws unless all of it is there, and says why; asking again
+    /// is always safe. A published post is refused, since readers would see
+    /// it: that is publish(_:).
+    public func save(_ id: UUID) async throws {
+        guard isSignedIn else { throw fail(id, .signedOut) }
+        guard let record = records[id], !record.document.isEmpty || record.link != nil else { return }
+        guard !record.isPublished else { throw SiteError.refused("It is published, so readers would see this. Update the post instead.") }
+        flush()
+        do {
+            try await alone(id) {
+                self.saving.insert(id)
+                defer { self.saving.remove(id) }
+                try await self.commit(id, publicly: false)
+                guard let record = self.records[id] else { return }
+                if let conflict = record.conflict { throw SiteError.refused(conflict == .deleted ? "It was deleted from the site. It is still here, to save as a new draft." : "It was saved somewhere else since you last had it here. Choose which version to keep.") }
+                if record.isPublished, record.isUnsaved { throw SiteError.refused("It was published somewhere else, so nothing was saved. Save again to show readers your changes.") }
+                if let failed = record.waiting.first(where: { $0.failure != nil }) { throw SiteError.refused("Your words were saved, but a \(failed.kind == .video ? "video" : "photo") was not. \(failed.failure ?? "")") }
+            }
+            failures[id] = nil
+            trouble = nil
+            saves[id, default: 0] += 1
+        } catch let error as SiteError { throw fail(id, error) }
     }
 
-    /// Saves a draft to the site, or looks whether a published post has
-    /// changed there. Never changes what readers see.
-    public func sync(_ id: UUID) {
-        guard isSignedIn, let record = records[id], record.conflict == nil, record.link != nil || !record.document.isEmpty else { return }
-        scheduled.removeValue(forKey: id)?.cancel()
-        Task {
-            do {
-                try await alone(id) { try await self.save(id, publicly: false) }
-                failures[id] = nil
-                trouble = nil
-                // Typed while it was being saved.
-                if let record = records[id], !record.isPublished, record.conflict == nil, record.isChanged { scheduleSync(id) }
-            } catch let error as SiteError {
-                note(error)
-                if error.passes {
-                    let count = failures[id, default: 0] + 1
-                    failures[id] = count
-                    scheduleSync(id, after: .seconds(min(300, 5 * (1 << min(count, 6)))))
-                }
-            } catch {}
-        }
+    /// Keeps why a save did not go through, to be shown until one does.
+    private func fail(_ id: UUID, _ error: SiteError) -> SiteError {
+        failures[id] = error.localizedDescription
+        note(error)
+        return error
     }
 
     /// One thing at a time for each post.
     private func alone(_ id: UUID, _ work: @escaping @MainActor () async throws -> Void) async throws {
         while let task = running[id] { _ = try? await task.value }
-        syncing.insert(id)
         let task = Task {
             // Cleared by the work itself, so nobody waiting sees it done and
             // still here.
-            defer {
-                running[id] = nil
-                syncing.remove(id)
-            }
+            defer { running[id] = nil }
             try await work()
         }
         running[id] = task
         try await task.value
     }
 
-    private func save(_ id: UUID, publicly: Bool) async throws {
+    private func commit(_ id: UUID, publicly: Bool) async throws {
         guard let record = records[id], record.conflict == nil else { return }
         if record.link == nil { try await create(id) } else { try await look(id) }
         guard let record = records[id], record.conflict == nil, publicly || !record.isPublished else { return }
@@ -285,12 +407,7 @@ public final class Library {
     /// Makes the post on the site, as a draft.
     private func create(_ id: UUID) async throws {
         guard let record = records[id] else { return }
-        // Asked for before, with no answer: it may be there.
-        if let attempt = record.attempt, let slug = attempt.creating {
-            if let found = try await find(slug), !found.published, attempt.fields.isSaved(in: found) {
-                return settle(id, found, attempt.fields)
-            }
-        }
+        if try await isMade(id) { return }
         let wanted = record.wantedSlug
         for n in 1...20 {
             guard var fields = records[id]?.fields else { return }
@@ -307,6 +424,14 @@ public final class Library {
             }
         }
         throw refuse(id, "Posts with this title already use every address tried. Give it one in its details.")
+    }
+
+    /// Whether the site did make the post when it was asked before and the
+    /// answer never came.
+    private func isMade(_ id: UUID) async throws -> Bool {
+        guard let attempt = records[id]?.attempt, let slug = attempt.creating, let found = try await find(slug), !found.published, attempt.fields.isSaved(in: found) else { return false }
+        settle(id, found, attempt.fields)
+        return true
     }
 
     private func find(_ slugOrID: String) async throws -> SitePost? {
@@ -346,7 +471,7 @@ public final class Library {
 
     /// Looks at the site's copy, and takes in or stops at what changed there.
     private func look(_ id: UUID) async throws {
-        guard let link = records[id]?.link else { return }
+        guard let link = records[id]?.link else { _ = try await isMade(id); return }
         guard let now = try await find(link.post.id) else {
             note(id) { $0.conflict = .deleted }
             return
@@ -357,6 +482,7 @@ public final class Library {
             // This device's own save, whose answer never came.
             return settle(id, now, attempt.fields)
         }
+        if record.waiting.isEmpty, record.fields.isSaved(in: now) { return settle(id, now, record.fields) }
         if now.saysTheSame(as: link.post) {
             note(id) {
                 if $0.details.unlisted == $0.link!.sent.unlisted { $0.details.unlisted = now.unlisted }
@@ -383,7 +509,11 @@ public final class Library {
             $0.conflict = nil
             $0.attempt = nil
             $0.refusal = nil
+            $0.shelved = nil
         }
+        failures[id] = nil
+        since[id] = nil
+        fullest[id] = nil
         reloads[id, default: 0] += 1
         flush()
         list(post)
@@ -469,11 +599,10 @@ public final class Library {
 
     // MARK: When both sides changed
 
-    /// Keeps both: what is here becomes a new draft of its own, and the
-    /// site's is left alone. Gives the new draft.
-    @discardableResult
-    public func keepBoth(_ id: UUID) -> UUID? {
-        guard let record = records[id], record.conflict != nil else { return nil }
+    /// Keeps both: what is here becomes a draft of its own, for its writer
+    /// to save, and the site's is left alone.
+    public func keepBoth(_ id: UUID) {
+        guard let record = records[id], record.conflict != nil else { return }
         // The post here goes on as the new draft, so its editor, files and
         // undo are as they were.
         note(id) {
@@ -484,17 +613,27 @@ public final class Library {
             $0.newsletterAsked = nil
             if record.link != nil, !$0.details.slug.isEmpty { $0.details.slug = "" }
         }
+        failures[id] = nil
         flush()
-        sync(id)
-        return id
     }
 
-    /// Lets go of what is here and takes the site's version. True when it
-    /// can be edited here; else it is the reader's to show.
-    public func useSites(_ id: UUID) -> Bool {
+    /// Takes the site's version in place of what is here, which is kept as
+    /// an earlier copy first. True when it can be edited here; else it is
+    /// the reader's to show.
+    public func useSites(_ id: UUID) throws -> Bool {
         guard case .changed(let post)? = records[id]?.conflict else { return false }
+        try protect(id)
         if take(post, into: id) { return true }
-        discard(id)
+        if records[id]?.snapped == nil { discard(id) } else {
+            note(id) {
+                $0.shelved = true
+                $0.link!.post = post
+                $0.conflict = nil
+                $0.attempt = nil
+            }
+            failures[id] = nil
+            flush()
+        }
         list(post)
         return false
     }
@@ -516,6 +655,70 @@ public final class Library {
             try await self.update(id)
         }
         if records[id]?.conflict != nil { throw SiteError.refused("It changed on the site again just now.") }
+        failures[id] = nil
+        saves[id, default: 0] += 1
+    }
+
+    // MARK: The site's versions
+
+    /// The post's saved versions on the site, newest first: those before the
+    /// one numbered [before].
+    public func revisions(_ post: String, before: Int? = nil) async throws -> RevisionList { try await api.revisions(post, before: before) }
+
+    /// One of them in full, and what restoring it would do now.
+    public func revision(_ post: String, _ number: Int) async throws -> Revision { try await api.revision(post, number) }
+
+    /// The site's [post] as this device has it to edit, if it does.
+    public func record(of post: String) -> PostRecord? { records.values.first { $0.link?.post.id == post && $0.shelved != true } }
+
+    /// What is kept here of a post read from the site, for its earlier
+    /// copies.
+    public func shelved(_ post: String) -> UUID? { records.values.first { $0.link?.post.id == post && $0.shelved == true }?.id }
+
+    /// Whether this app can edit the version exactly as it is.
+    public func canEdit(_ version: Revision) -> Bool {
+        opened(SitePost(id: "", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, unlisted: version.unlisted), id: UUID()) != nil
+    }
+
+    /// Brings a version of the post back, on the site and here, because its
+    /// writer asked having seen what it changes. What is here unsaved is
+    /// kept as an earlier copy first; what the site had is the version
+    /// before. For a published post readers see it at once.
+    @discardableResult
+    public func restore(_ version: Revision, of post: String) async throws -> SitePost {
+        guard isSignedIn else { throw SiteError.signedOut }
+        guard let id = record(of: post)?.id else {
+            let now = try await askToRestore(version, of: post)
+            store.cache(now, "post-\(now.id)")
+            list(now)
+            return now
+        }
+        guard records[id]?.conflict == nil else { throw SiteError.refused("It was saved somewhere else. Choose which version to keep first.") }
+        guard canEdit(version) else { throw SiteError.refused("This app can’t edit that version. Restore it on the web.") }
+        try protect(id)
+        var restored: SitePost?
+        try await alone(id) {
+            let now = try await self.askToRestore(version, of: post)
+            restored = now
+            // Anything written while it was asking is kept too, or else both
+            // are, for the writer to choose.
+            let isKept = (try? self.protect(id)) != nil
+            if !isKept || !self.take(now, into: id) { self.note(id) { $0.conflict = .changed(now) } }
+        }
+        guard let restored else { throw SiteError.unanswered }
+        saves[id, default: 0] += 1
+        return restored
+    }
+
+    /// Asks again once when no answer comes: the site does it once however
+    /// often it is asked.
+    private func askToRestore(_ version: Revision, of post: String) async throws -> SitePost {
+        let ask = { try await self.api.restore(post, version.revision, expectedUpdatedAt: version.restore.expectedUpdatedAt) }
+        do {
+            do { return try await ask() } catch SiteError.unanswered { return try await ask() }
+        } catch SiteError.refused(let why) where why.contains("has changed since") {
+            throw SiteError.refused("It was saved somewhere else just now, so nothing was restored. Look at what this changes again.")
+        }
     }
 
     // MARK: What readers see
@@ -531,16 +734,32 @@ public final class Library {
         return nil
     }
 
-    /// Publishes a draft, or shows readers the changes to a published post.
+    /// Shows readers the changes to a published post. One unpublished
+    /// somewhere else meanwhile is saved and stays a draft.
+    public func showChanges(_ id: UUID) async throws {
+        try await letOut(id, publishing: false)
+    }
+
+    /// Publishes a draft, with what is unsaved in it.
     public func publish(_ id: UUID) async throws {
+        try await letOut(id, publishing: true)
+    }
+
+    private func letOut(_ id: UUID, publishing: Bool) async throws {
         if let why = obstacle(id) { throw SiteError.refused(why) }
+        flush()
         try await alone(id) {
-            try await self.save(id, publicly: true)
+            self.saving.insert(id)
+            defer { self.saving.remove(id) }
+            try await self.commit(id, publicly: true)
             guard let record = self.records[id], let link = record.link else { return }
             if record.conflict != nil { throw SiteError.refused("It changed on the site. Choose which version to keep first.") }
             if let failed = record.waiting.first { throw SiteError.refused("A \(failed.kind == .video ? "video" : "photo") could not be uploaded. \(failed.failure ?? "")") }
             if record.isChanged { throw SiteError.refused("It changed while it was being saved. Try again.") }
+            self.failures[id] = nil
+            self.saves[id, default: 0] += 1
             guard !link.post.published else { return }
+            guard publishing else { throw SiteError.refused("It was unpublished somewhere else, so your changes were saved to it as a draft. Readers do not see it.") }
             let post = try await self.once(link.post.id, { $0.published }) { try await self.api.publish(link.post.id) }
             self.note(id) { $0.link!.post = post }
             self.flush()
@@ -657,13 +876,16 @@ public final class Library {
     /// Opens one of the site's posts: a draft this app can hold exactly is
     /// edited here, anything else is read.
     public func open(_ summary: PostSummary) async throws -> Opened {
-        if let here = records.values.first(where: { $0.link?.post.id == summary.id }) { return .editor(here.id) }
+        if let here = record(of: summary.id) { return .editor(here.id) }
         do {
             let post = try await api.post(summary.id)
             store.cache(post, "post-\(post.id)")
-            if !post.published, let record = opened(post, id: UUID()) {
+            // One put aside before, with its earlier copies, is used again.
+            let shelved = shelved(summary.id).flatMap { records[$0] }
+            if !post.published, var record = opened(post, id: shelved?.id ?? UUID(), assets: shelved?.assets ?? [:]) {
                 // Opened twice at once, it is still one post.
-                if let here = records.values.first(where: { $0.link?.post.id == summary.id }) { return .editor(here.id) }
+                if let here = self.record(of: summary.id) { return .editor(here.id) }
+                record.snapped = shelved?.snapped
                 records[record.id] = record
                 keep(record.id)
                 return .editor(record.id)

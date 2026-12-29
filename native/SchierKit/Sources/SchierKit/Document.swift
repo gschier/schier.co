@@ -30,6 +30,19 @@ public struct PostDocument: Codable, Hashable, Sendable {
         .joined(separator: "\n")
     }
 
+    /// Roughly how much there is, to notice when a good part of it goes. An
+    /// object is a paragraph's worth.
+    var weight: Int {
+        blocks.reduce(title.utf8.count) {
+            switch $1 {
+            case .paragraph(let p): $0 + p.spans.reduce(0) { $0 + $1.text.utf8.count }
+            case .code(let c): $0 + c.text.utf8.count
+            case .media, .widget: $0 + 200
+            case .divider, .summaryBreak: $0 + 1
+            }
+        }
+    }
+
     public var media: [MediaBlock] {
         blocks.compactMap { if case .media(let m) = $0 { m } else { nil } }
     }

@@ -179,7 +179,7 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         status.configuration?.cornerStyle = .capsule
         status.configuration?.imagePadding = 5
         status.configuration?.titleTextAttributesTransformer = .init { var a = $0; a.font = Look.fonts.small; return a }
-        status.addAction(UIAction { [weak self] _ in self?.retry() }, for: .touchUpInside)
+        status.addAction(UIAction { [weak self] _ in self?.explain() }, for: .touchUpInside)
         addSubview(status)
 
         more.configuration = .filled()
@@ -253,10 +253,10 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
                 words = share < 1 ? "Uploading \(Int(share * 100))%" : "Finishing…"
                 symbol = "arrow.up"
             } else if asset.failure != nil, asset.path == nil {
-                words = "Not uploaded. Try again"
+                words = "Not uploaded"
                 symbol = "exclamationmark.triangle.fill"
             } else if asset.path == nil, library.isSignedIn {
-                words = "Waiting to upload"
+                words = "Uploads when you save"
                 symbol = "arrow.up"
             } else if asset.kind == .video, let video = asset.video {
                 switch video.status {
@@ -275,10 +275,9 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         }
     }
 
-    private func retry() {
+    private func explain() {
         guard let asset, let failure = asset.failure, asset.path == nil else { return }
-        editor.state.problem = failure
-        editor.library.sync(editor.id)
+        editor.state.problem = "\(failure) Saving tries it again."
     }
 
     /// The picture, from the file here or the site's small copy, let go of

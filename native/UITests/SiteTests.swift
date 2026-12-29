@@ -8,7 +8,7 @@ final class SiteTests: AppTestCase {
     func testWidgetFromTheCatalogue() {
         launch()
         signIn()
-        XCTAssertTrue(app.staticTexts["A Workbench in a Weekend"].waitForExistence(timeout: 20))
+        XCTAssertTrue(inList("A Workbench in a Weekend").waitForExistence(timeout: 20))
         shot("library")
 
         compose()
@@ -68,8 +68,7 @@ final class SiteTests: AppTestCase {
         launch()
         signIn()
         compose()
-        // Its own each run, since a title in use gets a numbered address.
-        let title = "Bench day \(Int.random(in: 1000...9999))", slug = title.lowercased().replacingOccurrences(of: " ", with: "-")
+        let (title, slug) = newTitle("Bench day")
         app.typeText("\(title)\nIt is flat, finally.\n")
         app.buttons["bar.insert"].firstMatch.tap()
         app.buttons["Photo or Video"].firstMatch.tap()
@@ -77,8 +76,11 @@ final class SiteTests: AppTestCase {
         let grid = app.images.matching(identifier: "PXGGridLayout-Info")
         XCTAssertTrue(grid.firstMatch.waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 2)
-        grid.element(boundBy: grid.count - 2).tap()
-        grid.element(boundBy: 0).tap()
+        // By where they are: the picker is another process's, and does not
+        // always say its pictures can be tapped.
+        for kind in ["Photo", "Video"] {
+            grid.matching(NSPredicate(format: "label BEGINSWITH %@", kind)).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         shot("photo-picker")
         app.buttons["Add"].firstMatch.tap()
 
@@ -91,7 +93,11 @@ final class SiteTests: AppTestCase {
         captions.element(boundBy: 0).tap()
         app.typeText("The new top\n")
         shot("media-caption")
-        XCTAssertTrue(app.staticTexts["Converting on the site…"].waitForNonExistence(timeout: 90))
+        // They go up when they are saved, and not before.
+        XCTAssertNil(ask("/post", ["slug": slug]))
+        save.tap()
+        saved()
+        XCTAssertTrue(app.buttons["Converting on the site…"].waitForNonExistence(timeout: 90))
         app.buttons["Hide keyboard"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 1)
         shot("media")
@@ -102,8 +108,9 @@ final class SiteTests: AppTestCase {
         XCTAssertTrue(tags.waitForExistence(timeout: 5))
         tags.tap()
         tags.typeText("Woodworking, bench\n")
-        shot("details-draft")
+        app.buttons["details.save"].tap()
         XCTAssertTrue(app.staticTexts["Saved to the site as a draft. Only you can see it."].waitForExistence(timeout: 30))
+        shot("details-draft")
         XCTAssertEqual(onSite("/blog/\(slug)"), 404)
         app.buttons["publish"].tap()
         shot("publish-confirm")
@@ -133,50 +140,67 @@ final class SiteTests: AppTestCase {
         // An edit now is the writer's own until it is let out.
         page.tap()
         app.typeText("Oops ")
-        XCTAssertTrue(app.buttons["standing"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["standing"].label, "Edits not published")
+        XCTAssertTrue(standing("Unsaved").waitForExistence(timeout: 5))
         shot("edited")
-    }
-
-    /// Someone at the web editor saves [content] over the post at [slug]
-    /// (scripts/local-site.mjs).
-    private func webEdits(_ slug: String, _ content: String) {
-        var edit = URLComponents(string: site)!
-        edit.port = edit.port! + 1
-        edit.path = "/edit"
-        edit.queryItems = [URLQueryItem(name: "slug", value: slug), URLQueryItem(name: "content", value: content)]
-        let done = expectation(description: "web edit")
-        URLSession.shared.dataTask(with: edit.url!) { _, response, _ in
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-            done.fulfill()
-        }.resume()
-        wait(for: [done], timeout: 10)
+        // Save asks first, since readers would see it.
+        let before = onTheSite(slug)
+        warmKeys()
+        app.typeKey("s", modifierFlags: .command)
+        XCTAssertTrue(app.alerts.buttons["Update the Post"].waitForExistence(timeout: 5))
+        shot("update-confirm")
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertEqual(onTheSite(slug), before)
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        app.alerts.buttons["Update the Post"].tap()
+        saved()
+        XCTAssertTrue(onTheSite(slug)?.contains("Oops") == true)
     }
 
     func testAPostChangedInTwoPlaces() {
         launch()
         signIn()
         compose()
-        let title = "Two hands \(Int.random(in: 1000...9999))", slug = title.lowercased().replacingOccurrences(of: " ", with: "-")
-        app.typeText("\(title)\nFrom the phone.")
-        app.buttons["details"].tap()
-        XCTAssertTrue(app.staticTexts["Saved to the site as a draft. Only you can see it."].waitForExistence(timeout: 30))
-        app.navigationBars.buttons["Done"].firstMatch.tap()
+        let (title, slug) = newTitle("Two hands")
+        app.typeText("\(title)\nWritten first on the phone, in a hurry.")
+        saveIt()
 
-        webEdits(slug, "From the desk.\n")
-        page.tap()
+        ask("/edit", ["slug": slug, "content": "Written first at the desk, in no hurry.\n"])
         app.typeText(" And more.")
-        let standing = app.buttons["standing"]
-        XCTAssertTrue(standing.waitForExistence(timeout: 20))
-        XCTAssertEqual(standing.label, "Changed on the web")
-        shot("conflict")
-        XCTAssertTrue(text.contains("From the phone. And more."), "what was written here is left alone")
-        standing.tap()
-        XCTAssertTrue(app.buttons["conflict.both"].waitForExistence(timeout: 5))
+        save.tap()
+        // Nothing is saved over: the choice comes up, the safe one first.
+        XCTAssertTrue(app.buttons["conflict.both"].waitForExistence(timeout: 20))
         shot("conflict-choices")
+        XCTAssertEqual(onTheSite(slug), "Written first at the desk, in no hurry.\n")
+        app.buttons["conflict.compare"].tap()
+        XCTAssertTrue(app.staticTexts["Yours, here"].waitForExistence(timeout: 5) || app.staticTexts["Added: Yours, here"].exists)
+        shot("conflict-compare")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The site's, with mine kept here, and then mine back.
+        app.buttons["conflict.theirs"].tap()
+        app.buttons["Use the One on the Site"].tap()
+        XCTAssertTrue(app.staticTexts["Saved to the site as a draft. Only you can see it."].waitForExistence(timeout: 10))
+        app.buttons["versions"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["copy"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["copy"].firstMatch.tap()
+        app.buttons["copy.restore"].tap()
+        app.buttons["Put It Back"].tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(text.contains("on the phone, in a hurry. And more."), text)
+        XCTAssertTrue(standing("Unsaved").waitForExistence(timeout: 5))
+        XCTAssertEqual(onTheSite(slug), "Written first at the desk, in no hurry.\n")
+
+        // And again, keeping both.
+        ask("/edit", ["slug": slug, "content": "From the desk.\n"])
+        save.tap()
+        XCTAssertTrue(app.buttons["conflict.both"].waitForExistence(timeout: 20))
         app.buttons["conflict.both"].tap()
-        XCTAssertTrue(app.staticTexts["Saved to the site as a draft. Only you can see it."].waitForExistence(timeout: 30))
         app.navigationBars.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(standing("Unsaved").waitForExistence(timeout: 5))
+        saveIt()
+        XCTAssertEqual(onTheSite(slug), "From the desk.\n")
+        XCTAssertEqual(onTheSite("\(slug)-2"), "Written first on the phone, in a hurry. And more.\n")
         back()
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", title)).count, 2, "both are in the list")
         shot("conflict-both")
@@ -185,18 +209,18 @@ final class SiteTests: AppTestCase {
     func testReadingWhatTheAppDoesNotEdit() {
         launch()
         signIn()
-        app.staticTexts["Older Than Markdown"].tap()
+        inList("Older Than Markdown").tap()
         XCTAssertTrue(app.webViews.staticTexts["A post from the old site, with raw HTML in it."].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["edit.web"].exists)
         XCTAssertFalse(page.exists)
         shot("reader")
         back()
-        app.staticTexts["A Workbench in a Weekend"].tap()
+        inList("A Workbench in a Weekend").tap()
         XCTAssertTrue(inWidget("Shape 1 of 7").waitForExistence(timeout: 20), "its widget runs in the page")
         shot("reader-widget")
         back()
         // A simple draft from the web opens to be written in.
-        app.staticTexts["A Draft Written on the Web"].tap()
+        inList("A Draft Written on the Web").tap()
         XCTAssertTrue(page.waitForExistence(timeout: 20))
         XCTAssertTrue(text.contains("Started at my desk."))
         back()

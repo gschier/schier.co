@@ -41,7 +41,7 @@ private struct Entry: Identifiable, Hashable {
     init(_ record: PostRecord) {
         destination = .editor(record.id)
         title = record.document.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        snippet = String(record.document.plainText.prefix(400)).replacing("\n", with: " ").replacing("\u{2028}", with: " ")
+        snippet = record.document.isEmpty && record.snapped != nil ? "Empty now. Earlier copies are on this device." : String(record.document.plainText.prefix(400)).replacing("\n", with: " ").replacing("\u{2028}", with: " ")
         isPublished = record.isPublished
         date = record.modified
         isUnlisted = record.details.unlisted
@@ -77,7 +77,7 @@ struct LibraryView: View {
 
     private var entries: (drafts: [Entry], published: [Entry]) {
         let words = search.split(separator: " ").map(String.init)
-        let here = library.records.values.filter { !$0.isBlank }
+        let here = library.records.values.filter { !$0.isBlank && $0.shelved != true }
         let linked = Set(here.compactMap { $0.link?.post.id })
         let published = Dictionary(library.remote.map { ($0.id, $0.date) }, uniquingKeysWith: { a, _ in a })
         var all = here.map { record in
@@ -96,7 +96,7 @@ struct LibraryView: View {
         List(selection: $model.open) {
             if let problem = library.diskProblem { Notice(symbol: "externaldrive.badge.exclamationmark", text: problem) }
             if library.needsSignIn {
-                Button { Task { await model.signIn() } } label: { Notice(symbol: "person.crop.circle.badge.exclamationmark", text: "Sign in again to sync. Everything here is kept.") }
+                Button { Task { await model.signIn() } } label: { Notice(symbol: "person.crop.circle.badge.exclamationmark", text: "Sign in again to save to the site. Everything here is kept.") }
             }
             if !entries.drafts.isEmpty {
                 Section("Drafts") { ForEach(entries.drafts) { row($0) } }
@@ -149,7 +149,7 @@ struct LibraryView: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        NavigationLink(value: entry.destination) { EntryRow(entry: entry, isHeldUp: library.trouble != nil || !library.isSignedIn) }
+        NavigationLink(value: entry.destination) { EntryRow(entry: entry) }
             .listRowBackground(model.open == entry.destination ? Color(Look.accent).opacity(0.12) : .clear)
             .navigationLinkIndicatorVisibility(.hidden)
             .listRowSeparatorTint(Color(Look.faint))
@@ -177,8 +177,6 @@ struct LibraryView: View {
 
 private struct EntryRow: View {
     let entry: Entry
-    /// Saving is not getting through, rather than about to.
-    let isHeldUp: Bool
 
     // Its own colours: the system's turn white on a row the keyboard is on,
     // and this list's highlight is pale.
@@ -216,11 +214,11 @@ private struct EntryRow: View {
     /// Said only when it is something to know.
     private var state: (String, String, Bool)? {
         switch entry.standing {
-        case .conflict: ("Changed on the web too", "exclamationmark.arrow.triangle.2.circlepath", true)
+        case .conflict: ("Saved elsewhere too", "exclamationmark.arrow.triangle.2.circlepath", true)
         case .refused: ("Not saved to the site", "exclamationmark.triangle", true)
-        case .edited: ("Edits not published", "pencil.circle", false)
+        case .edited: ("Unsaved edits", "pencil.circle", false)
         case .local: ("Only on this device", "iphone", false)
-        case .waiting: isHeldUp ? ("Not all saved to the site", "arrow.up.circle", false) : nil
+        case .unsaved: ("Unsaved changes", "pencil.circle", false)
         case .saved: nil
         case .published: entry.isUnlisted ? ("Unlisted", "link", false) : nil
         }
@@ -266,7 +264,7 @@ struct AccountView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
                         if let problem = model.signInProblem { Text(problem).foregroundStyle(.red) }
-                        Text(model.library.isSignedIn ? "Drafts are saved to the site as you write. Readers see nothing until you publish." : "You can write without signing in. Signing in saves drafts to \(model.library.site.host() ?? "the site") and lets you preview and publish.")
+                        Text(model.library.isSignedIn ? "What you write is kept on this device as you go. Save puts it on the site, and readers see nothing until you publish." : "You can write without signing in. Signing in lets you save drafts to \(model.library.site.host() ?? "the site"), preview and publish.")
                         if let trouble = model.library.trouble, trouble != .signedOut { Text(trouble.localizedDescription) }
                     }
                 }

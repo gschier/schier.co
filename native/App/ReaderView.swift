@@ -95,6 +95,7 @@ struct ReaderScreen: View {
     let summary: PostSummary
     @State private var post: SitePost?
     @State private var problem: String?
+    @State private var isShowingVersions = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -110,18 +111,31 @@ struct ReaderScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if summary.published { ShareLink(item: model.library.site.appending(path: "blog/\(summary.slug)")) }
+                Button("Versions", systemImage: "clock.arrow.circlepath") { isShowingVersions = true }
+                    .accessibilityIdentifier("versions")
                 Button("Edit on Web") { openURL(model.library.site.appending(path: "admin/edit/\(summary.id)")) }
                     .accessibilityIdentifier("edit.web")
             }
         }
-        .task {
-            do {
-                switch try await model.library.open(summary) {
-                case .editor(let id): model.open = .editor(id)
-                case .reader(let post): self.post = post
+        .task { await load() }
+        .sheet(isPresented: $isShowingVersions) {
+            NavigationStack {
+                VersionsView(model: model, post: summary.id, record: model.library.shelved(summary.id)) {
+                    isShowingVersions = false
+                    Task { await load() }
                 }
-            } catch { problem = error.localizedDescription }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { isShowingVersions = false } } }
+            }
         }
+    }
+
+    private func load() async {
+        do {
+            switch try await model.library.open(summary) {
+            case .editor(let id): model.open = .editor(id)
+            case .reader(let post): self.post = post
+            }
+        } catch { problem = error.localizedDescription }
     }
 }
 
@@ -153,7 +167,7 @@ struct PreviewScreen: View {
             }
             .safeAreaInset(edge: .top) {
                 if let waiting = record?.waiting, !waiting.isEmpty, model.library.isSignedIn {
-                    Text(waiting.count == 1 ? "One photo or video is still to be uploaded, and is not shown." : "\(waiting.count) photos and videos are still to be uploaded, and are not shown.")
+                    Text(waiting.count == 1 ? "One photo or video is uploaded when you save, and is not shown yet." : "\(waiting.count) photos and videos are uploaded when you save, and are not shown yet.")
                         .font(.footnote).foregroundStyle(.secondary).padding(10)
                 }
             }

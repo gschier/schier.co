@@ -192,19 +192,11 @@ public enum SiteError: Error, Hashable, Sendable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .signedOut: "Sign in to the site to sync."
+        case .signedOut: "Sign in to the site first."
         case .offline: "The site cannot be reached right now."
         case .unanswered: "The connection was lost before the site answered."
         case .refused(let why): why
         case .trouble(let why): "The site had a problem: \(why)"
-        }
-    }
-
-    /// Whether trying again later by itself makes sense.
-    var passes: Bool {
-        switch self {
-        case .offline, .unanswered, .trouble: true
-        case .signedOut, .refused: false
         }
     }
 }
@@ -218,6 +210,14 @@ public protocol SiteAPI: Sendable {
     /// Saves [fields], refused if the post is no longer as it was at
     /// [expectedUpdatedAt].
     func update(_ id: String, _ fields: PostFields, expectedUpdatedAt: String) async throws -> SitePost
+    /// The post's saved versions, newest first, a page at a time: those
+    /// before the one numbered [before].
+    func revisions(_ id: String, before: Int?) async throws -> RevisionList
+    func revision(_ id: String, _ number: Int) async throws -> Revision
+    /// Makes the post say what a version of it said, as a save of its own.
+    /// Refused if it was saved since [expectedUpdatedAt]. Asked twice, it
+    /// happens once.
+    func restore(_ id: String, _ number: Int, expectedUpdatedAt: String) async throws -> SitePost
     func publish(_ id: String) async throws -> SitePost
     func unpublish(_ id: String) async throws -> SitePost
     func setUnlisted(_ id: String, _ unlisted: Bool) async throws -> SitePost

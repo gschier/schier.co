@@ -94,6 +94,67 @@ extension AppTestCase {
         app.buttons["Done"].firstMatch.tap()
     }
 
+    /// Asks scripts/local-site.mjs something past the app: /post for what
+    /// the site has, /edit to save over it as someone else, /off and /on.
+    @discardableResult
+    func ask(_ path: String, _ query: [String: String] = [:]) -> [String: Any]? {
+        var at = URLComponents(string: site)!
+        at.port = at.port! + 1
+        at.path = path
+        at.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var found: [String: Any]?
+        let done = expectation(description: path)
+        URLSession.shared.dataTask(with: at.url!) { data, response, _ in
+            if (response as? HTTPURLResponse)?.statusCode == 200 { found = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] }
+            done.fulfill()
+        }.resume()
+        wait(for: [done], timeout: 90)
+        return found
+    }
+
+    func onTheSite(_ slug: String) -> String? { ask("/post", ["slug": slug])?["content"] as? String }
+
+    /// A title of its own each run, since one in use gets a numbered
+    /// address, and that address.
+    func newTitle(_ name: String) -> (title: String, slug: String) {
+        let title = "\(name) \(Int.random(in: 1000...9999))"
+        return (title, title.lowercased().replacingOccurrences(of: " ", with: "-"))
+    }
+
+    /// The bar's word on where the post stands, while it says [words]. It
+    /// comes and goes, so it is asked for by what it says.
+    func standing(_ words: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier == 'standing' AND label == %@", words)).firstMatch }
+    var save: XCUIElement { app.buttons["save"].firstMatch }
+
+    /// Presses Save and waits until there is nothing left to.
+    func saveIt(_ file: StaticString = #filePath, _ line: UInt = #line) {
+        XCTAssertTrue(save.isEnabled, "there is something to save", file: file, line: line)
+        save.tap()
+        saved(file, line)
+    }
+
+    func saved(_ file: StaticString = #filePath, _ line: UInt = #line) {
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: false, timeout: 20), file: file, line: line)
+        XCTAssertTrue(standing("Saving…").waitForNonExistence(timeout: 60), file: file, line: line)
+        XCTAssertFalse(save.isEnabled, "it was saved", file: file, line: line)
+    }
+
+    /// The simulator drops the first key of a hardware keyboard, while it
+    /// puts the one on the screen away.
+    func warmKeys() {
+        app.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
+        app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// The post called [title] in the list, scrolled to: other tests leave
+    /// theirs above it.
+    func inList(_ title: String) -> XCUIElement {
+        let found = app.staticTexts[title].firstMatch
+        for n in 0..<12 where !(found.waitForExistence(timeout: 3) && found.isHittable) { n < 5 ? app.swipeUp() : app.swipeDown() }
+        return found
+    }
+
     /// The local site's own word on a post, past the app.
     func onSite(_ path: String) -> Int {
         var status = 0
@@ -286,14 +347,6 @@ final class WritingTests: AppTestCase {
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(app.textFields["link.address"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].firstMatch.tap()
-    }
-
-    /// The simulator drops the first key of a hardware keyboard, while it
-    /// puts the one on the screen away.
-    private func warmKeys() {
-        app.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
-        app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
-        Thread.sleep(forTimeInterval: 1)
     }
 }
 

@@ -31,6 +31,20 @@ public struct MCPClient: SiteAPI {
         try await call("update_post", fields.arguments.merging(["post": .string(id), "expectedUpdatedAt": .string(expectedUpdatedAt)]) { $1 })
     }
 
+    public func revisions(_ id: String, before: Int?) async throws -> RevisionList {
+        var arguments: [String: Argument] = ["post": .string(id), "limit": .number(50)]
+        if let before { arguments["before"] = .number(Double(before)) }
+        return try await call("list_revisions", arguments)
+    }
+
+    public func revision(_ id: String, _ number: Int) async throws -> Revision {
+        try await call("get_revision", ["post": .string(id), "revision": .number(Double(number))])
+    }
+
+    public func restore(_ id: String, _ number: Int, expectedUpdatedAt: String) async throws -> SitePost {
+        try await call("restore_revision", ["post": .string(id), "revision": .number(Double(number)), "expectedUpdatedAt": .string(expectedUpdatedAt)])
+    }
+
     public func publish(_ id: String) async throws -> SitePost { try await call("publish_post", ["post": .string(id)]) }
     public func unpublish(_ id: String) async throws -> SitePost { try await call("unpublish_post", ["post": .string(id)]) }
 
@@ -112,7 +126,7 @@ public struct MCPClient: SiteAPI {
         var error: Failure?
     }
 
-    private func call<T: Decodable>(_ tool: String, _ arguments: [String: Argument], timeout: TimeInterval = 30, progress: (@Sendable (Double) -> Void)? = nil) async throws -> T {
+    func call<T: Decodable>(_ tool: String, _ arguments: [String: Argument], timeout: TimeInterval = 30, progress: (@Sendable (Double) -> Void)? = nil) async throws -> T {
         guard let token = token() else { throw SiteError.signedOut }
 
         var request = URLRequest(url: site.appending(path: "mcp"), timeoutInterval: timeout)
@@ -130,6 +144,8 @@ public struct MCPClient: SiteAPI {
         default: throw SiteError.trouble("status \(response.statusCode)")
         }
         let reply = try decode(Reply.self, data)
+        // A site from before a tool has none of that name.
+        if (reply.error?.message ?? reply.result?.content.first?.text ?? "").contains("Tool \(tool) not found") { throw SiteError.refused("The site is older than this app, and cannot do this yet.") }
         if let error = reply.error { throw SiteError.trouble(error.message) }
         guard let result = reply.result, let text = result.content.first?.text else { throw SiteError.trouble("it answered nothing") }
         if result.isError == true { throw SiteError.refused(text) }

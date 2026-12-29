@@ -32,7 +32,11 @@ struct EditorScreen: View {
             .modifier(EditorSheets(model: model, controller: controller, state: controller.state))
             .sheet(isPresented: $isShowingDetails) { DetailsView(model: model, id: id) { isShowingDetails = false; isPreviewing = true } }
             .fullScreenCover(isPresented: $isPreviewing) { PreviewScreen(model: model, id: id) }
+            .modifier(SaveSteps(model: model, id: id) { isShowingDetails = true })
             .modifier(Upkeep(library: model.library, id: id, controller: controller))
+            .onChange(of: isShowingDetails || isPreviewing || controller.state.sheet != nil) { _, isCovered in model.isCovered = isCovered }
+            // A post left from a sheet does not leave the next one covered.
+            .onAppear { model.isCovered = false }
             .onDisappear {
                 // Gone for good, not under a preview.
                 if model.open != .editor(id) { model.library.close(id) }
@@ -40,7 +44,11 @@ struct EditorScreen: View {
     }
 
     @ToolbarContentBuilder private func tools(_ controller: EditorController) -> some ToolbarContent {
-        ToolbarItem(placement: .principal) { StandingLabel(library: model.library, id: id) { isShowingDetails = true } }
+        // Beside the way back, where a phone has the room for it.
+        ToolbarItem(placement: .topBarLeading) { StandingLabel(library: model.library, id: id) { isShowingDetails = true } }
+            .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) { SaveButton(library: model.library, id: id) { model.save() } }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button("Preview", systemImage: "eye") { leave(controller); isPreviewing = true }
                 .tint(Look.ink.color)
@@ -120,32 +128,102 @@ private struct PageView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: EditorController, context: Context) {}
 }
 
-/// Where the post stands, over the page: nothing at all while all is well.
+/// Where the post stands, over the page: that it is not all saved, or that
+/// saving failed, and nothing at all once it is, but for a moment after. In
+/// a word or two, since longer ones push the buttons off a phone's bar; its
+/// details say more.
 private struct StandingLabel: View {
     let library: Library
     let id: UUID
     let open: () -> Void
+    @State private var isJustSaved = false
 
     var body: some View {
-        if let (words, isUrgent) = said {
-            Button(action: open) {
-                Text(words).font(.footnote.weight(.medium)).foregroundStyle(isUrgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        ZStack {
+            if let (words, isUrgent) = said {
+                Button(action: open) {
+                    Text(words).font(.footnote.weight(.medium)).lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .foregroundStyle(isUrgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("standing")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("standing")
+        }
+        .onChange(of: library.saves[id]) { isJustSaved = true }
+        .task(id: library.saves[id]) {
+            guard isJustSaved else { return }
+            UIAccessibility.post(notification: .announcement, argument: "Saved")
+            try? await Task.sleep(for: .seconds(2.5))
+            isJustSaved = false
         }
     }
 
     private var said: (String, Bool)? {
-        if library.diskProblem != nil { return ("Not saved on this device", true) }
+        if library.diskProblem != nil { return ("Not kept here", true) }
+        if library.saving.contains(id) { return ("Saving…", false) }
         guard let record = library.records[id] else { return nil }
+        let isHeld = library.failures[id] != nil
         return switch record.standing {
-        case .conflict: ("Changed on the web", true)
-        case .refused: ("Not saved to the site", true)
-        case .edited: ("Edits not published", false)
-        case .published: ("Published", false)
-        case .local, .waiting, .saved: nil
+        case .conflict: ("Two versions", true)
+        case .refused: ("Save failed", true)
+        case .edited: isHeld ? ("Save failed", true) : ("Unsaved", false)
+        case .unsaved: isHeld ? ("Save failed", true) : ("Unsaved", false)
+        case .local: record.document.isEmpty ? nil : isHeld ? ("Save failed", true) : ("Unsaved", false)
+        case .published: (isJustSaved ? "Saved" : "Published", false)
+        case .saved: isJustSaved ? ("Saved", false) : nil
         }
+    }
+}
+
+/// Lit while there is something to save.
+private struct SaveButton: View {
+    let library: Library
+    let id: UUID
+    let save: () -> Void
+
+    var body: some View {
+        let record = library.records[id]
+        let canSave = record.map { $0.isUnsaved || $0.conflict != nil } == true && !library.saving.contains(id)
+        Button("Save", action: save)
+            .fontWeight(.semibold)
+            .tint(Look.accent.color)
+            .disabled(!canSave)
+            // A phone with a keyboard has no menu to find it in.
+            .keyboardShortcut("s")
+            .accessibilityIdentifier("save")
+    }
+}
+
+/// What Save asks and says: that readers will see it, that there is a
+/// sign-in first, or that it did not go through.
+private struct SaveSteps: ViewModifier {
+    @Bindable var model: AppModel
+    let id: UUID
+    /// Shows the post's details, where the ways out of a conflict are.
+    let choose: () -> Void
+
+    private var title: String { model.library.records[id]?.document.title ?? "" }
+    private func isOn(_ step: AppModel.SaveStep) -> Binding<Bool> { Binding(get: { model.saveStep == step }, set: { if !$0, model.saveStep == step { model.saveStep = nil } }) }
+    private var failure: String? { if case .failed(let why)? = model.saveStep { why } else { nil } }
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Update “\(title)”?", isPresented: isOn(.update)) {
+                Button("Cancel", role: .cancel) {}
+                Button("Update the Post") { model.update() }
+            } message: { Text("It is published, so readers see your changes at once.") }
+            .alert("Sign in to save", isPresented: isOn(.signIn)) {
+                Button("Not Now", role: .cancel) {}
+                Button("Sign In") { Task { await model.signInAndSave() } }
+            } message: { Text("Everything you have written is kept on this device. Saving puts it on \(model.library.site.host() ?? "the site"), where your other devices can get it.") }
+            .alert("The save did not finish", isPresented: Binding(get: { failure != nil }, set: { if !$0 { model.saveStep = nil } }), presenting: failure) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { Text("\($0) Everything is kept on this device.") }
+            .onChange(of: model.saveStep) { _, step in
+                guard step == .choose else { return }
+                model.saveStep = nil
+                choose()
+            }
     }
 }
 
