@@ -148,6 +148,15 @@ nonisolated final class ObjectAttachment: NSTextAttachment {
 nonisolated final class PageLayout: NSLayoutManager {
     nonisolated(unsafe) weak var text: EditorText?
 
+    /// All of the page is laid out, from the top. A text view turns this on,
+    /// and then the height of what has not been seen is a guess that changes
+    /// as it is scrolled to, typed in or moved through: the page jumps by
+    /// screens, and seems to end before it does.
+    override var allowsNonContiguousLayout: Bool {
+        get { false }
+        set {}
+    }
+
     /// Where the lines of [range] are, without the room above and below.
     @MainActor func frame(of range: NSRange) -> CGRect {
         let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)

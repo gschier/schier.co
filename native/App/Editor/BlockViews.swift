@@ -350,7 +350,8 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         revealCaption()
     }
 
-    func revealCaption() { editor.page.reveal(caption.convert(caption.bounds, to: editor.page)) }
+    var captionPlace: CGRect { caption.convert(caption.bounds, to: editor.page) }
+    func revealCaption() { editor.page.reveal(captionPlace) }
     func textViewDidEndEditing(_ textView: UITextView) { editor.writing(false) }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText string: String) -> Bool {

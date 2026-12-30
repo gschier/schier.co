@@ -159,11 +159,15 @@ final class EditorController: UIViewController {
         // them.
         let covered = state.isWriting ? max(0, view.bounds.maxY - bar.view.frame.minY - view.safeAreaInsets.bottom) : 0
         if abs(page.contentInset.bottom - covered) > 0.5 {
+            // The keyboard comes up over what is being written, or grows over
+            // it. Someone who has scrolled away from there is left alone.
+            let photo = views.values.lazy.compactMap { $0 as? MediaBlockView }.first { $0.isEditingCaption }
+            let isFollowed = !page.isDragging && (page.contentInset.bottom == 0 || page.isSeen(photo?.captionPlace ?? page.caretPlace))
             page.contentInset.bottom = covered
             page.verticalScrollIndicatorInsets.bottom = covered
-            // The keyboard came up over what is being written.
-            if page.isFirstResponder { page.scrollRangeToVisible(text.selection) }
-            for case let photo as MediaBlockView in views.values where photo.isEditingCaption { photo.revealCaption() }
+            if isFollowed {
+                if let photo { photo.revealCaption() } else if page.isFirstResponder { page.scrollRangeToVisible(text.selection) }
+            }
         }
         let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - side * 2
         if width != columnWidth, width > 0 {
@@ -346,7 +350,7 @@ final class EditorController: UIViewController {
     }
 
     /// What is typed next looks as it should, and the bar shows it.
-    private func settle() {
+    fileprivate func settle() {
         let mark = text.mark(at: text.selection.location)
         var attributes = text.typingAttributes
         attributes.merge(Look.attributes(mark, text.typingStyle, isLink: text.typingAddress != nil)) { $1 }
@@ -364,9 +368,10 @@ final class EditorController: UIViewController {
         state.canUndo = text.canUndo
         state.canRedo = text.canRedo
 
-        // Code is not prose: nothing is corrected or capitalised in it.
+        // Code is not prose: nothing is corrected or capitalised in it. A
+        // keyboard whose space bar is held is not changed under the finger.
         let isCode = mark.isCode || text.typingStyle.contains(.code)
-        if (page.autocorrectionType == .no) != isCode {
+        if !page.isHeld, (page.autocorrectionType == .no) != isCode {
             page.autocorrectionType = isCode ? .no : .default
             page.autocapitalizationType = isCode ? .none : .sentences
             page.spellCheckingType = isCode ? .no : .default
@@ -516,6 +521,7 @@ final class EditorController: UIViewController {
 
 extension EditorController: UITextViewDelegate {
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText string: String) -> Bool {
+        page.letGo()
         guard page.markedTextRange == nil else { return true }
         var done = false
         page.textStorage.beginEditing()
@@ -625,17 +631,143 @@ final class EditorTextView: UITextView {
     /// The text view asks for this itself when typing, with room added that
     /// is not needed.
     override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
-        if isFirstResponder { scrollRangeToVisible(selectedRange) }
+        guard isFirstResponder else { return }
+        // Selecting with the space bar held moves one end or the other.
+        if isHeld, selectedRange.length > 0 { reveal(rect) } else { scrollRangeToVisible(selectedRange) }
     }
 
     func reveal(_ rect: CGRect) {
         guard !rect.isNull, !rect.isInfinite else { return }
-        let top = bounds.minY + adjustedContentInset.top, bottom = bounds.maxY - adjustedContentInset.bottom
+        if isHeld {
+            wanted = rect
+            follow()
+        } else if rect.maxY + 14 > seen.upperBound { scroll(by: rect.maxY + 14 - seen.upperBound) } else if rect.minY - 8 < seen.lowerBound { scroll(by: rect.minY - 8 - seen.lowerBound) }
+    }
+
+    /// What can be seen of the page, between the buttons and the bar.
+    private var seen: ClosedRange<CGFloat> {
+        let top = bounds.minY + adjustedContentInset.top
+        return top...max(bounds.maxY - adjustedContentInset.bottom, top)
+    }
+
+    func isSeen(_ rect: CGRect) -> Bool { rect.maxY > seen.lowerBound && rect.minY < seen.upperBound }
+    var caretPlace: CGRect { selectedTextRange.map { caretRect(for: $0.end) } ?? .null }
+
+    /// Scrolls as far as there is page, and says how far it has got.
+    @discardableResult private func scroll(by step: CGFloat, animated: Bool = false) -> CGFloat {
         let furthest = max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
-        var y = contentOffset.y
-        if rect.maxY + 14 > bottom { y += rect.maxY + 14 - bottom } else if rect.minY - 8 < top { y -= top - rect.minY + 8 }
-        y = min(max(y, -adjustedContentInset.top), furthest)
-        if abs(y - contentOffset.y) > 0.5 { setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false) }
+        let y = min(max(contentOffset.y + step, -adjustedContentInset.top), furthest)
+        let before = contentOffset.y
+        if abs(y - before) > (isHeld ? 0.1 : 0.5) { super.setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: animated) }
+        return contentOffset.y - before
+    }
+
+    // MARK: The space bar held to move the caret
+
+    private var hold: CursorHold?
+    /// The caret as it was last asked to be seen.
+    private var wanted = CGRect.null
+    private var following: CADisplayLink?
+    var isHeld: Bool { hold != nil }
+
+    override func beginFloatingCursor(at point: CGPoint) {
+        wanted = caretPlace
+        hold = CursorHold(at: point, offset: contentOffset.y)
+        // Where the page will be once a caret that was out of sight is not.
+        hold = CursorHold(at: point, offset: contentOffset.y + hidden(wanted))
+        super.beginFloatingCursor(at: point)
+    }
+
+    override func updateFloatingCursor(at point: CGPoint) {
+        hold?.move(to: point)
+        super.updateFloatingCursor(at: hold?.target ?? point)
+        follow()
+    }
+
+    override func endFloatingCursor() {
+        super.endFloatingCursor()
+        letGo()
+    }
+
+    /// The hold is over, however it ended.
+    func letGo() {
+        guard isHeld else { return }
+        let rest = hidden(wanted)
+        following?.invalidate()
+        following = nil
+        hold = nil
+        scroll(by: rest, animated: true)
+        controller?.settle()
+    }
+
+    /// How far a caret is from being seen whole.
+    private func hidden(_ caret: CGRect) -> CGFloat {
+        guard let hold, !caret.isNull else { return 0 }
+        return hold.nudge(caret: caret.minY, caret.maxY, top: seen.lowerBound, bottom: seen.upperBound)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        letGo()
+        return super.resignFirstResponder()
+    }
+
+    /// How fast the page goes by, with the finger well past an edge.
+    private var speed: CGFloat {
+        guard let hold, selectedRange.length == 0 else { return 0 }
+        return hold.speed(top: adjustedContentInset.top, bottom: bounds.height - adjustedContentInset.bottom)
+    }
+
+    /// Scrolls from now on, if there is reason to. It is done a frame at a
+    /// time and not as the system's animation, which is begun again every
+    /// time the caret is asked to be seen and so gets nowhere.
+    private func follow() {
+        guard following == nil, speed != 0 || hidden(wanted) != 0 else { return }
+        following = CADisplayLink(target: self, selector: #selector(followOn))
+        following?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func followOn(_ link: CADisplayLink) {
+        let time = link.targetTimestamp - link.timestamp, speed = speed, rest = hidden(wanted)
+        // On at a pace, or the rest of the way to the caret, slowing down.
+        let step = speed != 0 ? speed * time : abs(rest) < 1 ? rest : rest * min(time * 14, 1) + (rest > 0 ? 0.3 : -0.3)
+        let moved = scroll(by: step)
+        guard moved != 0 else {
+            following?.invalidate()
+            following = nil
+            return
+        }
+        guard speed != 0 else { return }
+        // The caret goes along with the page.
+        hold?.carry(moved)
+        guard let target = hold?.target else { return }
+        super.updateFloatingCursor(at: target)
+        if let place = closestPosition(to: target), let caret = selectedTextRange, compare(place, to: caret.start) != .orderedSame {
+            selectedTextRange = textRange(from: place, to: place)
+        }
+    }
+
+    /// While the space bar is held the system scrolls by itself, faster and
+    /// faster, from as soon as the caret is near an edge, and at the next
+    /// touch takes the caret and the page back to where they began. It asks
+    /// here, and is not heard: `followOn` does it instead.
+    override func setContentOffset(_ offset: CGPoint, animated: Bool) {
+        if !isHeld { super.setContentOffset(offset, animated: animated) }
+    }
+
+    /// Where the finger is once what has been scrolled is counted, which the
+    /// system does not do; and while the page goes by, on a line that can be
+    /// seen whole.
+    override func closestPosition(to point: CGPoint) -> UITextPosition? {
+        guard let hold else { return super.closestPosition(to: point) }
+        var at = hold.target
+        guard speed != 0 else { return super.closestPosition(to: at) }
+        at.y = min(max(at.y, seen.lowerBound), seen.upperBound)
+        guard let place = super.closestPosition(to: at) else { return nil }
+        // Half under the edge: the line before it, or after it at the top.
+        let caret = caretRect(for: place), rest = hidden(caret)
+        guard rest != 0 else { return place }
+        at.y = rest > 0 ? caret.minY - 3 : caret.maxY + min(caret.height, 60) * 0.8
+        return super.closestPosition(to: at)
     }
 
     /// As tall as the letters beside it, not as the line and the room under
