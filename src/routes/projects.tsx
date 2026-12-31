@@ -24,7 +24,7 @@ function Projects() {
             </a>
           </h3>
           <p>
-            <strong>$0/month</strong>
+            <strong>$5k/month</strong>
           </p>
           <p>An app to interact with network APIs</p>
         </div>
