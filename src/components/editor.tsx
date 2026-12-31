@@ -2,7 +2,8 @@
 // as a React page around a CodeMirror body (src/components/editor/
 // codemirror.ts). What the old one did, it still does:
 // - the title, then the other fields folded away: slug, tags, summary,
-//   social image, the date, stage and unlisted, and the newsletter;
+//   social image, the date, stage, accent color and unlisted, and the
+//   newsletter;
 // - a markdown body with the keys CodeMirror gave it (Tab, Shift-Tab, Enter
 //   keeping the indent), spelling checked, styled as markdown with every
 //   mark left in;
@@ -36,7 +37,7 @@
 // was opened is not saved over: both are kept, compared, or one chosen.
 // Versions (src/components/editor/versions.tsx) has every save of the post.
 
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { EditorView } from '@codemirror/view'
 import { Site, Tags, adminLinks } from '#/components/site'
@@ -63,6 +64,7 @@ import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
 import { galleryFence, itemLine } from '#/lib/gallery'
 import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
+import { paletteOf, RUST, type Palette } from '#/lib/palette'
 import { compare, type Said } from '#/lib/versions'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
@@ -84,9 +86,11 @@ type Fields = {
   date: string
   stage: string
   unlisted: boolean
+  /// #rrggbb, or empty for the site's own color.
+  accent: string
 }
 
-const EMPTY: Fields = { title: '', slug: '', content: '', tags: [], image: '', summary: '', date: '', stage: '0', unlisted: false }
+const EMPTY: Fields = { title: '', slug: '', content: '', tags: [], image: '', summary: '', date: '', stage: '0', unlisted: false, accent: '' }
 
 /// An ISO date as a datetime-local input's value, in UTC.
 const toInput = (iso: string) => iso.slice(0, 16)
@@ -108,6 +112,7 @@ const fieldsOf = (post: EditorPost | null): Fields =>
         date: toInput(post.date),
         stage: String(post.stage),
         unlisted: post.unlisted,
+        accent: post.accent,
       }
     : EMPTY
 
@@ -132,6 +137,7 @@ function isSaved(fields: Fields, post: EditorPost): boolean {
     mine.image.trim() === post.image &&
     mine.stage === post.stage &&
     mine.unlisted === post.unlisted &&
+    mine.accent === post.accent &&
     [...new Set(mine.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].join() === post.tags.join()
   )
 }
@@ -152,6 +158,7 @@ function saveInput(fields: Fields, baseline: Fields, id: string | undefined, see
     date: fields.date && fields.date !== baseline.date ? fromInput(fields.date) : undefined,
     stage: saying(fields).stage,
     unlisted: fields.unlisted,
+    accent: fields.accent,
   }
 }
 
@@ -461,7 +468,8 @@ export function Editor({ data }: { data: EditorData }) {
   const key = draftKey(saved?.id)
   useEffect(() => {
     const copy = readDraft<Fields>(draftKey(data.post?.id))
-    const fresh = copy && { ...copy, fields: { ...EMPTY, ...copy.fields } }
+    // One kept before posts had colors says nothing of the post's.
+    const fresh = copy && { ...copy, fields: { ...EMPTY, accent: data.post?.accent ?? '', ...(copy.fields as Partial<Fields>) } }
     if (fresh && !same(fresh.fields, fieldsOf(data.post)) && !(data.post && isSaved(fresh.fields, data.post))) setKept(fresh)
     else holding.current = false
   }, [])
@@ -547,6 +555,7 @@ export function Editor({ data }: { data: EditorData }) {
     notified: null,
   }
   const articleHtml = articleInner(post, false, '')
+  const palette = useMemo(() => paletteOf(fields.accent) ?? undefined, [fields.accent])
   // The preview's HTML is put in here rather than by React, so its widgets
   // (src/lib/widgetMount.ts) can be kept across a new preview: one whose
   // module did not change is moved into the new HTML and given its new props.
@@ -945,7 +954,7 @@ export function Editor({ data }: { data: EditorData }) {
   const pill = state && <span className={`admin-state admin-state--${state}`}>{STATE_LABELS[state]}</span>
   const tagsShown = [...new Set([...offered, ...fields.tags])]
   const can = !busy
-  const said = [fields.slug, fields.tags.join(', '), fields.stage !== '0' && `stage ${fields.stage}`].filter(Boolean).join(' · ')
+  const said = [fields.slug, fields.tags.join(', '), fields.stage !== '0' && `stage ${fields.stage}`, fields.accent].filter(Boolean).join(' · ')
   const clean = !!saved && !dirty
 
   const pickImages = (e: React.ChangeEvent<HTMLInputElement>, to: (files: File[]) => void) => {
@@ -1195,6 +1204,7 @@ export function Editor({ data }: { data: EditorData }) {
                     <small className="editor__hint">How far along a draft is; the list puts the furthest first.</small>
                   </div>
                 </div>
+                <AccentField value={fields.accent} palette={palette} onChange={(accent) => set('accent', accent)} />
                 <div className="form-row f-unlisted">
                   <label>Listing</label>
                   <div className="checkbox-buttons">
@@ -1294,7 +1304,7 @@ export function Editor({ data }: { data: EditorData }) {
                 <span className="editor__label">Preview</span>
                 <span className="editor__count editor__count--end">Follows the cursor</span>
               </div>
-              <div ref={scroller} className="editor__preview">
+              <div ref={scroller} className="editor__preview" data-palette="" style={palette as CSSProperties}>
                 <article ref={article} className="content blog-post" dangerouslySetInnerHTML={{ __html: firstHtml.current }} />
                 <Tags tags={fields.tags} />
               </div>
@@ -1337,6 +1347,30 @@ export function Editor({ data }: { data: EditorData }) {
         )}
       </form>
     </Site>
+  )
+}
+
+/// The post's accent color: the browser's own picker, what the page makes of
+/// the color in light and in dark, and the way back to the site's own.
+function AccentField({ value, palette, onChange }: { value: string; palette?: Palette; onChange: (accent: string) => void }) {
+  return (
+    <div className="form-row f-accent">
+      <label htmlFor="i-accent">Accent color</label>
+      <div className="editor__accent">
+        <input id="i-accent" name="accent" type="color" value={value || RUST} onChange={(e) => onChange(e.target.value)} />
+        {(['light', 'dark'] as const).map((theme) => (
+          <span key={theme} className="editor__accent-sample" style={{ ...palette, colorScheme: theme } as CSSProperties}>
+            {theme === 'light' ? 'Light' : 'Dark'}
+          </span>
+        ))}
+        {value && (
+          <button type="button" className="btn btn--sm btn--gray" onClick={() => onChange('')}>
+            Reset
+          </button>
+        )}
+      </div>
+      <small className="editor__hint">{value ? 'This post’s page is drawn in it, light and dark.' : 'The site’s own. Choose one to go with the post’s photos.'}</small>
+    </div>
   )
 }
 

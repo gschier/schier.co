@@ -3,11 +3,11 @@
 // rendered markdown), so the browser is sent no markdown and draws the same
 // thing the server did.
 
-/// The line under a post's title (templates/partials/blog_post_meta.html).
+/// What the line under a post's title is made from.
 export type MetaView = {
   /// The date as Go printed a time.Time, for the datetime and title.
   dateTime: string
-  /// The date as Go's isoformat filter wrote it: "Today", "Jan  2" or "Jan  2, 2006".
+  /// The date as it is shown: 2026-01-02, in UTC.
   dateLabel: string
   words: number
   readMinutes: number
@@ -21,13 +21,10 @@ export type MetaView = {
   fresh30: boolean
 }
 
-/// A post on a card (templates/partials/post-cards.html).
-export type CardView = { slug: string; title: string; meta: MetaView }
+/// A post in a list; with its tags on the blog's own pages.
+export type ListedView = { slug: string; title: string; meta: MetaView; summary: string; tags?: string[] }
 
-/// A post in a list (templates/partials/blog_post_preview.html).
-export type PreviewView = { slug: string; title: string; meta: MetaView; summary: string; tags: string[] }
-
-/// A post's own page (templates/partials/blog_post.html).
+/// A post's own page.
 export type PostView = {
   id: string
   slug: string

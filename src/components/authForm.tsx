@@ -1,11 +1,9 @@
-// The sign-in and registration forms' pieces, as the Go site drew them
-// (templates/pages/auth/*.html and templates/partials/form-input.html), with
-// its class names, so the stylesheet applies as it did.
+// The sign-in and registration forms' pieces.
 
 import type { ReactNode } from 'react'
 import { Site } from '#/components/site'
 
-/// One labelled input: partials/form-input.html.
+/// One labelled input.
 export function FormInput(props: { label: string; name: string; type?: string; placeholder?: string; autoFocus?: boolean; value?: string; autoComplete?: string }) {
   const id = `i-${props.name}`
   return (
@@ -32,7 +30,7 @@ export function FormInput(props: { label: string; name: string; type?: string; p
 export function AuthForm({ title, error, children, actions }: { title: string; error: string; children: ReactNode; actions: ReactNode }) {
   return (
     <Site>
-      <div className="container form-wrapper">
+      <div className="content form-wrapper">
         <h1>{title}</h1>
         <form method="post">
           {error && <p className="notice notice--danger">{error}</p>}

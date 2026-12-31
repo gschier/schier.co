@@ -8,7 +8,7 @@ export const Route = createFileRoute('/newsletter/thanks')({
   head: (ctx) => pageHead({ title: 'Check your email', description: 'Confirm your subscription to the newsletter' }, ctx),
   component: () => (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Check your email</h1>
         <p>Click the link in my email to finish signing up for the newsletter.</p>
         <p>

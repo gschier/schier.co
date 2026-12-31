@@ -32,11 +32,11 @@ export type By = { source: 'web' | 'mcp'; client?: string }
 export type RevisionAction = 'baseline' | 'create' | 'update' | 'publish' | 'unpublish' | 'unlist' | 'list' | 'restore'
 
 /// What a version keeps of the post itself.
-const KEPT = ['title', 'slug', 'content', 'summary', 'image', 'tags', 'date', 'editedAt', 'stage', 'published', 'unlisted'] as const
+const KEPT = ['title', 'slug', 'content', 'summary', 'image', 'tags', 'date', 'editedAt', 'stage', 'published', 'unlisted', 'accent'] as const
 
 /// What a person would say changed. editedAt follows the content, and a
 /// draft's date moves with every save.
-const SAID = ['title', 'slug', 'content', 'summary', 'image', 'tags', 'date', 'stage', 'published', 'unlisted'] as const
+const SAID = ['title', 'slug', 'content', 'summary', 'image', 'tags', 'date', 'stage', 'published', 'unlisted', 'accent'] as const
 
 type State = Pick<BlogPost, (typeof KEPT)[number]>
 
@@ -146,6 +146,8 @@ export type Revision = RevisionSummary & {
   image: string
   tags: string[]
   stage: number
+  /// #rrggbb, or empty for the site's own color.
+  accent: string
   /// ISO 8601.
   date: string
   editedAt: string
@@ -171,6 +173,7 @@ export async function getRevision(post: BlogPost, number: number): Promise<Revis
     image: r.image,
     tags: r.tags,
     stage: r.stage,
+    accent: r.accent,
     date: r.date.toISOString(),
     editedAt: r.editedAt.toISOString(),
     media: r.media.map(mediaPath),
@@ -195,6 +198,7 @@ export async function planRestore(tx: Tx, post: BlogPost, r: PostRevision): Prom
   if (r.image !== post.image) data.image = r.image
   if (!same(r.tags, post.tags)) data.tags = r.tags
   if (r.stage !== post.stage) data.stage = r.stage
+  if (r.accent !== post.accent) data.accent = r.accent
 
   if (r.slug !== post.slug) {
     if (post.published) keeps.push({ field: 'slug', why: 'A published post keeps its address, since links point at it' })

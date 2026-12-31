@@ -56,7 +56,7 @@ function Confirm() {
   const { token } = Route.useParams()
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         {data.mode === 'automatic' && <AutoConfirm key={token} token={token} siteKey={data.siteKey} />}
         {data.mode === 'unavailable' && (
           <>

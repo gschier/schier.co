@@ -3,7 +3,7 @@
 // way Go did them.
 
 import type { BlogPost } from '#/generated/prisma/client'
-import type { CardView, MetaView, PostView, PreviewView } from '#/lib/views'
+import type { ListedView, MetaView, PostView } from '#/lib/views'
 import { isKnownAdmin } from '#/server/admin'
 import { renderMarkdown, summarize } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
@@ -48,6 +48,9 @@ export function isoformat(date: Date, long = false, now = Date.now()): string {
   return full
 }
 
+/// A date as the pages show it: 2026-01-02.
+export const isoDate = (date: Date) => date.toISOString().slice(0, 10)
+
 /// The isodateolderdays filter: whether [date]'s day began over [days] days ago.
 export const olderThanDays = (date: Date, days: number, now = Date.now()) => dayOf(date) < now - days * DAY
 
@@ -74,7 +77,7 @@ export function meta(post: BlogPost, now = Date.now()): MetaView {
   const own = admin()
   return {
     dateTime: goTime(post.date),
-    dateLabel: isoformat(post.date, false, now),
+    dateLabel: isoDate(post.date),
     words,
     readMinutes: readTime(words),
     published: post.published,
@@ -87,9 +90,14 @@ export function meta(post: BlogPost, now = Date.now()): MetaView {
   }
 }
 
-export const card = (post: BlogPost): CardView => ({ slug: post.slug, title: truncateChars(post.title, 50), meta: meta(post) })
+/// About two lines of words.
+const CARD_WORDS = 24
 
-export const preview = (post: BlogPost): PreviewView => ({
+/// A post in a short list (home, a post's recommended ones, the 404 page).
+export const card = (post: BlogPost): ListedView => ({ slug: post.slug, title: post.title, meta: meta(post), summary: post.summary || summarize(post.content, CARD_WORDS) })
+
+/// A post in the blog's own lists, with more of its opening and its tags.
+export const preview = (post: BlogPost): ListedView => ({
   slug: post.slug,
   title: post.title,
   meta: meta(post),
@@ -123,7 +131,7 @@ export async function postView(post: BlogPost, notified: number | null): Promise
     published: post.published,
     votesTotal: post.votesTotal,
     votesUsers: post.votesUsers,
-    outOfDate: olderThanDays(edited, 365) ? isoformat(edited) : null,
+    outOfDate: olderThanDays(edited, 365) ? isoDate(edited) : null,
     notified,
   }
 }

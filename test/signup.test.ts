@@ -430,7 +430,7 @@ describe('the pages, from a dev server', () => {
 
     const dead = await page('/newsletter/confirm/not-a-real-token')
     assert.match(dead.html, /This link no longer works/)
-    assert.doesNotMatch(dead.html, /<button/)
+    assert.doesNotMatch(dead.html, /class="btn"/)
   })
 
   test("an old unsubscribe link lands on the button page and changes nothing; a mail app's one-click POST works", async () => {

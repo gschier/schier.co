@@ -6,6 +6,9 @@ import { TanStackDevtools } from '@tanstack/react-devtools'
 import { Analytics } from '#/components/Analytics'
 import { THEME_SCRIPT } from '#/components/site'
 import { isAdmin } from '#/server/admin'
+import type { Palette } from '#/lib/palette'
+import mono400 from '../assets/fonts/plex-mono-400.woff2?url'
+import mono600 from '../assets/fonts/plex-mono-600.woff2?url'
 import appCss from '../styles.css?url'
 
 /// Whether this visit is Greg's, signed in at /login (src/server/auth.ts),
@@ -21,6 +24,11 @@ const getSite = createServerFn({ method: 'GET' }).handler(async () => ({
 /// Whether the page is one of the admin's (/admin and the editor).
 const isAdminPage = (matches: { routeId: string }[]) => matches.some((m) => m.routeId.startsWith('/admin'))
 
+/// The colors of the page's own post, when it has them (BRIEF.md, Mono and
+/// post colors). On <html> and in the first HTML the server sends, so they are
+/// there before anything is drawn, and gone with the page they are for.
+const pagePalette = (matches: { loaderData?: unknown }[]) => (matches.at(-1)?.loaderData as { palette?: Palette | null } | undefined)?.palette ?? undefined
+
 /// What lets the admin install as an app (public/admin.webmanifest is the
 /// rest): full screen from the home screen on iOS, under its own name.
 const ADMIN_APP_META = [
@@ -34,8 +42,8 @@ const ADMIN_APP_META = [
 /// document's head directly: HeadContent keeps one meta of a name.
 const THEME_COLORS = (
   <>
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111e2c" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fbf8f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#231f1d" media="(prefers-color-scheme: dark)" />
   </>
 )
 
@@ -59,6 +67,8 @@ export const Route = createRootRoute({
       // The admin's bars keep clear of the notch and home indicator
       // themselves (env(safe-area-inset-*) in src/styles.css).
       { name: 'viewport', content: `width=device-width,initial-scale=1,maximum-scale=5${isAdminPage(matches) ? ',viewport-fit=cover' : ''}` },
+      // The page is never white before its stylesheet arrives in the dark.
+      { name: 'color-scheme', content: 'light dark' },
       { name: 'msapplication-TileColor', content: '#2d89ef' },
       { name: 'msapplication-config', content: '/static/favicon/browserconfig.xml' },
       { name: 'twitter:site', content: '@GregorySchier' },
@@ -66,6 +76,9 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
+      // Asked for with the stylesheet that names them, so the text is seldom
+      // seen in another face first.
+      ...[mono400, mono600].map((href) => ({ rel: 'preload', as: 'font', type: 'font/woff2', href, crossOrigin: 'anonymous' as const })),
       // The favicons where the Go site served them (frontend/favicon at
       // /static/favicon, now public/static/favicon).
       { rel: 'apple-touch-icon', sizes: '180x180', href: '/static/favicon/apple-touch-icon.png' },
@@ -81,9 +94,10 @@ export const Route = createRootRoute({
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { admin } = Route.useLoaderData()
   const adminPage = useMatches({ select: isAdminPage })
+  const palette = useMatches({ select: pagePalette })
   // The theme script sets <html theme="..."> before React hydrates.
   return (
-    <html lang="en-US" suppressHydrationWarning>
+    <html lang="en-US" style={palette as React.CSSProperties} suppressHydrationWarning>
       <head>
         <HeadContent />
         {adminPage && THEME_COLORS}

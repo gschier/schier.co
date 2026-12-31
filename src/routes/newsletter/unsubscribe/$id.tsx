@@ -49,7 +49,7 @@ function Unsubscribe() {
   if ('notFound' in data) return <NotFound posts={data.posts} />
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         {data.unsubscribed ? (
           <>
             <h1>Unsubscribed</h1>

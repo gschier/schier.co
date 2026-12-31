@@ -25,7 +25,7 @@ const TOP_TEN: [string, string][] = [
 function Books() {
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Books I've Read 📚</h1>
         <p>I hated reading for most of my life. I started reading in 2017 after a friend gave me the book Chaos Monkeys as a gift for mentoring his university students. </p>
         <p>To my surprise, I now love reading. I’m always looking for new books so, if you have any suggestions, please let me know! </p>

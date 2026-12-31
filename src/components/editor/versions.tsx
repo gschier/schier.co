@@ -87,7 +87,7 @@ export function Versions({ data }: { data: VersionsData }) {
   const first = revisions[0]
   return (
     <Site>
-      <div className={`container content versions${shown ? ' versions--shown' : ''}`}>
+      <div className={`content versions${shown ? ' versions--shown' : ''}`}>
         <div className="row-spaced admin__head">
           <h1>Versions</h1>
           <a href={adminLinks.edit(post.id)} className="btn btn--gray">

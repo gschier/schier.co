@@ -5,7 +5,7 @@
 import { diff, type DiffRow } from '#/lib/diff'
 
 /// What a post says, as the editor and a version both have it.
-export type Said = { title: string; slug: string; content: string; summary: string; image: string; tags: string[]; stage: number; unlisted: boolean }
+export type Said = { title: string; slug: string; content: string; summary: string; image: string; tags: string[]; stage: number; unlisted: boolean; accent: string }
 
 /// The fields besides the content, as a person knows them, in the order
 /// they are shown.
@@ -17,6 +17,7 @@ const FIELDS: { [K in Exclude<keyof Said, 'content'>]: [name: string, words: (va
   image: ['Social image', String],
   stage: ['Stage', String],
   unlisted: ['Listing', (unlisted) => (unlisted ? 'Unlisted' : 'Listed')],
+  accent: ['Accent color', String],
 }
 
 export type Compared = {
@@ -39,7 +40,7 @@ export function compare(from: Said, to: Said, only?: string[]): Compared {
   return { fields, rows: from.content === to.content || (only && !only.includes('content')) ? [] : diff(from.content, to.content) }
 }
 
-const CHANGED: Record<string, string> = { title: 'title', content: 'text', slug: 'slug', summary: 'summary', tags: 'tags', image: 'social image', stage: 'stage', unlisted: 'listing', date: 'date' }
+const CHANGED: Record<string, string> = { title: 'title', content: 'text', slug: 'slug', summary: 'summary', tags: 'tags', image: 'social image', stage: 'stage', unlisted: 'listing', accent: 'accent color', date: 'date' }
 
 type Save = { revision: number; action: string; source: string; client: string; restored: number | null; changed: string[] }
 

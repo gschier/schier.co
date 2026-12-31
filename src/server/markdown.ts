@@ -654,10 +654,11 @@ function image(node: Image, sp: Smartypants, page: Context['page'], alt = sp.pro
 // ---------------------------------------------------------------------------
 // The site's own images and videos (BRIEF.md, Responsive images and video)
 
-/// The width the post's column gives an image, for the browser to pick a
-/// size by before the stylesheet has loaded: the window less the
-/// container's padding (src/styles.css, .container), at most 38rem of 18px.
-const SIZES = '(max-width: 600px) calc(100vw - 40px), (max-width: 756px) calc(100vw - 72px), 684px'
+/// The width the page gives an image, for the browser to pick a size by
+/// before the stylesheet has loaded: the window less its margins
+/// (src/styles.css, .site-page), at most 46rem of 16px, or of 17px on a wide
+/// window.
+const SIZES = '(max-width: 776px) calc(100vw - 40px), (max-width: 1023px) 736px, 782px'
 
 /// The size a feed or email shows.
 const FEED_WIDTH = 960

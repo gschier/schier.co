@@ -446,7 +446,7 @@ describe('versions', () => {
   })
 
   test('the fields that differ are told in words', () => {
-    const said = { title: 'A', slug: 'a', content: 'x', summary: '', image: '', tags: ['a'], stage: 0, unlisted: false }
+    const said = { title: 'A', slug: 'a', content: 'x', summary: '', image: '', tags: ['a'], stage: 0, unlisted: false, accent: '' }
     assert.deepEqual(words.compare(said, { ...said, title: 'B', tags: [], unlisted: true }), {
       fields: [
         { name: 'Title', from: 'A', to: 'B' },

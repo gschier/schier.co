@@ -1,11 +1,11 @@
 // What the page loaders share on the server.
 
 import { setResponseStatus } from '@tanstack/react-start/server'
-import type { CardView } from '#/lib/views'
+import type { ListedView } from '#/lib/views'
 import { recentPosts } from '#/server/posts'
 import { card } from '#/server/views'
 
-export type NotFoundData = { notFound: true; posts: CardView[] }
+export type NotFoundData = { notFound: true; posts: ListedView[] }
 
 /// The 404 page's data, with the response's status set to 404: the six
 /// newest posts, as Go's routeNotFound listed them.

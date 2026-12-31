@@ -111,13 +111,13 @@ try {
   console.log(`/blog/${slug}: loaded, nothing requested from challenges.cloudflare.com`)
   await page.screenshot({ path: join(out, 'signup-1-post-loaded.png') })
 
-  const email = page.locator('.subscription-form-wrapper #subscription-email')
+  const email = page.locator('.subscribe #subscription-email')
   await Promise.all([page.waitForRequest((r) => r.url().startsWith('https://challenges.cloudflare.com/turnstile/v0/api.js'), { timeout: 15_000 }), email.focus()])
   console.log(`focused the form: Turnstile's script requested (${cloudflare[0]})`)
   await email.fill(ADDRESS)
   await page.screenshot({ path: join(out, 'signup-2-form-focused.png') })
 
-  await Promise.all([page.waitForURL(`${BASE}/newsletter/thanks`, { timeout: 30_000 }), page.locator('.subscription-form-wrapper button.btn').click()])
+  await Promise.all([page.waitForURL(`${BASE}/newsletter/thanks`, { timeout: 30_000 }), page.locator('.subscribe button.btn').click()])
   assert.match(await page.locator('h1').innerText(), /Check your email/)
   await page.screenshot({ path: join(out, 'signup-3-thanks.png') })
   assert.equal((await row())?.pending, true)

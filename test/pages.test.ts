@@ -323,23 +323,22 @@ describe('the pages, from a dev server', () => {
     const res = await fetch(base + path, { redirect: 'manual', headers: { 'user-agent': BOT, ...headers } })
     return { status: res.status, location: res.headers.get('location'), html: await res.text() }
   }
-  const slugs = (html: string, kind: 'card' | 'preview') =>
-    [...html.matchAll(kind === 'card' ? /<div class="card__body"[^>]*>Post ([\w-]+)</g : /<h2[^>]*><a href="\/blog\/([\w-]+)"/g)].map((m) => m[1])
+  const slugs = (html: string) => [...html.matchAll(/<h3[^>]*><a href="\/blog\/([\w-]+)"/g)].map((m) => m[1])
 
   test('the home page lists the five newest posts', async () => {
     const { status, html } = await page('/')
     assert.equal(status, 200)
-    assert.deepEqual(slugs(html, 'card'), LISTED.slice(0, 5))
+    assert.deepEqual(slugs(html), LISTED.slice(0, 5))
     assert.match(html, /<title>Gregory Schier<\/title>/)
   })
 
   test('the blog pages, with Previous and Next', async () => {
     const one = await page('/blog/page/1')
-    assert.deepEqual(slugs(one.html, 'preview'), LISTED.slice(0, 10))
+    assert.deepEqual(slugs(one.html), LISTED.slice(0, 10))
     assert.match(one.html, /href="\/blog\/page\/2"[^>]*>Next/)
     assert.doesNotMatch(one.html, /an-unlisted-one|a-draft/)
     const two = await page('/blog/page/2')
-    assert.deepEqual(slugs(two.html, 'preview'), LISTED.slice(10))
+    assert.deepEqual(slugs(two.html), LISTED.slice(10))
     assert.match(two.html, /href="\/blog\/page\/1"[^>]*>« Previous/)
     assert.match(two.html, /<title>Blog Page 2 – Gregory Schier<\/title>/)
     assert.equal((await page('/blog/page/3')).status, 404)
@@ -348,7 +347,7 @@ describe('the pages, from a dev server', () => {
   test('a tag page and the tags page', async () => {
     const tag = await page('/blog/tags/tagx')
     assert.equal(tag.status, 200)
-    assert.deepEqual(slugs(tag.html, 'preview'), LISTED.slice(0, 3))
+    assert.deepEqual(slugs(tag.html), LISTED.slice(0, 3))
     assert.match(tag.html, /<title>Blog tagx Tag – Gregory Schier<\/title>/)
     const tags = await page('/blog/tags')
     assert.match(tags.html.replace(/<!-- -->/g, ''), /life \(8\)/)
@@ -361,7 +360,7 @@ describe('the pages, from a dev server', () => {
     assert.match(pub.html, /Page Not Found/)
     const admin = await page('/blog/a-draft', { cookie: (await signedIn(s)).cookie })
     assert.equal(admin.status, 200)
-    assert.match(admin.html, /&bull; Draft/)
+    assert.match(admin.html, /<span>Draft<\/span>/)
   })
 
   test('an unlisted post is hidden from the lists but reachable by its slug', async () => {
@@ -375,7 +374,7 @@ describe('the pages, from a dev server', () => {
   test('a post shows its meta, cheers, tags and the tutorial notice', async () => {
     const { html } = await page('/blog/listed-6')
     assert.match(html, /<title>Post listed-6 – Gregory Schier<\/title>/)
-    assert.match(html, /<span title="\d+ words">&bull; 1 min read<\/span>/)
+    assert.match(html, /<span title="\d+ words">1 min read<\/span>/)
     assert.match(html, /class="clap-button"/)
     assert.match(html, /href="\/blog\/tags\/tutorial"/)
     assert.match(html, /sponsoring my work on GitHub/)
@@ -387,7 +386,7 @@ describe('the pages, from a dev server', () => {
     assert.equal(new URL(html.location!, base).pathname, '/blog/listed-1')
     const missing = await page('/no/such/page')
     assert.equal(missing.status, 404)
-    assert.deepEqual(slugs(missing.html, 'card'), LISTED.slice(0, 6))
+    assert.deepEqual(slugs(missing.html), LISTED.slice(0, 6))
   })
 })
 

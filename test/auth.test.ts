@@ -76,7 +76,7 @@ describe('signing in', () => {
     const page = await html(res)
     assert.match(page, /<title>Login – Gregory Schier<\/title>/)
     assert.match(page, /<meta name="robots" content="noindex"/)
-    assert.match(page, /<div class="container form-wrapper"><h1>Sign In<\/h1><form method="post">/)
+    assert.match(page, /<div class="content form-wrapper"><h1>Sign In<\/h1><form method="post">/)
     assert.match(page, /<div class="form-row"><label class="form-label" for="i-email">Email<\/label><input class="form-input" type="email" placeholder="me@example.com" id="i-email"[^>]* name="email"/)
     assert.match(page, /<div class="form-row"><label class="form-label" for="i-password">Password<\/label><input class="form-input" type="password"[^>]* id="i-password"[^>]* name="password"/)
     assert.match(page, /<div class="form-actions"><button class="btn">Login<\/button><\/div>/)

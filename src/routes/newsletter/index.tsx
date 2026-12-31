@@ -30,7 +30,7 @@ function Newsletter() {
   const subscribers = Route.useLoaderData()
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Keep in Touch</h1>
         <label htmlFor="subscription-email">
           <p>If you'd like to receive blog post updates straight to your inbox, feel free to subscribe to my newsletter 🥳</p>

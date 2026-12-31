@@ -545,7 +545,7 @@ try {
     const bar = p.locator('.editor__appbar')
     await bar.waitFor()
     assert.equal(await p.locator('.editor__pane--preview').isVisible(), false, 'one pane: the preview is hidden while writing')
-    assert.equal(await p.locator('.top-nav').isVisible(), false, "the site's nav is gone")
+    assert.equal(await p.locator('.site-head').isVisible(), false, "the site's nav is gone")
     assert.equal(await p.locator('.editor__actions').isVisible(), false, 'the buttons under the body give way to the bar')
     assert.equal(await p.locator('.editor__other > summary').isVisible(), false, 'Other Fields opens from the bar')
     const box = await bar.boundingBox()

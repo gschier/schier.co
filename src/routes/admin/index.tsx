@@ -25,7 +25,7 @@ function AdminPage() {
   const { drafts, posts } = data
   return (
     <Site>
-      <div className="container content admin">
+      <div className="content admin">
         <div className="row-spaced admin__head">
           <h1>Posts</h1>
           <a href={adminLinks.newPost} className="btn">

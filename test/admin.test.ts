@@ -234,7 +234,7 @@ describe("the editor's functions", () => {
     assert.match(shown.html, /<h1 id="title">Title<\/h1>/)
     assert.match(shown.html, /<pre class="shiki shiki-themes github-light github-dark"/)
     assert.match(shown.html, /--shiki-dark:/)
-    assert.equal(shown.dateLabel, 'Jan  2, 2026')
+    assert.equal(shown.dateLabel, '2026-01-02')
 
     // Publishing dates the post now; a published post keeps its slug.
     const published = ok(await admin(() => editor.publish(created.id)))
@@ -420,8 +420,8 @@ describe('the admin over HTTP, from a dev server', () => {
       assert.match(html, /<link rel="manifest" href="\/admin.webmanifest"/)
       assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes"/)
       assert.match(html, /viewport-fit=cover/)
-      assert.match(html, /<meta name="theme-color" content="#ffffff" media="\(prefers-color-scheme: light\)"/)
-      assert.match(html, /<meta name="theme-color" content="#111e2c" media="\(prefers-color-scheme: dark\)"/)
+      assert.match(html, /<meta name="theme-color" content="#fbf8f3" media="\(prefers-color-scheme: light\)"/)
+      assert.match(html, /<meta name="theme-color" content="#231f1d" media="\(prefers-color-scheme: dark\)"/)
     } finally {
       await call('deleteFn', saved.result.value.id, COOKIE)
     }

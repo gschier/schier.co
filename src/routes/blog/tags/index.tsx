@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { Site, pageHead, useSite } from '#/components/site'
 import { tagCounts } from '#/server/posts'
 
-// Every tag with its count (templates/pages/blog/tags.html).
+// Every tag with its count.
 
 const getTags = createServerFn({ method: 'GET' }).handler(() => tagCounts())
 
@@ -18,16 +18,16 @@ function Tags() {
   const { admin } = useSite()
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Blog Post Tags</h1>
-        <p className="all-tags">
+        <p className="all-tags plain-links">
           {tags.map((tag) => (
-            <a key={tag.name} href={`/blog/tags/${tag.name}`} className="tag">
+            <a key={tag.name} href={`/blog/tags/${tag.name}`}>
               {tag.name} ({tag.count})
             </a>
           ))}
           {admin && (
-            <a href="/blog/tags/-" className="tag">
+            <a href="/blog/tags/-">
               Untagged
             </a>
           )}

@@ -10,7 +10,7 @@ export const Route = createFileRoute('/newsletter/confirmed')({
   },
   component: () => (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Subscribed!</h1>
         <p>Thanks for subscribing. I will send you an email when I publish a new post.</p>
         <p>

@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Site, pageHead } from '#/components/site'
 
-// The projects page (templates/pages/page/projects.html).
+// The projects page.
 
 export const Route = createFileRoute('/projects')({
   head: (ctx) => pageHead({ title: 'Projects', description: "Projects I'm currently working on" }, ctx),
@@ -13,7 +13,7 @@ const icon = (name: string) => `/static/images/projects/${name}.png`
 function Projects() {
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         <h1>Projects</h1>
         <p>I love building things. Here are some of the projects I currently maintain.</p>
         <div className="project">

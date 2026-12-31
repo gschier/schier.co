@@ -76,7 +76,7 @@ export function Cheers({ post, children }: { post: PostView; children: ReactNode
 
   return (
     <>
-      <div className="row-spaced">
+      <div className="post-end">
         <div className="clap-button" ref={button}>
           <button title="Cheers this post" disabled={!post.published || maxed} onClick={cheer}>
             <Icon name="cheers" />
@@ -116,16 +116,16 @@ function MessageBody({ votes, slug }: { votes: number; slug: string }) {
     <div className="notice">
       Thanks, glad you enjoyed it! Care to share?
       <div className="blog-post__btns">
-        <a href={share('hn')} target="_blank" rel="nofollow" className="btn btn--xs svg-icon btn--hn">
+        <a href={share('hn')} target="_blank" rel="nofollow" className="btn btn--sm svg-icon">
           <Icon name="hn" /> Hacker News
         </a>
-        <a href={share('twitter')} target="_blank" rel="nofollow" className="btn btn--xs svg-icon btn--twitter">
+        <a href={share('twitter')} target="_blank" rel="nofollow" className="btn btn--sm svg-icon">
           <Icon name="twitter" /> Twitter
         </a>
-        <a href={share('reddit')} target="_blank" rel="nofollow" className="btn btn--xs svg-icon btn--reddit">
+        <a href={share('reddit')} target="_blank" rel="nofollow" className="btn btn--sm svg-icon">
           <Icon name="reddit" /> Reddit
         </a>
-        <a href={share('email')} target="_blank" rel="nofollow" className="btn btn--xs svg-icon btn--email">
+        <a href={share('email')} target="_blank" rel="nofollow" className="btn btn--sm svg-icon">
           <Icon name="email" /> Email
         </a>
       </div>

@@ -461,8 +461,10 @@ try {
         loaded: [...document.querySelectorAll('.gallery img')].filter((i) => i.complete && i.naturalWidth).length,
       }))
       assert.ok(before.galleries.every((h) => h > 150), `${label}: each gallery holds its room before its photos load: ${before.galleries}`)
-      // Every photo in the first gallery, then the second, comes in.
+      // Every photo in the first gallery, then the second, comes in, each
+      // once it is reached: the page is long enough that a browser may wait.
       for (const g of [0, 1]) {
+        await page.locator('.gallery').nth(g).scrollIntoViewIfNeeded()
         const count = await page.locator('.gallery').nth(g).locator('.gallery__item').count()
         for (let i = 0; i < count; i++) {
           await page.locator('.gallery').nth(g).locator('.gallery__track').evaluate((t, i) => t.scrollTo({ left: i * t.clientWidth, behavior: 'instant' }), i)
@@ -470,6 +472,7 @@ try {
         }
         await page.locator('.gallery').nth(g).locator('.gallery__track').evaluate((t) => t.scrollTo({ left: 0, behavior: 'instant' }))
       }
+      await page.evaluate(() => scrollTo(0, 0))
       await page.waitForFunction(() => [...document.querySelectorAll('article.blog-post img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 60000 })
       const afterLoad = await page.evaluate(() => ({
         galleries: [...document.querySelectorAll('.gallery')].map((g) => Math.round(g.getBoundingClientRect().height)),

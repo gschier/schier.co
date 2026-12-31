@@ -250,7 +250,7 @@ describe('the renderer', () => {
   test('a stored image is a picture of WebP and its own format in every size that fits, sized, lazy after the first', async () => {
     const html = await renderMarkdown('![First](/media/images/a/1.jpg)\n\n![Second](/media/images/a/2.png "A title")', { media: lookup })
     const [first, second] = html.split('</picture>')
-    assert.match(first!, /^<p><picture><source type="image\/webp" srcset="\/media\/variants\/images\/a\/1\.jpg\/320\.webp 320w, [^"]*2560\.webp 2560w" sizes="\(max-width: 600px\) calc\(100vw - 40px\), [^"]*684px" \/>/)
+    assert.match(first!, /^<p><picture><source type="image\/webp" srcset="\/media\/variants\/images\/a\/1\.jpg\/320\.webp 320w, [^"]*2560\.webp 2560w" sizes="\(max-width: 776px\) calc\(100vw - 40px\), [^"]*782px" \/>/)
     assert.match(first!, /<img src="\/media\/variants\/images\/a\/1\.jpg\/1280\.jpg" srcset="[^"]*320\.jpg 320w[^"]*" sizes="[^"]+" alt="First" width="4000" height="3000" class="sized" style="--ar:1\.3333" decoding="async" \/>/)
     assert.doesNotMatch(first!, /loading=/, 'the first image is not lazy')
     assert.match(second!, /<img src="\/media\/variants\/images\/a\/2\.png\/960\.png" srcset="[^"]*640\.png 640w, \/media\/variants\/images\/a\/2\.png\/960\.png 800w"/)

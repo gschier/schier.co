@@ -38,7 +38,7 @@ function Consent() {
   const ask = Route.useLoaderData()
   return (
     <Site>
-      <div className="container content">
+      <div className="content">
         {ask ? (
           <>
             <h1>Connect an app</h1>

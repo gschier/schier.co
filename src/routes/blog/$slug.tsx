@@ -3,19 +3,19 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeader } from '@tanstack/react-start/server'
 import { useEffect, useRef } from 'react'
 import { Cheers } from '#/components/cheers'
-import { FullSubscriptionForm, NotFound, PostCards, Site, Tags, adminLinks, pageHead, useSite } from '#/components/site'
+import { FullSubscriptionForm, NotFound, PostList, Site, Tags, adminLinks, pageHead, useSite } from '#/components/site'
 import { captions } from '#/lib/captions'
 import { articleInner } from '#/lib/html'
 import { svgs } from '#/lib/icons'
+import { paletteOf } from '#/lib/palette'
 import { isAdmin } from '#/server/admin'
 import { sendStatus } from '#/server/newsletter'
 import { notFoundData } from '#/server/pages'
 import { countView, postBySlug, recommendedPosts } from '#/server/posts'
 import { card, description, goTime, postView, socialImage } from '#/server/views'
 
-// A post (templates/pages/blog/post.html and partials/blog_post.html): the
-// post, its cheers and tags, the newsletter and three posts to read next. A
-// reader's view is counted. Unlisted posts show here like any other; a draft
+// A post, its cheers and tags, the newsletter and three posts to read next,
+// in the post's own colors when it has them. A reader's view is counted. Unlisted posts show here like any other; a draft
 // shows only to the admin.
 
 const getPost = createServerFn({ method: 'GET' })
@@ -30,6 +30,8 @@ const getPost = createServerFn({ method: 'GET' })
     countView(post, getRequestHeader('user-agent') ?? '', admin).catch((error) => console.error(`posts: counting a view of ${post.slug} failed:`, error))
     return {
       post: view,
+      // The page's own colors, or null for the site's (src/routes/__root.tsx).
+      palette: paletteOf(post.accent),
       recommended: recommended.map(card),
       head: {
         title: post.title,
@@ -57,25 +59,19 @@ function PostPage() {
   const { post, recommended } = data
   return (
     <Site>
-      <div className="container blog-post-container">
+      <div className="blog-post-container">
         <Article />
         <Cheers post={post}>
           <Tags tags={post.tags} />
         </Cheers>
-
-        <hr className="hr--spaced" />
         <FullSubscriptionForm />
-        <div>
-          <div className="row-spaced">
-            <h2 className="row-spaced">Recommended Posts ✍🏻</h2>
-            <small>
-              <a href="/blog" title="See all blog posts">
-                See All &raquo;
-              </a>
-            </small>
-          </div>
-          <PostCards posts={recommended} />
-        </div>
+        <PostList posts={recommended} heading="Recommended Posts ✍🏻">
+          <p className="more plain-links">
+            <a href="/blog" title="See all blog posts">
+              See All &raquo;
+            </a>
+          </p>
+        </PostList>
       </div>
     </Site>
   )

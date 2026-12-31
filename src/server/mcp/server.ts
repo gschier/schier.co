@@ -118,7 +118,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       title: 'Get a post',
       annotations: { readOnlyHint: true, openWorldHint: false },
       description:
-        'One post in full, with its markdown content: id, slug, title, content, summary, tags, image, date, editedAt, published, unlisted, stage, and its counters (views, shares, votes, donations). Its page is /blog/{slug} once published.',
+        'One post in full, with its markdown content: id, slug, title, content, summary, tags, image, date, editedAt, published, unlisted, stage, accent (the color its page is drawn in, #rrggbb, set in the web editor; empty for the site\'s own), and its counters (views, shares, votes, donations). Its page is /blog/{slug} once published.',
       inputSchema: { post: POST },
     },
     async ({ post }) => text(await getPost(post)),
@@ -215,7 +215,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       title: 'Get a version of a post',
       annotations: { readOnlyHint: true, openWorldHint: false },
       description:
-        'One saved version of a post in full: what list_revisions gives, its markdown content exactly as it was, summary, tags, image, date, editedAt, stage, the media it had (paths) and the widgets it embeds ({name}@{version}). restore says what restore_revision would do now: changes (the fields that would change), keeps (what would stay as it is, and why), problem (why it would be refused, or null) and the expectedUpdatedAt to give it.',
+        'One saved version of a post in full: what list_revisions gives, its markdown content exactly as it was, summary, tags, image, date, editedAt, stage, accent, the media it had (paths) and the widgets it embeds ({name}@{version}). restore says what restore_revision would do now: changes (the fields that would change), keeps (what would stay as it is, and why), problem (why it would be refused, or null) and the expectedUpdatedAt to give it.',
       inputSchema: { post: POST, revision: VERSION },
     },
     async ({ post: slugOrId, revision }) => {
@@ -233,7 +233,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       _meta: ASK_FIRST,
       description:
-        'Make a post say what a saved version of it said: title, content, summary, tags, image and stage, and for a draft its slug (unless another post has it now) and unlisted too. Look at get_revision first for what would change. It is saved as a new version, so nothing is lost and it can be undone by restoring the one before. For a published post readers see it at once; it never publishes, unpublishes, dates, moves or emails anything. Refused when the post was saved since expectedUpdatedAt, and for a published post when publish_post would refuse the version. Returns the post as saved.',
+        'Make a post say what a saved version of it said: title, content, summary, tags, image, stage and accent, and for a draft its slug (unless another post has it now) and unlisted too. Look at get_revision first for what would change. It is saved as a new version, so nothing is lost and it can be undone by restoring the one before. For a published post readers see it at once; it never publishes, unpublishes, dates, moves or emails anything. Refused when the post was saved since expectedUpdatedAt, and for a published post when publish_post would refuse the version. Returns the post as saved.',
       inputSchema: {
         post: POST,
         revision: VERSION,

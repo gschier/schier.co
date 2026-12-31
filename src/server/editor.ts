@@ -35,7 +35,7 @@ import {
 } from '#/server/postActions'
 import { getRevision, listRevisions, type By, type Revision, type RevisionSummary } from '#/server/postHistory'
 import { readTime, tagCounts, wordCount } from '#/server/posts'
-import { goTime, isoformat } from '#/server/views'
+import { goTime, isoDate } from '#/server/views'
 import { catalog, dev, widgetsDir } from '#/server/widgets'
 import { compare, type Compared } from '#/lib/versions'
 import { WIDGET_NAME, type Catalog } from '#/lib/widgets'
@@ -127,6 +127,8 @@ export type EditorPost = {
   date: string
   stage: number
   unlisted: boolean
+  /// The color its page is drawn in, #rrggbb; empty for the site's own.
+  accent: string
   published: boolean
   views: number
   /// ISO 8601: when the row last changed, so the editor can tell whether a
@@ -145,6 +147,7 @@ export const editorPost = (post: BlogPost): EditorPost => ({
   date: post.date.toISOString(),
   stage: post.stage,
   unlisted: post.unlisted,
+  accent: post.accent,
   published: post.published,
   views: post.views,
   updatedAt: post.updatedAt.toISOString(),
@@ -219,6 +222,9 @@ const saveInput = z.object({
   date: z.string().max(100).optional(),
   stage: z.number().int().min(-1000).max(1000),
   unlisted: z.boolean(),
+  /// An editor opened before there were colors leaves it out, and the post
+  /// keeps the one it has.
+  accent: z.string().max(100).optional(),
   /// The post's updatedAt as the editor last had it: a post saved somewhere
   /// else since is left as it is, and comes back with the refusal.
   expectedUpdatedAt: z.string().max(100).optional(),
@@ -333,7 +339,7 @@ export async function preview(input: { markdown: string; date?: string }): Promi
 async function previewOf(markdown: string, date: Date): Promise<Preview> {
   const { html } = await renderPreview(markdown)
   const words = wordCount(markdown)
-  return { html, words, readMinutes: readTime(words), dateTime: goTime(date), dateLabel: isoformat(date) }
+  return { html, words, readMinutes: readTime(words), dateTime: goTime(date), dateLabel: isoDate(date) }
 }
 
 // ---------------------------------------------------------------------------

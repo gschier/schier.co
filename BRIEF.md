@@ -850,6 +850,55 @@ This replaces "Drafts save themselves to the site" above.
   update it soon after. The new app on the old site saves as it should and
   says that versions are not there yet.
 
+## Mono and post colors (2026-12-31)
+
+The redesign that was left for after the port, approved over five rounds of
+mockups ("Love it. Can barely see the grain which I think is good").
+
+- **Mono.** IBM Plex Mono for everything on the public pages, two weights,
+  served by the site (`src/assets/fonts`, with its license). Nearly one size,
+  so weight does the work of scale. One column of text hung from the left,
+  about 60 characters wide; dates, photos, galleries and widgets use the
+  room to its right.
+- **Color means it can be pressed.** Rust on warm white, or on warm
+  charcoal, for links, the menu and buttons; what is only read stays in ink.
+  A paper grain lies under everything, barely seen, and never moves.
+- **Light and dark** follow the system until the switch in the header is
+  pressed, and that choice is remembered. Choosing what the system shows
+  goes back to following it.
+- **The frame.** Header: the name, Writing, Projects, Search and the switch.
+  Footer: Newsletter, RSS, GitHub, Mastodon and Twitter. The mockup's About
+  waits until there is a page to link to; Search has its place.
+- **Lists** are a title, what the post is about and its date (2026-12-31),
+  the blog's by year. The titles are the links, so "Read Post" and "Continue
+  Reading" are gone, and so is the photo on the home page, which the approved
+  design does not have. The words are otherwise as they were: the home page's
+  new story is a separate project.
+- **A post can have a color of its own**, chosen by hand in the editor's
+  Other Fields to go with its photos, with Reset to go back. Empty, as for
+  every post before this, is the site's rust. From the one color
+  `src/lib/palette.ts` makes the whole page's, light and dark: the same seven
+  as rust's, each as light or dark as rust's is, with the paper only just
+  tinted. The color is used as it was chosen where it reads well as a link,
+  else darkened (or, on dark, lightened) until it is at least 5 to 1. Type,
+  layout and grain never change.
+- The color is that page's alone: it is on `<html>` in the first HTML the
+  server sends, so no page shows another's and none changes as it loads.
+  Lists show every post in rust.
+- `blog_posts.accent` and `post_revisions.accent`: `#rrggbb` or empty, and
+  anything else is refused. A save that leaves it out keeps it, so the app,
+  the MCP and an editor tab from before this never clear it. It is in every
+  version, and restoring one from before the color was chosen takes it off.
+- To put it out: the migration only adds the two columns with a default, and
+  the site before it runs on beside it.
+- The admin's pages have the new colors and keep their own layout, size and
+  sans type. Widgets keep the variables they were promised
+  (`widgets/README.md`), which now follow the page's colors.
+- Not in this round: suggesting colors from a photo, choosing one in the app
+  or over the MCP, and an About page.
+- Checked by `test/palette.test.ts`, `test/accent.test.ts` and
+  `scripts/accent-check.mjs`.
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy
@@ -946,7 +995,8 @@ step that touches production.
 
 ## Later, not in the port
 
-- Visual redesign and any restructure of pages.
+- Visual redesign (done 2026-12-31; see Mono and post colors) and any
+  restructure of pages.
 - Mobile writing companion (likely a PWA of the editor first). Done as an
   app on 2026-12-28; see The app.
 - Dropping `users` and `sessions`.

@@ -16,6 +16,7 @@
 // one transaction.
 
 import type { BlogPost, Prisma } from '#/generated/prisma/client'
+import { cleanAccent } from '#/lib/palette'
 import { db, newId } from '#/server/db'
 import { renderMarkdown, summarize, widgetInfos } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
@@ -196,6 +197,14 @@ export type PostFields = {
   /// An unlisted post is published at its URL but left out of lists, feeds
   /// and search.
   unlisted?: boolean
+  /// The color its page is drawn in, #rrggbb; empty for the site's own.
+  accent?: string
+}
+
+function toAccent(value: string): string {
+  const accent = cleanAccent(value)
+  if (accent === null) throw new PostActionError(`"${value}" is not a color; use one such as #3b6ea5, or leave it empty for the site's own`)
+  return accent
 }
 
 function toDate(value: Date | string): Date {
@@ -270,6 +279,7 @@ export async function createPost(fields: PostFields, by: By): Promise<BlogPost> 
     editedAt: now,
     stage: fields.stage ?? 0,
     unlisted: fields.unlisted ?? false,
+    accent: toAccent(fields.accent ?? ''),
     published: false,
   }
   let post: BlogPost
@@ -349,6 +359,7 @@ export async function updatePost(slugOrId: string, fields: PostFields, by: By, e
       data.stage = fields.stage
     }
     if (fields.unlisted !== undefined) data.unlisted = fields.unlisted
+    if (fields.accent !== undefined) data.accent = toAccent(fields.accent)
     if (fields.date !== undefined) data.date = toDate(fields.date)
     else if (!post.published) data.date = new Date()
     return data
