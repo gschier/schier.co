@@ -249,11 +249,6 @@ h6 {
   font: var(--heading);
 }
 
-p,
-li {
-  text-wrap: pretty;
-}
-
 strong,
 strong *,
 b,
