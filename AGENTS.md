@@ -73,7 +73,10 @@ guess. Decisions are Greg's.
   the build run; ignored).
 - Everything that changes a post goes through `src/server/postActions.ts`,
   which keeps a version of it in the same transaction
-  (`src/server/postHistory.ts`). Never write to `blog_posts` past it.
+  (`src/server/postHistory.ts`). Never write to `blog_posts` past it. A
+  project is not a post: it has tables of its own, changed the same way
+  through `src/server/projectActions.ts`, and what readers see of it is
+  `src/server/projects.ts`'s.
 - The tables are the Go site's, mapped in `prisma/schema.prisma`. The
   baseline migration matches production exactly, where it is marked
   applied rather than run; a schema change is a new migration.

@@ -1,6 +1,6 @@
 # The app
 
-schier.co on an iPhone, for writing posts: an app in SwiftUI with one
+schier.co on an iPhone, for writing posts and projects: an app in SwiftUI with one
 TextKit page for the title and the body, photos, videos and the site's own
 widgets in the text, kept on the device as it is typed and saved to the site
 when Save is pressed. An iPad gets the list beside the page, and the same
@@ -113,6 +113,14 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   (`list_revisions`), and restoring one keeps what is unsaved here as a copy
   first. Anything that takes the place of unsaved work goes through
   `protect`, and does not happen if that fails.
+- **Projects** (`Project.swift`), the things on `/projects`, are records like
+  posts, told apart by having a project's facts in their details
+  (`PostDetails.project`); their tags are its categories. So all of the above
+  is as true of them, and only `MCPClient` knows that the site has other tools
+  for them. One kept before there were any has no facts, so is a post. Links between
+  the two are saved as what changed in them here, since the other side can
+  change them too (`PostRecord.take`). When one was made follows
+  `src/lib/made.ts`, and both are tested against `test/made.json`.
 - **A post's color** (`Accent.swift`) is one accent, and the page's palette
   is made from it here just as `src/lib/palette.ts` makes it: both are tested
   against `test/palettes.json`, so changing one means changing the other. A

@@ -170,7 +170,7 @@ private struct StandingLabel: View {
         case .refused: ("Save failed", true)
         case .edited: isHeld ? ("Save failed", true) : ("Unsaved", false)
         case .unsaved: isHeld ? ("Save failed", true) : ("Unsaved", false)
-        case .local: record.document.isEmpty ? nil : isHeld ? ("Save failed", true) : ("Unsaved", false)
+        case .local: record.isBlank ? nil : isHeld ? ("Save failed", true) : ("Unsaved", false)
         case .published: (isJustSaved ? "Saved" : "Published", false)
         case .saved: isJustSaved ? ("Saved", false) : nil
         }
@@ -212,7 +212,7 @@ private struct SaveSteps: ViewModifier {
         content
             .alert("Update “\(title)”?", isPresented: isOn(.update)) {
                 Button("Cancel", role: .cancel) {}
-                Button("Update the Post") { model.update() }
+                Button("Update the \(model.library.records[id]?.isProject == true ? "Project" : "Post")") { model.update() }
             } message: { Text("It is published, so readers see your changes at once.") }
             .alert("Sign in to save", isPresented: isOn(.signIn)) {
                 Button("Not Now", role: .cancel) {}

@@ -6,7 +6,8 @@ import { projectInner } from '#/lib/html'
 import { paletteOf } from '#/lib/palette'
 import { isAdmin } from '#/server/admin'
 import { notFoundData } from '#/server/pages'
-import { about, projectBySlug, projectView, writingAbout } from '#/server/projects'
+import { about } from '#/server/projectActions'
+import { projectBySlug, projectView, writingAbout } from '#/server/projects'
 import { socialImage } from '#/server/views'
 
 // A project, and the published posts about it in the order they were written,

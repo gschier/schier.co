@@ -21,7 +21,8 @@ struct SchierApp: App {
         .onChange(of: phase) { _, now in model.sceneChanged(now) }
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Post") { model.compose() }.keyboardShortcut("n")
+                Button("New Post") { model.compose(isProject: false) }.keyboardShortcut("n")
+                Button("New Project") { model.compose(isProject: true) }.keyboardShortcut("n", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.save() }.keyboardShortcut("s")
@@ -37,6 +38,8 @@ final class AppModel {
     let widgets: WidgetHost
     /// The post on screen.
     var open: Destination?
+    /// The list has the projects in it, not the posts.
+    var isShowingProjects = false
     var isSigningIn = false
     var signInProblem: String?
     /// What Save has to ask or say, over the post on screen.
@@ -101,7 +104,12 @@ final class AppModel {
         widgets = WidgetHost(site: site, folder: root.appending(path: "Widgets"))
     }
 
-    func compose() { open = .editor(library.newPost()) }
+    /// Starts a new post, or a new project, of the kind the list shows if it
+    /// is not said.
+    func compose(isProject: Bool? = nil) {
+        isShowingProjects = isProject ?? isShowingProjects
+        open = .editor(library.newPost(isProject: isShowingProjects))
+    }
 
     // MARK: Saving
 

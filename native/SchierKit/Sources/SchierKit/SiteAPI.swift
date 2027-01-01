@@ -18,8 +18,13 @@ public struct SitePost: Codable, Hashable, Sendable, Identifiable {
     /// The color its page is drawn in (Accent). Nil when it is not known: one
     /// kept here before the app knew of colors.
     public var accent: String?
+    /// What only a project says; nil for a post.
+    public var project: ProjectFacts?
+    /// The projects it is about, or the posts about it. Nil when it is not
+    /// known: a site, or a copy kept here, from before there were any.
+    public var links: [LinkedEntry]?
 
-    public init(id: String, slug: String, title: String, content: String, summary: String = "", tags: [String] = [], image: String = "", published: Bool = false, unlisted: Bool = false, date: String = "", editedAt: String = "", updatedAt: String = "", accent: String? = nil) {
+    public init(id: String, slug: String, title: String, content: String, summary: String = "", tags: [String] = [], image: String = "", published: Bool = false, unlisted: Bool = false, date: String = "", editedAt: String = "", updatedAt: String = "", accent: String? = nil, project: ProjectFacts? = nil, links: [LinkedEntry]? = nil) {
         self.id = id
         self.slug = slug
         self.title = title
@@ -33,12 +38,15 @@ public struct SitePost: Codable, Hashable, Sendable, Identifiable {
         self.editedAt = editedAt
         self.updatedAt = updatedAt
         self.accent = accent
+        self.project = project
+        self.links = links
     }
 
     /// Whether [other] says the same things, whatever its times and whether
-    /// it is out. A color not known is no difference.
+    /// it is out. A color not known is no difference, nor are its links,
+    /// which are saved as what changes in them.
     public func saysTheSame(as other: SitePost) -> Bool {
-        title == other.title && slug == other.slug && content == other.content && summary == other.summary && tags == other.tags && image == other.image
+        title == other.title && slug == other.slug && content == other.content && summary == other.summary && tags == other.tags && image == other.image && project == other.project
             && (accent == nil || other.accent == nil || accent == other.accent)
     }
 }
@@ -56,8 +64,11 @@ public struct PostSummary: Codable, Hashable, Sendable, Identifiable {
     public var summary: String
     /// Nil from a site whose list does not say.
     public var accent: String?
+    /// What only a project says; nil for a post.
+    public var project: ProjectFacts?
 
-    public init(id: String, slug: String, title: String, published: Bool, unlisted: Bool = false, date: Date, editedAt: Date, tags: [String] = [], summary: String = "", accent: String? = nil) {
+    public init(id: String, slug: String, title: String, published: Bool, unlisted: Bool = false, date: Date, editedAt: Date, tags: [String] = [], summary: String = "", accent: String? = nil, project: ProjectFacts? = nil) {
+        self.project = project
         self.id = id
         self.slug = slug
         self.title = title
@@ -92,8 +103,17 @@ public struct PostFields: Codable, Hashable, Sendable {
     public var unlisted: Bool
     /// Nil leaves it as it is; empty goes back to the site's own.
     public var accent: String?
+    /// Given for a project.
+    public var project: ProjectFacts?
+    /// What it is to be linked to, and no longer, by the site's ids; nil for
+    /// nothing. The rest of its links stay.
+    public var link: [String]?
+    public var unlink: [String]?
 
-    public init(title: String, slug: String? = nil, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil) {
+    public init(title: String, slug: String? = nil, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil, project: ProjectFacts? = nil, link: [String]? = nil, unlink: [String]? = nil) {
+        self.project = project
+        self.link = link
+        self.unlink = unlink
         self.title = title
         self.slug = slug
         self.content = content
@@ -108,7 +128,10 @@ public struct PostFields: Codable, Hashable, Sendable {
     /// way, and lower-cases tags.
     func isSaved(in post: SitePost) -> Bool {
         func words(_ s: String) -> [String] { s.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) }
-        return words(title) == words(post.title) && content == post.content && summary == post.summary && Set(tags.map { $0.lowercased() }) == Set(post.tags) && image == post.image && unlisted == post.unlisted && (slug == nil || slug == post.slug) && (accent == nil || accent == post.accent)
+        func lowered(_ tags: [String]) -> Set<String> { Set(tags.map { $0.lowercased() }) }
+        let linked = Set((post.links ?? []).map(\.id))
+        guard project?.tidied == post.project, linked.isSuperset(of: link ?? []), linked.isDisjoint(with: unlink ?? []) else { return false }
+        return words(title) == words(post.title) && content == post.content && summary == post.summary && lowered(tags) == lowered(post.tags) && image == post.image && unlisted == post.unlisted && (slug == nil || slug == post.slug) && (accent == nil || accent == post.accent)
     }
 }
 
@@ -213,10 +236,14 @@ public enum SiteError: Error, Hashable, Sendable, LocalizedError {
 }
 
 /// Everything the app asks of the site: the admin MCP's tools
-/// (src/server/mcp/server.ts), one method each.
+/// (src/server/mcp/server.ts), one method each. A project is asked for with
+/// the same ones, as an id or the fields say which it is; only by an
+/// address, which a post and a project may share, does it have to be said.
 public protocol SiteAPI: Sendable {
     func posts(offset: Int, limit: Int) async throws -> PostList
-    func post(_ slugOrID: String) async throws -> SitePost
+    /// Every project, or nil from a site that has none of them yet.
+    func projects() async throws -> [PostSummary]?
+    func post(_ slugOrID: String, isProject: Bool) async throws -> SitePost
     func create(_ fields: PostFields) async throws -> SitePost
     /// Saves [fields], refused if the post is no longer as it was at
     /// [expectedUpdatedAt].
@@ -244,4 +271,8 @@ public protocol SiteAPI: Sendable {
     /// Who the newsletter would go to and what they would get, sending
     /// nothing; or, with [dryRun] false, sends it to all of them.
     func newsletter(_ id: String, dryRun: Bool) async throws -> NewsletterResult
+}
+
+extension SiteAPI {
+    public func post(_ id: String) async throws -> SitePost { try await post(id, isProject: SitePost.isProject(id)) }
 }

@@ -19,42 +19,78 @@ public struct MCPClient: SiteAPI {
         try await call("list_posts", ["offset": .number(Double(offset)), "limit": .number(Double(limit))])
     }
 
-    public func post(_ slugOrID: String) async throws -> SitePost {
-        try await call("get_post", ["post": .string(slugOrID)])
+    public func projects() async throws -> [PostSummary]? {
+        struct List: Decodable { var projects: [ProjectReply] }
+        do {
+            let list: List = try await call("list_projects", ["limit": .number(500)])
+            return list.projects.map(\.listed)
+        } catch SiteError.refused(Self.older) { return nil }
+    }
+
+    /// The argument that names what [id] is.
+    private func naming(_ id: String) -> [String: Argument] { [noun(id): .string(id)] }
+    private func noun(_ id: String) -> String { SitePost.isProject(id) ? "project" : "post" }
+
+    /// Asks a tool that answers with a post or a project, as [isProject] says.
+    private func entry(_ tool: String, _ arguments: [String: Argument], isProject: Bool) async throws -> SitePost {
+        if isProject {
+            let reply: ProjectReply = try await call(tool, arguments)
+            return reply.post
+        }
+        let reply: PostReply = try await call(tool, arguments)
+        return reply.post
+    }
+
+    public func post(_ slugOrID: String, isProject: Bool) async throws -> SitePost {
+        let noun = isProject ? "project" : "post"
+        return try await entry("get_\(noun)", [noun: .string(slugOrID)], isProject: isProject)
     }
 
     public func create(_ fields: PostFields) async throws -> SitePost {
-        try await call("create_post", fields.arguments)
+        let isProject = fields.project != nil
+        return try await entry(isProject ? "create_project" : "create_post", fields.arguments, isProject: isProject)
     }
 
     public func update(_ id: String, _ fields: PostFields, expectedUpdatedAt: String) async throws -> SitePost {
-        try await call("update_post", fields.arguments.merging(["post": .string(id), "expectedUpdatedAt": .string(expectedUpdatedAt)]) { $1 })
+        try await entry("update_\(noun(id))", fields.arguments.merging(naming(id)) { $1 }.merging(["expectedUpdatedAt": .string(expectedUpdatedAt)]) { $1 }, isProject: SitePost.isProject(id))
     }
 
     public func revisions(_ id: String, before: Int?) async throws -> RevisionList {
-        var arguments: [String: Argument] = ["post": .string(id), "limit": .number(50)]
+        var arguments = naming(id)
+        arguments["limit"] = .number(50)
         if let before { arguments["before"] = .number(Double(before)) }
         return try await call("list_revisions", arguments)
     }
 
     public func revision(_ id: String, _ number: Int) async throws -> Revision {
-        try await call("get_revision", ["post": .string(id), "revision": .number(Double(number))])
+        let arguments = naming(id).merging(["revision": .number(Double(number))]) { $1 }
+        guard SitePost.isProject(id) else { return try await call("get_revision", arguments) }
+        let reply: ProjectRevisionReply = try await call("get_revision", arguments)
+        return reply.revision
     }
 
     public func restore(_ id: String, _ number: Int, expectedUpdatedAt: String) async throws -> SitePost {
-        try await call("restore_revision", ["post": .string(id), "revision": .number(Double(number)), "expectedUpdatedAt": .string(expectedUpdatedAt)])
+        try await entry("restore_revision", naming(id).merging(["revision": .number(Double(number)), "expectedUpdatedAt": .string(expectedUpdatedAt)]) { $1 }, isProject: SitePost.isProject(id))
     }
 
-    public func publish(_ id: String) async throws -> SitePost { try await call("publish_post", ["post": .string(id)]) }
-    public func unpublish(_ id: String) async throws -> SitePost { try await call("unpublish_post", ["post": .string(id)]) }
+    public func publish(_ id: String) async throws -> SitePost {
+        try await entry("publish_\(noun(id))", naming(id), isProject: SitePost.isProject(id))
+    }
+
+    public func unpublish(_ id: String) async throws -> SitePost {
+        try await entry("unpublish_\(noun(id))", naming(id), isProject: SitePost.isProject(id))
+    }
 
     public func setUnlisted(_ id: String, _ unlisted: Bool) async throws -> SitePost {
-        try await call("unlist_post", ["post": .string(id), "unlisted": .bool(unlisted)])
+        try await entry("unlist_post", ["post": .string(id), "unlisted": .bool(unlisted)], isProject: false)
     }
 
     public func delete(_ id: String) async throws {
-        struct Deleted: Decodable { var deleted: SitePost }
-        let _: Deleted = try await call("delete_post", ["post": .string(id)])
+        struct Deleted: Decodable {
+            struct One: Decodable { var id: String }
+            var deleted: One
+        }
+        let _: Deleted = try await call("delete_\(noun(id))", naming(id))
     }
 
     public func preview(_ markdown: String) async throws -> RenderedPreview {
@@ -67,7 +103,7 @@ public struct MCPClient: SiteAPI {
         struct Uploaded: Decodable { var path: String }
         let data = try Data(contentsOf: file, options: .mappedIfSafe).base64EncodedString()
         var arguments: [String: Argument] = ["data": .string(data), "contentType": .string(contentType), "fileName": .string(name)]
-        if let post { arguments["post"] = .string(post) }
+        if let post { arguments.merge(naming(post)) { $1 } }
         let uploaded: Uploaded = try await call("upload_image", arguments, timeout: 180, progress: progress)
         return uploaded.path
     }
@@ -76,7 +112,7 @@ public struct MCPClient: SiteAPI {
         struct Address: Decodable { var uploadUrl: String }
         struct Uploaded: Decodable { var path: String }
         var arguments: [String: Argument] = ["fileName": .string(name)]
-        if let post { arguments["post"] = .string(post) }
+        if let post { arguments.merge(naming(post)) { $1 } }
         let address: Address = try await call("upload_video", arguments)
         guard let url = URL(string: address.uploadUrl), url.host() == site.host(), url.port == site.port, url.scheme == site.scheme else {
             throw SiteError.trouble("it gave an upload address that is not its own")
@@ -100,6 +136,67 @@ public struct MCPClient: SiteAPI {
     public func newsletter(_ id: String, dryRun: Bool) async throws -> NewsletterResult {
         // Every email is sent before the answer comes.
         try await call("send_newsletter", ["post": .string(id), "dryRun": .bool(dryRun)], timeout: dryRun ? 30 : 600)
+    }
+
+    static let older = "The site is older than this app, and cannot do this yet."
+
+    // MARK: Posts and projects, as their tools say them
+
+    /// A post, with the projects it is about.
+    private struct PostReply: Decodable {
+        var post: SitePost
+        private enum Keys: CodingKey { case projects }
+        init(from decoder: Decoder) throws {
+            post = try SitePost(from: decoder)
+            post.links = try decoder.container(keyedBy: Keys.self).decodeIfPresent([LinkedEntry].self, forKey: .projects)
+        }
+    }
+
+    /// A project, which is a post with facts here: its categories are its
+    /// tags, and it is always listed.
+    private struct ProjectReply: Decodable {
+        var id: String, slug: String, title: String, published: Bool
+        /// Not in a list.
+        var content: String?
+        var summary: String, image: String, accent: String, categories: [String]
+        var updatedAt: String
+        var posts: [LinkedEntry]
+        var facts: ProjectFacts
+
+        private enum Keys: CodingKey { case id, slug, title, published, content, summary, image, accent, categories, updatedAt, posts }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            (id, slug, title) = (try c.decode(String.self, forKey: .id), try c.decode(String.self, forKey: .slug), try c.decode(String.self, forKey: .title))
+            published = try c.decode(Bool.self, forKey: .published)
+            content = try c.decodeIfPresent(String.self, forKey: .content)
+            (summary, image, accent) = (try c.decode(String.self, forKey: .summary), try c.decode(String.self, forKey: .image), try c.decode(String.self, forKey: .accent))
+            categories = try c.decode([String].self, forKey: .categories)
+            updatedAt = try c.decode(String.self, forKey: .updatedAt)
+            posts = try c.decode([LinkedEntry].self, forKey: .posts)
+            facts = try ProjectFacts(from: decoder)
+        }
+
+        var post: SitePost {
+            SitePost(id: id, slug: slug, title: title, content: content ?? "", summary: summary, tags: categories, image: image, published: published, date: updatedAt, editedAt: updatedAt, updatedAt: updatedAt, accent: accent, project: facts, links: posts)
+        }
+
+        var summaryDate: Date { (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(updatedAt)\"]".utf8)))?.first ?? .distantPast }
+        /// It in a list. What it is about there is its own summary alone.
+        var listed: PostSummary { PostSummary(id: id, slug: slug, title: title, published: published, date: summaryDate, editedAt: summaryDate, tags: categories, summary: summary, accent: accent, project: facts) }
+    }
+
+    /// A version of a project.
+    private struct ProjectRevisionReply: Decodable {
+        var revision: Revision
+        private enum Keys: CodingKey { case revision, title, slug, content, summary, image, accent, categories, restore }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            revision = Revision(
+                revision: try c.decode(Int.self, forKey: .revision), title: try c.decode(String.self, forKey: .title), slug: try c.decode(String.self, forKey: .slug),
+                content: try c.decode(String.self, forKey: .content), summary: try c.decode(String.self, forKey: .summary), tags: try c.decode([String].self, forKey: .categories),
+                image: try c.decode(String.self, forKey: .image), accent: try c.decode(String.self, forKey: .accent), restore: try c.decode(Revision.Restore.self, forKey: .restore), project: try ProjectFacts(from: decoder)
+            )
+        }
     }
 
     // MARK: JSON-RPC
@@ -145,7 +242,7 @@ public struct MCPClient: SiteAPI {
         }
         let reply = try decode(Reply.self, data)
         // A site from before a tool has none of that name.
-        if (reply.error?.message ?? reply.result?.content.first?.text ?? "").contains("Tool \(tool) not found") { throw SiteError.refused("The site is older than this app, and cannot do this yet.") }
+        if (reply.error?.message ?? reply.result?.content.first?.text ?? "").contains("Tool \(tool) not found") { throw SiteError.refused(Self.older) }
         if let error = reply.error { throw SiteError.trouble(error.message) }
         guard let result = reply.result, let text = result.content.first?.text else { throw SiteError.trouble("it answered nothing") }
         if result.isError == true { throw SiteError.refused(text) }
@@ -203,9 +300,20 @@ enum Argument: Encodable {
 
 extension PostFields {
     var arguments: [String: Argument] {
-        var out: [String: Argument] = ["title": .string(title), "content": .string(content), "summary": .string(summary), "image": .string(image), "unlisted": .bool(unlisted), "tags": .strings(tags)]
+        var out: [String: Argument] = ["title": .string(title), "content": .string(content), "summary": .string(summary), "image": .string(image)]
         if let slug { out["slug"] = .string(slug) }
         if let accent { out["accent"] = .string(accent) }
+        let noun = project == nil ? "Projects" : "Posts"
+        if let link { out["link\(noun)"] = .strings(link) }
+        if let unlink { out["unlink\(noun)"] = .strings(unlink) }
+        if let project {
+            out["categories"] = .strings(tags)
+            out["ongoing"] = .bool(project.ongoing)
+            for (name, text) in ["started": project.started, "ended": project.ended, "status": project.status, "website": project.website, "sourceUrl": project.sourceUrl, "revenue": project.revenue] { out[name] = .string(text) }
+        } else {
+            out["tags"] = .strings(tags)
+            out["unlisted"] = .bool(unlisted)
+        }
         return out
     }
 }

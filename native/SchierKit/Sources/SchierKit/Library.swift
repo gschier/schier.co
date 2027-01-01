@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Every post there is to see, and the one place that changes them: kept on
+/// Every post there is to see, and every project (Project.swift), which is
+/// kept and saved as a post is, and the one place that changes them: kept on
 /// this device first, then on the site.
 ///
 /// What it promises:
@@ -32,6 +33,8 @@ public final class Library {
     /// Counts up when a post is saved.
     public private(set) var saves: [UUID: Int] = [:]
     public private(set) var isRefreshing = false
+    /// Whether the site, when it was last looked at, could take a project.
+    public private(set) var hasProjects = true
     /// What the last talk with the site came to, nil when it went well.
     public private(set) var trouble: SiteError?
     /// Counts up when a post is changed from outside its editor.
@@ -76,9 +79,10 @@ public final class Library {
 
     // MARK: On this device
 
-    /// A new post to write in. It takes no room until something is in it.
-    public func newPost(document: PostDocument = PostDocument()) -> UUID {
-        let record = PostRecord(document: document)
+    /// A new post to write in, or a new project. It takes no room until
+    /// something is in it.
+    public func newPost(document: PostDocument = PostDocument(), isProject: Bool = false) -> UUID {
+        let record = PostRecord(document: document, details: PostDetails(project: isProject ? ProjectFacts() : nil))
         records[record.id] = record
         if !record.isBlank { keep(record.id) }
         return record.id
@@ -236,9 +240,13 @@ public final class Library {
             let unlisted = $0.isPublished ? $0.details.unlisted : snapshot.details.unlisted
             // A copy from before there were colors says nothing of this one.
             let accent = snapshot.details.accent ?? $0.details.accent
+            // Its links are as they are now: they may have been changed from
+            // the other side since.
+            let links = $0.details.links
             $0.details = snapshot.details
             $0.details.unlisted = unlisted
             $0.details.accent = accent
+            $0.details.links = links
             // A photo that has gone up since has its address.
             $0.assets.merge(snapshot.assets) { have, _ in have }
             $0.modified = Date()
@@ -299,6 +307,13 @@ public final class Library {
                 posts += page.posts
                 if page.posts.isEmpty || posts.count >= page.total { break }
             }
+            hasProjects = true
+            if let projects = try await api.projects() { posts += projects } else {
+                // A site from before there were any: what was seen of them
+                // stays, and none is taken for gone.
+                hasProjects = false
+                posts += remote.filter { $0.project != nil }
+            }
             remote = posts
             store.cache(posts, "posts")
             catalogue = try await api.widgets()
@@ -312,7 +327,7 @@ public final class Library {
             // The site's is gone, so this is the only one there is.
             note(record.id) { $0.shelved = nil; $0.conflict = .deleted }
         }
-        for record in records.values where record.shelved != true {
+        for record in records.values where record.shelved != true && (hasProjects || !record.isProject) {
             let summary = record.link.flatMap { link in remote.first { $0.id == link.post.id } }
             let isStale = record.link.map { link in summary == nil || summary!.published != link.post.published || summary!.unlisted != link.post.unlisted || summary!.title != link.post.title || summary!.slug != link.post.slug || summary!.tags != link.post.tags || !Self.same(summary!.editedAt, link.post.editedAt) || link.post.accent == nil || (summary!.accent != nil && summary!.accent != link.post.accent) } ?? false
             if isStale || record.attempt != nil { check(record.id) }
@@ -360,8 +375,8 @@ public final class Library {
     /// it: that is publish(_:).
     public func save(_ id: UUID) async throws {
         guard isSignedIn else { throw fail(id, .signedOut) }
-        guard let record = records[id], !record.document.isEmpty || record.link != nil else { return }
-        guard !record.isPublished else { throw SiteError.refused("It is published, so readers would see this. Update the post instead.") }
+        guard let record = records[id], record.isWritten || record.link != nil else { return }
+        guard !record.isPublished else { throw SiteError.refused("It is published, so readers would see this. Update it instead.") }
         flush()
         do {
             try await alone(id) {
@@ -436,19 +451,23 @@ public final class Library {
                 guard why.contains("already has the slug"), record.details.slug.isEmpty else { throw refuse(id, why) }
             }
         }
-        throw refuse(id, "Posts with this title already use every address tried. Give it one in its details.")
+        throw refuse(id, "Others with this title already use every address tried. Give it one in its details.")
     }
 
     /// Whether the site did make the post when it was asked before and the
     /// answer never came.
     private func isMade(_ id: UUID) async throws -> Bool {
-        guard let attempt = records[id]?.attempt, let slug = attempt.creating, let found = try await find(slug), !found.published, attempt.fields.isSaved(in: found) else { return false }
+        guard let attempt = records[id]?.attempt, let slug = attempt.creating, let found = try await find(slug, isProject: attempt.fields.project != nil), !found.published, attempt.fields.isSaved(in: found) else { return false }
         settle(id, found, attempt.fields)
         return true
     }
 
-    private func find(_ slugOrID: String) async throws -> SitePost? {
-        do { return try await api.post(slugOrID) } catch SiteError.refused { return nil }
+    /// What has the id, or the address, which a post and a project may share.
+    private func find(_ slugOrID: String, isProject: Bool? = nil) async throws -> SitePost? {
+        do { return try await api.post(slugOrID, isProject: isProject ?? SitePost.isProject(slugOrID)) } catch SiteError.refused(let why) {
+            if why == MCPClient.older { throw SiteError.refused(why) }
+            return nil
+        }
     }
 
     private func refuse(_ id: UUID, _ why: String) -> SiteError {
@@ -461,7 +480,11 @@ public final class Library {
         var sent = fields
         sent.slug = nil
         sent.accent = nil
+        (sent.link, sent.unlink) = (nil, nil)
         note(id) {
+            // What it is linked to is the site's again, unless it was changed
+            // here meanwhile.
+            if let links = $0.details.links, Set(links) == Set((post.links ?? []).map(\.id)) { $0.details.links = nil }
             // A color that was not changed here is the site's, whatever that
             // is by now.
             if fields.accent == nil, $0.details.accent == $0.link?.post.accent { $0.details.accent = post.accent }
@@ -476,7 +499,7 @@ public final class Library {
     /// Shows [post] in the site's list as it is now.
     private func list(_ post: SitePost) {
         func date(_ s: String) -> Date { (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(s)\"]".utf8)))?.first ?? Date() }
-        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary.isEmpty ? opening(post.content) : post.summary, accent: post.accent)
+        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary.isEmpty ? opening(post.content) : post.summary, accent: post.accent, project: post.project)
         if let i = remote.firstIndex(where: { $0.id == post.id }) { remote[i] = summary } else { remote.insert(summary, at: 0) }
         store.cache(remote, "posts")
     }
@@ -495,8 +518,9 @@ public final class Library {
         }
         guard let record = records[id], let link = record.link else { return }
         if now.updatedAt == link.post.updatedAt {
-            // Nothing is new but what this app did not know to keep.
-            if link.post.accent == nil { note(id) { $0.link!.post.accent = now.accent } }
+            // Nothing is new but what this app did not know to keep, and its
+            // links, which the other side may have changed.
+            if link.post.accent == nil || link.post.links != now.links { note(id) { $0.take(now) } }
             return
         }
         if let attempt = record.attempt, attempt.creating == nil, attempt.fields.isSaved(in: now) {
@@ -508,7 +532,7 @@ public final class Library {
             note(id) {
                 if $0.details.unlisted == $0.link!.sent.unlisted { $0.details.unlisted = now.unlisted }
                 $0.link!.sent.unlisted = now.unlisted
-                $0.link!.post = now
+                $0.take(now)
             }
             return list(now)
         }
@@ -555,7 +579,7 @@ public final class Library {
                 return m
             }) ?? block
         }
-        var record = PostRecord(id: id, document: document, details: PostDetails(summary: post.summary, tags: post.tags, image: post.image.isEmpty ? nil : .init(asset: byPath[post.image], path: post.image), unlisted: post.unlisted, accent: post.accent))
+        var record = PostRecord(id: id, document: document, details: PostDetails(summary: post.summary, tags: post.tags, image: post.image.isEmpty ? nil : .init(asset: byPath[post.image], path: post.image), unlisted: post.unlisted, accent: post.accent, project: post.project))
         record.assets = assets
         record.link = SiteLink(post: post, sent: PostFields(title: "", content: ""))
         if record.fields.slug != nil { record.details.slug = post.slug }
@@ -629,6 +653,7 @@ public final class Library {
         // The post here goes on as the new draft, so its editor, files and
         // undo are as they were.
         note(id) {
+            $0.details.links = record.links.isEmpty ? nil : record.links
             $0.link = nil
             $0.attempt = nil
             $0.conflict = nil
@@ -651,7 +676,7 @@ public final class Library {
         if records[id]?.snapped == nil { discard(id) } else {
             note(id) {
                 $0.shelved = true
-                $0.link!.post = post
+                $0.take(post)
                 $0.conflict = nil
                 $0.attempt = nil
             }
@@ -667,7 +692,7 @@ public final class Library {
     public func replaceSites(_ id: UUID) async throws {
         guard case .changed(let post)? = records[id]?.conflict else { return }
         note(id) {
-            $0.link!.post = post
+            $0.take(post)
             // Whatever it says now is a change from what the site has.
             $0.link!.sent = PostFields(title: "\u{0}", content: "")
             $0.conflict = nil
@@ -703,7 +728,7 @@ public final class Library {
 
     /// Whether this app can edit the version exactly as it is.
     public func canEdit(_ version: Revision) -> Bool {
-        opened(SitePost(id: "", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, unlisted: version.unlisted, accent: version.accent), id: UUID()) != nil
+        opened(SitePost(id: "", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, unlisted: version.unlisted, accent: version.accent, project: version.project), id: UUID()) != nil
     }
 
     /// Brings a version of the post back, on the site and here, because its
@@ -751,11 +776,15 @@ public final class Library {
 
     /// Why a post cannot go out yet, or nil.
     public func obstacle(_ id: UUID) -> String? {
-        guard let record = records[id] else { return "This post is gone." }
+        guard let record = records[id] else { return "This is gone." }
         if !isSignedIn { return "Sign in to the site first." }
         if record.conflict != nil { return "It changed on the site. Choose which version to keep first." }
         if record.document.title.allSatisfy(\.isWhitespace) { return "Give it a title first." }
-        if record.markdown.isEmpty, record.waiting.isEmpty { return "Write something first." }
+        if let project = record.details.project {
+            if let why = project.tidied.problem { return why }
+            // A photo or a sentence is a finished one.
+            if record.markdown.isEmpty, record.waiting.isEmpty, record.details.image == nil, record.fields.summary.isEmpty { return "Give it a photo or a sentence first." }
+        } else if record.markdown.isEmpty, record.waiting.isEmpty { return "Write something first." }
         if record.unready.contains(where: { $0.video?.status == .failed }) { return "The site could not convert one of its videos. Take it out or add it again." }
         return nil
     }
@@ -787,7 +816,7 @@ public final class Library {
             guard !link.post.published else { return }
             guard publishing else { throw SiteError.refused("It was unpublished somewhere else, so your changes were saved to it as a draft. Readers do not see it.") }
             let post = try await self.once(link.post.id, { $0.published }) { try await self.api.publish(link.post.id) }
-            self.note(id) { $0.link!.post = post }
+            self.note(id) { $0.take(post) }
             self.flush()
             self.list(post)
         }
@@ -798,7 +827,7 @@ public final class Library {
             try await self.look(id)
             guard let link = self.records[id]?.link, self.records[id]?.conflict == nil else { throw SiteError.refused("It changed on the site. Choose which version to keep first.") }
             let post = try await self.once(link.post.id, { !$0.published }) { try await self.api.unpublish(link.post.id) }
-            self.note(id) { $0.link!.post = post }
+            self.note(id) { $0.take(post) }
             self.flush()
             self.list(post)
         }
@@ -816,7 +845,7 @@ public final class Library {
                 // made on the site meanwhile is still found.
                 $0.details.unlisted = unlisted
                 $0.link!.sent.unlisted = unlisted
-                if post.saysTheSame(as: $0.link!.post) { $0.link!.post = post }
+                if post.saysTheSame(as: $0.link!.post) { $0.take(post) }
             }
             self.flush()
             self.list(post)
@@ -900,7 +929,9 @@ public final class Library {
     }
 
     /// Opens one of the site's posts: a draft this app can hold exactly is
-    /// edited here, anything else is read.
+    /// edited here, anything else is read. A project is edited here published
+    /// too, as what was made is added to over the years; saving that asks
+    /// first, as any change readers see does.
     public func open(_ summary: PostSummary) async throws -> Opened {
         if let here = record(of: summary.id) { return .editor(here.id) }
         do {
@@ -908,7 +939,7 @@ public final class Library {
             store.cache(post, "post-\(post.id)")
             // One put aside before, with its earlier copies, is used again.
             let shelved = shelved(summary.id).flatMap { records[$0] }
-            if !post.published, var record = opened(post, id: shelved?.id ?? UUID(), assets: shelved?.assets ?? [:]) {
+            if !post.published || post.project != nil, var record = opened(post, id: shelved?.id ?? UUID(), assets: shelved?.assets ?? [:]) {
                 // Opened twice at once, it is still one post.
                 if let here = self.record(of: summary.id) { return .editor(here.id) }
                 record.snapped = shelved?.snapped

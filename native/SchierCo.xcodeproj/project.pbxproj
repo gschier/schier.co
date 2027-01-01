@@ -23,9 +23,11 @@
 		9D99398EA5AF6331732C87E7 /* SchierKit in Frameworks */ = {isa = PBXBuildFile; productRef = F03A8E710998852450B2A159 /* SchierKit */; };
 		A56564BF41CECD4FEA6F04D7 /* VersionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC717A5E6D2654C9D8B8892E /* VersionsView.swift */; };
 		A5A1F9A38CA683A06348B74E /* DetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A76662622FFAD62341F471 /* DetailsView.swift */; };
+		AA2A4FA0E9B550463C176F98 /* ProjectsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BB0A30FF205C9093469EE8D /* ProjectsTests.swift */; };
 		B3147EB18CBAFA370F7F6BE9 /* CursorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33A12DB2F19125EB7A4EB62F /* CursorTests.swift */; };
 		BDB91F7B5979E3D239FB6473 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D56CB30333D004FA6FEA9126 /* WidgetViews.swift */; };
 		C0A9B02AB749878C440575F0 /* SavingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D40E6181E0F3D905F3E608 /* SavingTests.swift */; };
+		D0A306AA7FCCC3B659973BED /* ProjectDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FF45F9FFB159D0E3F85A4AD /* ProjectDetails.swift */; };
 		DA0A010E0131117E35FC9665 /* PhotosEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1472907854B3ADEF7E042 /* PhotosEditor.swift */; };
 		DD762610DF7F5F3DBE6DA92C /* ColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51562F1965ECDEEC12D98D3 /* ColorTests.swift */; };
 		E24ECE0EC3DF20267E56479B /* Pasting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EEE664442E8CED3834D1E43 /* Pasting.swift */; };
@@ -49,6 +51,7 @@
 		13EA2E471A51F1077E456778 /* EditorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorScreen.swift; sourceTree = "<group>"; };
 		1BBC26690D1AC37A3725C693 /* Look.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
 		1EEE664442E8CED3834D1E43 /* Pasting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pasting.swift; sourceTree = "<group>"; };
+		2FF45F9FFB159D0E3F85A4AD /* ProjectDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectDetails.swift; sourceTree = "<group>"; };
 		33A12DB2F19125EB7A4EB62F /* CursorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorTests.swift; sourceTree = "<group>"; };
 		3B2E870B8F58CD2BC9C46BFD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		3CFBC6B5E377BF8F52C94D64 /* SchierCoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SchierCoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -58,6 +61,7 @@
 		5D05641768CA779796AC3D0C /* SiteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteTests.swift; sourceTree = "<group>"; };
 		5FB9A6599FD2B5F9621CAAE7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		6C904CEFCC10308B18D14612 /* WidgetSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSettings.swift; sourceTree = "<group>"; };
+		8BB0A30FF205C9093469EE8D /* ProjectsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsTests.swift; sourceTree = "<group>"; };
 		B84D5BA01FF98C2D7A0B7DF4 /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
 		BC717A5E6D2654C9D8B8892E /* VersionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionsView.swift; sourceTree = "<group>"; };
 		BEDC055B7D88EEE38E2AADB8 /* BlockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockViews.swift; sourceTree = "<group>"; };
@@ -70,7 +74,7 @@
 		F1252AFF3B1534EDBF1C46FB /* WritingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingTests.swift; sourceTree = "<group>"; };
 		F12983056810C9425B038A02 /* SchierKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SchierKit; path = SchierKit; sourceTree = SOURCE_ROOT; };
 		F60D83EA2764418F83352435 /* SchierCo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SchierCo.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		"TEMP_80A5F415-A057-45EC-969C-F360FE84CEEE" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_BE1ED7F4-0CAB-4CB6-9BB6-B55A20313796" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +107,7 @@
 				13EA2E471A51F1077E456778 /* EditorScreen.swift */,
 				5FB9A6599FD2B5F9621CAAE7 /* Info.plist */,
 				E24A12D2AA14BF1A9050E2A7 /* LibraryView.swift */,
+				2FF45F9FFB159D0E3F85A4AD /* ProjectDetails.swift */,
 				B84D5BA01FF98C2D7A0B7DF4 /* ReaderView.swift */,
 				56260A08AC2CF0F6F2B4EDD2 /* SchierApp.swift */,
 				BF681C7F7725A1E5C38AC92C /* SchierCo.entitlements */,
@@ -120,6 +125,7 @@
 				33A12DB2F19125EB7A4EB62F /* CursorTests.swift */,
 				E41FCEB0F236542CA1CD0657 /* PadTests.swift */,
 				5CC506862F0094B9AD78D6C4 /* PhotosTests.swift */,
+				8BB0A30FF205C9093469EE8D /* ProjectsTests.swift */,
 				52D40E6181E0F3D905F3E608 /* SavingTests.swift */,
 				5D05641768CA779796AC3D0C /* SiteTests.swift */,
 				F1252AFF3B1534EDBF1C46FB /* WritingTests.swift */,
@@ -158,10 +164,10 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		"TEMP_7A1D9009-0A0D-466A-94D2-610FD9CADF4C" /* native */ = {
+		"TEMP_27F96DE0-8ED6-4965-9EAD-273E49CFAC97" /* native */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_80A5F415-A057-45EC-969C-F360FE84CEEE" /* Signing.xcconfig */,
+				"TEMP_BE1ED7F4-0CAB-4CB6-9BB6-B55A20313796" /* Signing.xcconfig */,
 			);
 			path = native;
 			sourceTree = "<group>";
@@ -266,6 +272,7 @@
 				B3147EB18CBAFA370F7F6BE9 /* CursorTests.swift in Sources */,
 				65AAE1D8C162F4AF0D3213C1 /* PadTests.swift in Sources */,
 				7447582C981E345F85E1C02E /* PhotosTests.swift in Sources */,
+				AA2A4FA0E9B550463C176F98 /* ProjectsTests.swift in Sources */,
 				C0A9B02AB749878C440575F0 /* SavingTests.swift in Sources */,
 				91C6FABF1A3C61BC4E439F06 /* SiteTests.swift in Sources */,
 				3853A3E448F736DFE2ED28E7 /* WritingTests.swift in Sources */,
@@ -285,6 +292,7 @@
 				13D4E4F22EB39DBA16632EA7 /* Look.swift in Sources */,
 				E24ECE0EC3DF20267E56479B /* Pasting.swift in Sources */,
 				DA0A010E0131117E35FC9665 /* PhotosEditor.swift in Sources */,
+				D0A306AA7FCCC3B659973BED /* ProjectDetails.swift in Sources */,
 				EE06DCCB36A1EFEFC66F0AD2 /* ReaderView.swift in Sources */,
 				5C1BA0FE5835BADF9AC5051C /* SchierApp.swift in Sources */,
 				A56564BF41CECD4FEA6F04D7 /* VersionsView.swift in Sources */,
@@ -306,7 +314,7 @@
 /* Begin XCBuildConfiguration section */
 		07FC6E7896E1705C1E19B993 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_80A5F415-A057-45EC-969C-F360FE84CEEE" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_BE1ED7F4-0CAB-4CB6-9BB6-B55A20313796" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -433,7 +441,7 @@
 		};
 		ABA321AF0846E5A16166AC25 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_80A5F415-A057-45EC-969C-F360FE84CEEE" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_BE1ED7F4-0CAB-4CB6-9BB6-B55A20313796" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;

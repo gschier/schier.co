@@ -140,9 +140,9 @@ private struct CopyPage: View {
                         Button("Put This Back…") { isAsking = true }.accessibilityIdentifier("copy.restore")
                     }
                 } footer: {
-                    Text(now.shelved == true ? "The post itself is on the site and is not changed." : compared.isEmpty ? "" : "It changes the post on this device only, until you save.")
+                    Text(now.shelved == true ? "What is on the site and is not changed." : compared.isEmpty ? "" : "It changes what is on this device only, until you save.")
                 }
-                CompareSections(compared: compared, removed: "In the post now", added: "In this copy")
+                CompareSections(compared: compared, removed: "As it is now", added: "In this copy")
             }
             .navigationTitle(copy.taken.formatted(date: .abbreviated, time: .shortened))
             .navigationBarTitleDisplayMode(.inline)
@@ -153,7 +153,7 @@ private struct CopyPage: View {
                         done()
                     } catch { problem = error.localizedDescription }
                 }
-            } message: { Text("What is in the post now is kept as a copy first. Nothing is saved to the site.") }
+            } message: { Text("What is here now is kept as a copy first. Nothing is saved to the site.") }
         }
     }
 
@@ -195,10 +195,10 @@ private struct RevisionPage: View {
                 Section { action(version, compared) } footer: { footer(version, compared) }
                 Section {
                     NavigationLink("Read It") {
-                        PostPage(model: model, post: SitePost(id: "version-\(post)-\(version.revision)", slug: version.slug, title: version.title, content: version.content, updatedAt: "\(version.revision)", accent: version.accent))
+                        PostPage(model: model, post: SitePost(id: "version-\(post)-\(version.revision)", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, updatedAt: "\(version.revision)", accent: version.accent, project: version.project))
                     }
                 }
-                CompareSections(compared: compared, removed: "In the post now", added: "In this version")
+                CompareSections(compared: compared, removed: "As it is now", added: "In this version")
             } else if problem == nil {
                 Section { HStack { Text("Asking the site…"); Spacer(); ProgressView() } }
             }
@@ -229,12 +229,12 @@ private struct RevisionPage: View {
 
     @ViewBuilder private func action(_ version: Revision, _ compared: Comparison) -> some View {
         if compared.isEmpty {
-            Text(isNewest ? "This is the post as it is now." : "The post says the same now.").foregroundStyle(.secondary)
+            Text(isNewest ? "This is how it is now." : "It says the same now.").foregroundStyle(.secondary)
         } else if version.restore.changes.isEmpty {
             // Only this device's own changes set them apart.
             Text("This is what the site has now. The difference is what you have not saved.").foregroundStyle(.secondary)
         } else if here?.conflict != nil {
-            Text("The post was saved somewhere else. Choose which one to keep in its details first.").foregroundStyle(.secondary)
+            Text("It was saved somewhere else. Choose which one to keep in its details first.").foregroundStyle(.secondary)
         } else if here != nil, !library.canEdit(version) {
             Button("Restore on the Web") { openURL(library.site.appending(path: "admin/versions/\(post)").appending(queryItems: [URLQueryItem(name: "version", value: "\(version.revision)")])) }
                 .accessibilityIdentifier("revision.web")

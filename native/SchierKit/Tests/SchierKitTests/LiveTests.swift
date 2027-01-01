@@ -360,7 +360,7 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         let src = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../src")
         func read(_ path: String) throws -> String { try String(contentsOf: src.appending(path: path), encoding: .utf8) }
         let frame = try #require(read("components/site.tsx").firstMatch(of: /<div className="([^"]+)">\s*<Header \/>\s*<main>\{children\}<\/main>/)).1
-        let post = try #require(read("routes/blog/$slug.tsx").firstMatch(of: /<Site>\s*<div className="([^"]+)">\s*<Article \/>/)).1
+        let post = try #require(read("routes/blog/$slug.tsx").firstMatch(of: /<Site>\s*<div className="([^"]+)">\s*<Article\b/)).1
         #expect(try read("styles.css").contains("\n.\(frame) {\n  width: min("))
         let page = PreviewPage.html(title: "T", body: "<p>x</p>", stylesheets: [], isDark: false)
         #expect(page.contains(#"<body>\#n<div class="\#(frame)"><main><div class="\#(post)"><article class="content blog-post">"#))

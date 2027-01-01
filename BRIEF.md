@@ -919,6 +919,83 @@ mockups ("Love it. Can barely see the grain which I think is good").
 - Checked by `test/palette.test.ts`, `test/accent.test.ts` and
   `scripts/accent-check.mjs`.
 
+## Things I've made (2026-12-31)
+
+"None of my physical builds feel worthy" of being a project, and it "was
+weird to post about something years ago" ("Yep go"). Writing is ordered by
+when it was written; this by when it was made.
+
+- **The page** is at `/projects`, Projects in the menu and Things I've Made as
+  its heading: everything made, software and physical alike, newest first
+  under the year it was made. It replaces the list written into the page.
+  Above it, All and each category there is, as links (`?category=`); a thing
+  can be in several. No cards, no curation, no featured set.
+- **When it was made** is as exact as is known: `2022`, `2022-12` or
+  `2022-12-24`, a range, or ongoing (`src/lib/made.ts`). A range goes under its
+  start. In a year, those less exactly known come after the rest. One of no
+  known date is under Date unknown, last, and no date is ever made up. When it
+  was written down, published or edited is never shown and orders nothing.
+- **Each has a page**, `/projects/{slug}`, whose address stays once it is
+  published. Everything but the title is optional and what is not there is
+  left out, so a photo and two sentences is a finished entry. Publishing asks
+  for a title and one thing to see or read.
+- **The usual build**, which nothing requires: a short intro, one main photo,
+  a couple of paragraphs, and the rest of the photos in a gallery at the end.
+- **The featured image is chosen, never taken.** It is the one posts had
+  already (Social image is now called Featured image), and shows small and
+  square at the right of a list's line, 72px on a phone and 96px on a
+  computer, wherever posts and projects are listed: the timeline, the home
+  page, Writing, tags, search, recommended and related. Without one the words
+  have the whole width; no first photo, no placeholder. Both editors offer the
+  text's own photos to press, so the main one is one file used twice. A
+  project's page shows it once: where the text does, else at the top if it is
+  a photo and beside the title if it is as small as an icon.
+- Dates in lists are under the words at every width, as they were on a phone,
+  since the right edge is the picture's now.
+- **Posts and projects are linked** many to many, from either side. A
+  project's page has the published posts about it from the first, as Related
+  writing; a post names the published projects it is about under its text. A
+  draft on either side, or an unlisted post, is not named on the other, to
+  anyone. A save says only which links it adds and takes away, so one made
+  from the other side meanwhile stays.
+- **A project is never a post.** It is in tables of its own (`projects`,
+  `project_posts`, `project_media`, `project_revisions`), so nothing that
+  reads posts can come upon one: not the blog, the feed, search, tags or the
+  newsletter. Publishing one dates and emails nothing.
+- **The same editor, tray, renderer and versions.** The web editor and the app
+  write a project as a post, with fields of its own where a post has a date,
+  a stage, a listing and the newsletter; an id (`prj_`, `pst_`) says which is
+  meant. Every save is a version, as a post's is; which posts it is linked to
+  is not in one. The app edits a published project too, which it does not a
+  post, and asks before readers see it.
+- **The MCP is the main way in**, for a backlog of builds: `list_projects`,
+  `get_project`, `create_project`, `update_project`, `publish_project`,
+  `unpublish_project` and `delete_project`, with publishing and deleting asked
+  about each time. The tools for media and versions take a `project` in place
+  of a `post`. README.md has how to add a build. `upload_image` used to need
+  a photo's bytes written out in the call, which no agent can do for one from
+  a phone: without them it now gives an address to PUT the file to, signed as
+  a video's is.
+- **The software that was on the page** is moved by a migration
+  (`20261231230100_projects_software`), word for word with its links, icons,
+  revenue and order, Yaak at $5k a month. It only fills an empty table, so
+  what is edited or deleted after stays so. The page had no dates: five are
+  from what his own posts say (the migration quotes them), and Code Salad, To
+  Read, Victoria Bus and Plans4Ramps are left unknown. Insomnia's revenue,
+  which was struck out, is "$20k/month when acquired".
+- To put it out: the migrations only add tables and run before the new site
+  does, and the old site runs on beside them. Then the app: one from before
+  works as it did and shows no projects, and a new one on an old site says
+  that there are none there yet.
+- Built 2026-12-31 (`src/server/projectActions.ts`, `projects.ts`,
+  `projectLinks.ts`, `projectHistory.ts`, `uploadUrls.ts`,
+  `src/routes/projects`, `src/components/editor/entryFields.tsx`,
+  `native/SchierKit`'s `Project.swift`, `native/App/ProjectDetails.swift`),
+  checked by `test/projects.test.ts`, `scripts/projects-check.mjs`,
+  `ProjectTests.swift` and `ProjectsTests.swift`.
+- Not in this round: projects on the home page, in search or in the feed, and
+  choosing by hand the order of things made at the same time.
+
 ## Deploy
 
 Push to `master` deploys, once the Web service points at `web/`. Pre-deploy

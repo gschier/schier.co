@@ -340,7 +340,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       title: 'List projects',
       annotations: { readOnlyHint: true, openWorldHint: false },
       description:
-        'The things made, on the timeline at /projects: software and physical builds alike, drafts included, without their content, newest made first and those of no known date last. Each: id, slug, title, published, categories, started, ended, ongoing, made (the three in words, as in 2014–2019), status, website, sourceUrl, revenue, summary, image (the featured image), accent, updatedAt and posts (the posts about it, drafts too). Look here before create_project, by name with query, so nothing is added twice. total counts every match before limit and offset.',
+        'The things made, on the timeline at /projects: software and physical builds alike, drafts included, without their content, newest made first and those of no known date last. Each: id, slug, title, published, categories, started, ended, ongoing, made (the three in words, as in 2014–2019), status, website, sourceUrl, revenue, summary (its own, else its first paragraph), image (the featured image), accent, updatedAt and posts (the posts about it, drafts too). Look here before create_project, by name with query, so nothing is added twice. total counts every match before limit and offset.',
       inputSchema: {
         query: z.string().max(200).optional().describe('Words to find, every one of them in any order, in the title, slug, summary, content and categories (case-insensitive)'),
         category: z.string().max(60).optional().describe('Only those in this category'),
@@ -357,7 +357,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
     {
       title: 'Get a project',
       annotations: { readOnlyHint: true, openWorldHint: false },
-      description: 'One project in full: what list_projects gives of it and its markdown content. Its page is /projects/{slug}, for readers once it is published.',
+      description: 'One project in full: what list_projects gives of it, its summary only if it has one of its own, and its markdown content. Its page is /projects/{slug}, for readers once it is published.',
       inputSchema: { project: PROJECT },
     },
     async ({ project }) => text(await readProject(await getProject(project))),

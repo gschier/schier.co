@@ -10,20 +10,14 @@ import { madeLabel, yearMade } from '#/lib/made'
 import { mediaKey } from '#/lib/media'
 import type { ListedProject, ListedView, ProjectRef, ProjectView, TimelineView } from '#/lib/views'
 import { db } from '#/server/db'
-import { mediaKeysIn, renderMarkdown, summarize } from '#/server/markdown'
+import { mediaKeysIn, renderMarkdown } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
 import { isKnownAdmin } from '#/server/admin'
-import { byMade } from '#/server/projectActions'
-import { cards, thumbs, truncateChars } from '#/server/views'
+import { about, byMade } from '#/server/projectActions'
+import { cards, thumbs } from '#/server/views'
 
 /// The project at [slug], a draft too.
 export const projectBySlug = (slug: string): Promise<Project | null> => db.project.findUnique({ where: { slug } })
-
-/// A project's opening: its first words, past any photo it starts with.
-const opening = (content: string) => summarize(content.replace(/^(?:\s*!\[(?:[^\]\\]|\\.)*\]\([^)]*\)[ \t]*(?:\n|$))+/, '').trimStart())
-
-/// What is said of a project where it is listed.
-export const about = (project: Pick<Project, 'summary' | 'content'>) => truncateChars(project.summary || opening(project.content), 340)
 
 /// Every published project by the year it was made, the newest first and
 /// those of no known date last; only those in [category], if it is given.

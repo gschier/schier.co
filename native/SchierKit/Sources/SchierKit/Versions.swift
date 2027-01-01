@@ -41,7 +41,7 @@ public struct RevisionSummary: Codable, Hashable, Sendable, Identifiable {
         self.unlisted = unlisted
     }
 
-    private static let names = ["title": "title", "content": "text", "slug": "address", "summary": "summary", "tags": "tags", "image": "social card", "stage": "stage", "unlisted": "listing", "accent": "accent color", "date": "date"]
+    private static let names = ["title": "title", "content": "text", "slug": "address", "summary": "summary", "tags": "tags", "image": "featured image", "stage": "stage", "unlisted": "listing", "accent": "accent color", "date": "date", "projects": "projects", "categories": "categories", "started": "start", "ended": "end", "ongoing": "ongoing", "status": "status", "website": "website", "sourceUrl": "source", "revenue": "revenue", "posts": "linked posts"]
 
     /// What the save did, as src/lib/versions.ts says it.
     public var whatItDid: String {
@@ -115,8 +115,11 @@ public struct Revision: Codable, Hashable, Sendable {
     /// Nil from a site that does not say.
     public var accent: String?
     public var restore: Restore
+    /// What only a project's says.
+    public var project: ProjectFacts?
 
-    public init(revision: Int, title: String, slug: String, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil, restore: Restore) {
+    public init(revision: Int, title: String, slug: String, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil, restore: Restore, project: ProjectFacts? = nil) {
+        self.project = project
         self.revision = revision
         self.title = title
         self.slug = slug
@@ -199,8 +202,10 @@ public struct Said: Hashable, Sendable {
     public var unlisted: Bool
     /// Nil when it is not known, which is told as no difference.
     public var accent: String?
+    public var project: ProjectFacts?
 
-    private init(_ title: String, _ slug: String, _ content: String, _ summary: String, _ tags: [String], _ image: String, _ unlisted: Bool, _ accent: String?) {
+    private init(_ title: String, _ slug: String, _ content: String, _ summary: String, _ tags: [String], _ image: String, _ unlisted: Bool, _ accent: String?, _ project: ProjectFacts?) {
+        self.project = project
         self.title = title
         self.slug = slug
         self.content = content
@@ -211,14 +216,14 @@ public struct Said: Hashable, Sendable {
         self.accent = accent
     }
 
-    public init(_ post: SitePost) { self.init(post.title, post.slug, post.content, post.summary, post.tags, post.image, post.unlisted, post.accent) }
-    public init(_ r: Revision) { self.init(r.title, r.slug, r.content, r.summary, r.tags, r.image, r.unlisted, r.accent) }
+    public init(_ post: SitePost) { self.init(post.title, post.slug, post.content, post.summary, post.tags, post.image, post.unlisted, post.accent, post.project) }
+    public init(_ r: Revision) { self.init(r.title, r.slug, r.content, r.summary, r.tags, r.image, r.unlisted, r.accent, r.project) }
 
     /// As it is on this device. A photo not on the site yet has no address,
     /// and is said to be one.
     public init(_ record: PostRecord) {
         let fields = record.fields, content = MarkdownWriter { record.path($0) ?? "not-uploaded-yet" }.write(record.document)
-        self.init(fields.title, fields.slug ?? record.link?.post.slug ?? record.wantedSlug, content, fields.summary, fields.tags, fields.image, fields.unlisted, record.accent)
+        self.init(fields.title, fields.slug ?? record.link?.post.slug ?? record.wantedSlug, content, fields.summary, fields.tags, fields.image, fields.unlisted, record.accent, fields.project)
     }
 }
 
@@ -242,12 +247,18 @@ public struct Comparison: Hashable, Sendable {
         // The site capitalises titles its own way, which is no difference.
         func words(_ s: String) -> [Substring] { s.lowercased().split(whereSeparator: \.isWhitespace) }
         func finding(_ unlisted: Bool) -> String { unlisted ? "Only with the link" : "Everyone" }
+        let (was, now) = (from.project ?? ProjectFacts(), to.project ?? ProjectFacts())
         fields = [
             Field(name: "Title", from: from.title, to: words(from.title) == words(to.title) ? from.title : to.title),
             Field(name: "Address", from: from.slug, to: to.slug),
             Field(name: "Summary", from: from.summary, to: to.summary),
-            Field(name: "Tags", from: from.tags.joined(separator: ", "), to: to.tags.joined(separator: ", ")),
-            Field(name: "Social card", from: from.image, to: to.image),
+            Field(name: to.project == nil ? "Tags" : "Categories", from: from.tags.joined(separator: ", "), to: to.tags.joined(separator: ", ")),
+            Field(name: "Made", from: was.label, to: now.label),
+            Field(name: "Status", from: was.status, to: now.status),
+            Field(name: "Revenue", from: was.revenue, to: now.revenue),
+            Field(name: "Website", from: was.website, to: now.website),
+            Field(name: "Source", from: was.sourceUrl, to: now.sourceUrl),
+            Field(name: "Featured image", from: from.image, to: to.image),
             Field(name: "Who can find it", from: finding(from.unlisted), to: finding(to.unlisted)),
             Field(name: Field.accent, from: from.accent ?? to.accent ?? "", to: to.accent ?? from.accent ?? ""),
         ].filter { $0.from != $0.to }

@@ -79,26 +79,55 @@ actor FakeSite: SiteAPI {
 
     private func fill(_ post: inout SitePost, _ f: PostFields) throws {
         if let slug = f.slug, slug != post.slug {
-            if held.values.contains(where: { $0.slug == slug && $0.id != post.id }) { throw SiteError.refused("Another post already has the slug \"\(slug)\"; choose another slug") }
+            if held.values.contains(where: { $0.slug == slug && $0.id != post.id && ($0.project == nil) == (f.project == nil) }) { throw SiteError.refused("Another post already has the slug \"\(slug)\"; choose another slug") }
             post.slug = slug
         }
         post.title = f.title.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
         (post.content, post.summary, post.tags, post.image, post.unlisted) = (f.content, f.summary, f.tags, f.image, f.unlisted)
+        post.project = f.project
+        var links = (post.links ?? []).map(\.id).filter { !(f.unlink ?? []).contains($0) }
+        links += (f.link ?? []).filter { !links.contains($0) }
+        setLinks(&post, links)
         if takesColors, let accent = f.accent { post.accent = accent }
+    }
+
+    private func setLinks(_ post: inout SitePost, _ ids: [String]) { post.links = ids.map { LinkedEntry(id: $0, slug: $0, title: $0, published: true) } }
+
+    /// Linked from the other side, which is no save of this one.
+    func links(_ id: String, _ ids: [String]) { setLinks(&held[id]!, ids) }
+
+    /// False for a site from before there were projects.
+    var knowsProjects = true
+    func forgetProjects() { knowsProjects = false }
+
+    func projects() throws -> [PostSummary]? {
+        try called("projects") {
+            guard knowsProjects else { return nil }
+            return held.values.filter { $0.project != nil }.sorted { $0.id < $1.id }.map { PostSummary(id: $0.id, slug: $0.slug, title: $0.title, published: $0.published, date: Date(timeIntervalSince1970: 0), editedAt: try! Date($0.editedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)), tags: $0.tags, accent: $0.accent, project: $0.project) }
+        }
     }
 
     func posts(offset: Int, limit: Int) throws -> PostList {
         try called("posts") {
-            let all = held.values.sorted { $0.id < $1.id }.map { PostSummary(id: $0.id, slug: $0.slug, title: $0.title, published: $0.published, unlisted: $0.unlisted, date: Date(timeIntervalSince1970: 0), editedAt: try! Date($0.editedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)), accent: takesColors ? $0.accent : nil) }
+            let all = held.values.filter { $0.project == nil }.sorted { $0.id < $1.id }.map { PostSummary(id: $0.id, slug: $0.slug, title: $0.title, published: $0.published, unlisted: $0.unlisted, date: Date(timeIntervalSince1970: 0), editedAt: try! Date($0.editedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)), accent: takesColors ? $0.accent : nil) }
             return PostList(total: all.count, posts: Array(all.dropFirst(offset).prefix(limit)))
         }
     }
 
-    func post(_ key: String) throws -> SitePost { try called("post") { try found(key) } }
+    func post(_ key: String, isProject: Bool) throws -> SitePost {
+        try called("post") {
+            if isProject, !knowsProjects { throw SiteError.refused(MCPClient.older) }
+            let post = try found(key)
+            // A post and a project may have the same address.
+            guard held[key] == nil, (post.project != nil) != isProject else { return post }
+            guard let other = held.values.first(where: { $0.slug == key && ($0.project != nil) == isProject }) else { throw SiteError.refused("No \(isProject ? "project" : "post") has the slug or id \"\(key)\"") }
+            return other
+        }
+    }
 
     func create(_ f: PostFields) throws -> SitePost {
         try called("create") {
-            var post = SitePost(id: "pst_\(held.count + 1)", slug: "", title: "", content: "")
+            var post = SitePost(id: "\(f.project == nil ? "pst" : "prj")_\(held.count + 1)", slug: "", title: "", content: "")
             try fill(&post, f)
             held[post.id] = stamp(post, "create")
             return held[post.id]!
@@ -128,7 +157,7 @@ actor FakeSite: SiteAPI {
             let now = try found(id)
             guard let all = history[now.id], all.indices.contains(number - 1) else { throw SiteError.refused("no version \(number)") }
             let old = all[number - 1].post
-            return Revision(revision: number, title: old.title, slug: old.slug, content: old.content, summary: old.summary, tags: old.tags, image: old.image, unlisted: old.unlisted, accent: old.accent, restore: .init(expectedUpdatedAt: now.updatedAt, changes: old.saysTheSame(as: now) ? [] : ["content"]))
+            return Revision(revision: number, title: old.title, slug: old.slug, content: old.content, summary: old.summary, tags: old.tags, image: old.image, unlisted: old.unlisted, accent: old.accent, restore: .init(expectedUpdatedAt: now.updatedAt, changes: old.saysTheSame(as: now) ? [] : ["content"]), project: old.project)
         }
     }
 
@@ -308,7 +337,7 @@ actor FakeSite: SiteAPI {
         let again = try self.library()
         await again.refresh()
         #expect(await site.all.isEmpty)
-        #expect(await Set(site.said()) == ["posts", "widgets"])
+        #expect(await Set(site.said()) == ["posts", "projects", "widgets"])
         #expect(again.records[id]?.document.plainText == "Words.")
 
         try await again.save(id)

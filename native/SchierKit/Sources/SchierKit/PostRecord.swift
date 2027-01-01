@@ -53,7 +53,17 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
 
     /// Nothing written, nothing on the site and nothing to go back to: not
     /// worth keeping.
-    public var isBlank: Bool { document.isEmpty && link == nil && snapped == nil }
+    public var isBlank: Bool { !isWritten && link == nil && snapped == nil }
+
+    public var isProject: Bool { details.project != nil }
+
+    /// Whether there is anything in it. A project may be begun with when it
+    /// was made, or its photo.
+    var isWritten: Bool {
+        if !document.isEmpty { return true }
+        guard let project = details.project else { return false }
+        return project != ProjectFacts() || details.image != nil || !details.tags.isEmpty || !details.summary.isEmpty
+    }
 
     /// Where the site keeps [media], once it does.
     public func path(_ media: MediaBlock) -> String? {
@@ -73,8 +83,34 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
             tags: details.tags,
             image: details.image.flatMap { path(MediaBlock(kind: .image, asset: $0.asset, path: $0.path)) } ?? "",
             unlisted: details.unlisted,
-            accent: accentToSave
+            accent: accentToSave,
+            project: details.project?.tidied,
+            link: changed(links, from: sitesLinks),
+            unlink: changed(sitesLinks, from: links)
         )
+    }
+
+    /// The projects it is about, or the posts about it, by the site's ids: as
+    /// chosen here, else as the site has them.
+    public var links: [String] { details.links ?? sitesLinks }
+
+    private var sitesLinks: [String] { (link?.post.links ?? []).map(\.id) }
+
+    /// The site has it as [post] now. Links are made from the other side too,
+    /// without a word of it here, so what was changed in them here is made to
+    /// what they are now, and only that.
+    mutating func take(_ post: SitePost) {
+        if let mine = details.links, let now = post.links?.map(\.id) {
+            let was = sitesLinks
+            let new = now.filter { mine.contains($0) || !was.contains($0) } + mine.filter { !was.contains($0) && !now.contains($0) }
+            details.links = new == now ? nil : new
+        }
+        link?.post = post
+    }
+
+    private func changed(_ these: [String], from those: [String]) -> [String]? {
+        let new = these.filter { !those.contains($0) }
+        return new.isEmpty ? nil : new
     }
 
     /// The color its page is drawn in: the one chosen here, else the site's
@@ -112,7 +148,7 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
 
     /// Whether there is something here the site does not have.
     public var isChanged: Bool {
-        guard let link else { return !document.isEmpty }
+        guard let link else { return isWritten }
         return fields != link.sent
     }
 
@@ -158,17 +194,26 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
 
 /// What is said about a post, apart from the post.
 public struct PostDetails: Codable, Hashable, Sendable {
-    /// Its address, /blog/{slug}; empty to make one from the title.
+    /// Its address, /blog/{slug} or /projects/{slug}; empty to make one from
+    /// the title.
     public var slug: String
     public var summary: String
+    /// A project's categories.
     public var tags: [String]
-    /// The picture on its social card.
+    /// The featured picture: small beside it in lists, and on its social
+    /// card. Often one of the text's, and the same file then.
     public var image: Cover?
     /// Out, but only for whoever has the link.
     public var unlisted: Bool
     /// The color chosen for its page (Accent), empty for the site's own. Nil
     /// says nothing of it, as what was kept before there were colors does.
     public var accent: String?
+    /// What only a project says. Nil for a post, as all that was kept before
+    /// there were projects is.
+    public var project: ProjectFacts?
+    /// What it is linked to, by the site's ids, once that is changed here.
+    /// Nil says nothing of it, and then it is as the site has it.
+    public var links: [String]?
 
     public struct Cover: Codable, Hashable, Sendable {
         public var asset: UUID?
@@ -179,7 +224,8 @@ public struct PostDetails: Codable, Hashable, Sendable {
         }
     }
 
-    public init(slug: String = "", summary: String = "", tags: [String] = [], image: Cover? = nil, unlisted: Bool = false, accent: String? = nil) {
+    public init(slug: String = "", summary: String = "", tags: [String] = [], image: Cover? = nil, unlisted: Bool = false, accent: String? = nil, project: ProjectFacts? = nil) {
+        self.project = project
         self.slug = slug
         self.summary = summary
         self.tags = tags
@@ -188,10 +234,12 @@ public struct PostDetails: Codable, Hashable, Sendable {
         self.accent = accent
     }
 
-    /// Tags typed with commas between them, as the site saves them.
-    public static func tags(from text: String) -> [String] {
-        text.split(whereSeparator: { $0 == "," || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            .reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+    /// Tags typed with commas between them, as the site saves them: in lower
+    /// case, or a project's categories each with a capital.
+    public static func tags(from text: String, areCategories: Bool = false) -> [String] {
+        text.split(whereSeparator: { $0 == "," || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { areCategories ? $0.prefix(1).uppercased() + $0.dropFirst() : $0.lowercased() }
+            .reduce(into: []) { all, tag in if !tag.isEmpty, !all.contains(where: { $0.lowercased() == tag.lowercased() }) { all.append(tag) } }
     }
 }
 

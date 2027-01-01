@@ -184,6 +184,18 @@ try {
       }
       return {}
     },
+    // And a project (/project?slug=...), with the posts about it and how many
+    // files the site has been sent.
+    '/project': async (asked) =>
+      (
+        await s.rows(
+          `SELECT title, content, image, categories, started, ongoing, status, revenue, published,
+                  ARRAY(SELECT b.slug FROM project_posts l JOIN blog_posts b ON b.id = l.post_id WHERE l.project_id = p.id ORDER BY 1) AS posts,
+                  (SELECT count(*)::int FROM media) AS files, (SELECT count(*)::int FROM blog_posts) AS blog
+             FROM projects p WHERE slug = $1`,
+          [asked.get('slug')],
+        )
+      )[0],
   }
   createServer((request, response) => {
     const asked = new URL(request.url, 'http://localhost')

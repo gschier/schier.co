@@ -18,7 +18,7 @@ struct RootView: View {
                 case .site(let summary): ReaderScreen(model: model, summary: summary).id(summary.id)
                 default:
                     Color(Look.paper).ignoresSafeArea()
-                        .overlay { Button("New Post", systemImage: "square.and.pencil") { model.compose() }.buttonStyle(.borderless).foregroundStyle(.secondary) }
+                        .overlay { Button(model.isShowingProjects ? "New Project" : "New Post", systemImage: "square.and.pencil") { model.compose() }.buttonStyle(.borderless).foregroundStyle(.secondary) }
                 }
             }
         }
@@ -36,6 +36,9 @@ private struct Entry: Identifiable, Hashable {
     var isUnlisted: Bool
     var standing: PostRecord.Standing
     var tags: [String]
+    /// What only a project says, for when it was made, which is what it is
+    /// listed by.
+    var project: ProjectFacts?
     var id: AppModel.Destination { destination }
 
     init(_ record: PostRecord) {
@@ -47,6 +50,7 @@ private struct Entry: Identifiable, Hashable {
         isUnlisted = record.details.unlisted
         standing = record.standing
         tags = record.details.tags
+        project = record.details.project
     }
 
     init(_ summary: PostSummary) {
@@ -58,6 +62,14 @@ private struct Entry: Identifiable, Hashable {
         isUnlisted = summary.unlisted
         standing = summary.published ? .published : .saved
         tags = summary.tags
+        project = summary.project
+    }
+
+    /// The newest first: a post by its date, and a project by when it was
+    /// made, those of no known date last.
+    static func isBefore(_ a: Entry, _ b: Entry) -> Bool {
+        if let made = a.project, let other = b.project, made.started != other.started { return made.isNewer(than: other) }
+        return a.date > b.date
     }
 
     func matches(_ words: [String], _ text: String) -> Bool {
@@ -77,7 +89,7 @@ struct LibraryView: View {
 
     private var entries: (drafts: [Entry], published: [Entry]) {
         let words = search.split(separator: " ").map(String.init)
-        let here = library.records.values.filter { !$0.isBlank && $0.shelved != true }
+        let here = library.records.values.filter { !$0.isBlank && $0.shelved != true && $0.isProject == model.isShowingProjects }
         let linked = Set(here.compactMap { $0.link?.post.id })
         let published = Dictionary(library.remote.map { ($0.id, $0.date) }, uniquingKeysWith: { a, _ in a })
         var all = here.map { record in
@@ -86,18 +98,28 @@ struct LibraryView: View {
             if record.isPublished, let date = record.link.flatMap({ published[$0.post.id] }) { entry.date = date }
             return (entry, record.document.plainText)
         }
-        all += library.remote.filter { !linked.contains($0.id) }.map { (Entry($0), $0.summary) }
-        let found = all.filter { words.isEmpty || $0.0.matches(words, $0.1) }.map(\.0).sorted { $0.date > $1.date }
+        all += library.remote.filter { !linked.contains($0.id) && ($0.project != nil) == model.isShowingProjects }.map { (Entry($0), $0.summary) }
+        let found = all.filter { words.isEmpty || $0.0.matches(words, $0.1) }.map(\.0).sorted(by: Entry.isBefore)
         return (found.filter { !$0.isPublished }, found.filter(\.isPublished))
     }
 
     var body: some View {
         let entries = entries
         List(selection: $model.open) {
+            Picker("Show", selection: $model.isShowingProjects) {
+                Text("Posts").tag(false)
+                Text("Projects").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .accessibilityIdentifier("library.kind")
             if let problem = library.diskProblem { Notice(symbol: "externaldrive.badge.exclamationmark", text: problem) }
             if library.needsSignIn {
                 Button { Task { await model.signIn() } } label: { Notice(symbol: "person.crop.circle.badge.exclamationmark", text: "Sign in again to save to the site. Everything here is kept.") }
             }
+            if model.isShowingProjects, !library.hasProjects { Notice(symbol: "clock.badge.exclamationmark", text: "The site is older than this app and has no projects yet. What you write is kept here.") }
             if !entries.drafts.isEmpty {
                 Section("Drafts") { ForEach(entries.drafts) { row($0) } }
             }
@@ -109,7 +131,7 @@ struct LibraryView: View {
         .overlay { empty(entries.drafts.isEmpty && entries.published.isEmpty) }
         .scrollContentBackground(.hidden)
         .background(Color(Look.paper))
-        .navigationTitle("Posts")
+        .navigationTitle(model.isShowingProjects ? "Projects" : "Posts")
         .searchable(text: $search, prompt: "Search")
         .searchToolbarBehavior(.minimize)
         .refreshable { await model.refresh() }
@@ -122,12 +144,12 @@ struct LibraryView: View {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
-                Button("New Post", systemImage: "square.and.pencil") { model.compose() }
+                Button(model.isShowingProjects ? "New Project" : "New Post", systemImage: "square.and.pencil") { model.compose() }
                     .accessibilityIdentifier("compose")
             }
         }
         .sheet(isPresented: $isShowingAccount) { AccountView(model: model) }
-        .confirmationDialog(deleting.map { $0.title.isEmpty ? "Delete this post?" : "Delete “\($0.title)”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { entry in
+        .confirmationDialog(deleting.map { $0.title.isEmpty ? "Delete this?" : "Delete “\($0.title)”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { entry in
             if case .editor(let id) = entry.destination, let record = library.records[id] {
                 if record.link == nil {
                     Button("Delete", role: .destructive) { remove(id) }
@@ -166,9 +188,9 @@ struct LibraryView: View {
             ContentUnavailableView.search(text: search)
         } else if isEmpty {
             VStack(spacing: 14) {
-                Text("Nothing written yet").font(.title3.weight(.semibold))
-                Text("Start a post with or without a connection.\nSign in when you want it on the site.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("New Post") { model.compose() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.top, 6)
+                Text(model.isShowingProjects ? "Nothing made yet" : "Nothing written yet").font(.title3.weight(.semibold))
+                Text("Start a \(model.isShowingProjects ? "project" : "post") with or without a connection.\nSign in when you want it on the site.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button(model.isShowingProjects ? "New Project" : "New Post") { model.compose() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.top, 6)
             }
             .padding(32)
         }
@@ -206,7 +228,8 @@ private struct EntryRow: View {
     }
 
     private var date: String {
-        Calendar.current.isDateInToday(entry.date)
+        if let project = entry.project { return project.label.isEmpty ? "Date unknown" : project.label }
+        return Calendar.current.isDateInToday(entry.date)
             ? entry.date.formatted(date: .omitted, time: .shortened)
             : entry.date.formatted(.dateTime.day().month(.abbreviated).year(Calendar.current.isDate(entry.date, equalTo: .now, toGranularity: .year) ? .omitted : .defaultDigits))
     }

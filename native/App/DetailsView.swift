@@ -23,6 +23,8 @@ struct DetailsView: View {
     private var library: Library { model.library }
     private var record: PostRecord { library.records[id] ?? PostRecord() }
     private var host: String { library.site.host() ?? "the site" }
+    private var isProject: Bool { record.isProject }
+    private var noun: String { isProject ? "project" : "post" }
 
     private func detail<T>(_ path: WritableKeyPath<PostDetails, T>) -> Binding<T> {
         Binding(get: { record.details[keyPath: path] }, set: { new in library.edit(id) { $0.details[keyPath: path] = new } })
@@ -53,39 +55,46 @@ struct DetailsView: View {
                             .disabled(record.isPublished)
                             .accessibilityIdentifier("details.slug")
                     }
-                    LabeledContent("Tags") {
-                        TextField("Tags", text: $tags, prompt: Text("None"))
-                            .multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .onChange(of: tags) { let new = PostDetails.tags(from: tags); library.edit(id) { $0.details.tags = new } }
+                    LabeledContent(isProject ? "Categories" : "Tags") {
+                        TextField(isProject ? "Categories" : "Tags", text: $tags, prompt: Text("None"))
+                            .multilineTextAlignment(.trailing).textInputAutocapitalization(isProject ? .words : .never).autocorrectionDisabled()
+                            .onChange(of: tags) { let new = PostDetails.tags(from: tags, areCategories: isProject); library.edit(id) { $0.details.tags = new } }
                             .accessibilityIdentifier("details.tags")
                     }
-                    TextField("Summary", text: detail(\.summary), prompt: Text("Summary, or the post’s opening"), axis: .vertical).lineLimit(2...6)
+                    TextField("Summary", text: detail(\.summary), prompt: Text("Summary, or its opening"), axis: .vertical).lineLimit(2...6)
                         .accessibilityIdentifier("details.summary")
-                    if record.details.image != nil {
-                        LabeledContent("Social card") { Button("Remove Picture") { library.edit(id) { $0.details.image = nil } } }
-                    }
+                    LinksRow(library: library, id: id)
                     AccentRow(accent: record.accent ?? "") { accent in library.edit(id) { $0.details.accent = accent } }
                 } header: {
                     Text("Details")
                 } footer: {
-                    Text(record.isPublished ? "A published post keeps its address, since links point at it." : "\(host)/blog/\(record.details.slug.isEmpty ? record.link?.post.slug ?? record.wantedSlug : Slug.make(record.details.slug))")
+                    Text(record.isPublished ? "A published \(noun) keeps its address, since links point at it." : "\(host)/\(isProject ? "projects" : "blog")/\(record.details.slug.isEmpty ? record.link?.post.slug ?? record.wantedSlug : Slug.make(record.details.slug))")
                 }
 
-                Section {
-                    Picker("Who can find it", selection: Binding(get: { record.details.unlisted }, set: setUnlisted)) {
-                        Text("Everyone").tag(false)
-                        Text("Only with the link").tag(true)
+                if isProject { ProjectSections(library: library, id: id) }
+                FeaturedSection(library: library, id: id)
+
+                // A project is on the timeline once it is published, and is
+                // never emailed.
+                if !isProject {
+                    Section {
+                        Picker("Who can find it", selection: Binding(get: { record.details.unlisted }, set: setUnlisted)) {
+                            Text("Everyone").tag(false)
+                            Text("Only with the link").tag(true)
+                        }
+                    } footer: {
+                        Text(record.details.unlisted ? "Left out of the blog’s lists, search and feed." : "In the blog’s lists, search and feed once it is published.")
                     }
-                } footer: {
-                    Text(record.details.unlisted ? "Left out of the blog’s lists, search and feed." : "In the blog’s lists, search and feed once it is published.")
                 }
 
                 if record.isPublished {
-                    Section {
-                        NavigationLink("Send to the Newsletter") { NewsletterView(library: library, id: id) }
-                            .accessibilityIdentifier("newsletter")
-                    } footer: { Text("Publishing does not email anyone. This does.") }
-                    Section { Button("Unpublish", role: .destructive) { asking = .unpublish }.disabled(isWorking) }
+                    if !isProject {
+                        Section {
+                            NavigationLink("Send to the Newsletter") { NewsletterView(library: library, id: id) }
+                                .accessibilityIdentifier("newsletter")
+                        } footer: { Text("Publishing does not email anyone. This does.") }
+                    }
+                    Section { Button("Unpublish", role: .destructive) { asking = .unpublish }.disabled(isWorking).accessibilityIdentifier("unpublish") }
                 }
             }
             .navigationTitle(record.isPublished ? "Published" : "Draft")
@@ -94,16 +103,17 @@ struct DetailsView: View {
             .confirmationDialog(question, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { ask in
                 switch ask {
                 case .publish: Button("Publish") { work { try await library.publish(id) } }
-                case .update: Button("Update the Post") { work { try await library.showChanges(id) } }
+                case .update: Button("Update the \(noun.capitalized)") { work { try await library.showChanges(id) } }
                 case .unpublish: Button("Unpublish", role: .destructive) { work { try await library.unpublish(id) } }
                 case .replace: Button("Save Mine Over It", role: .destructive) { work { try await library.replaceSites(id) } }
                 }
             } message: { ask in
                 switch ask {
+                case .publish where isProject: Text("Everyone can see it, among the things you’ve made. It is not a blog post, and nobody is emailed.")
                 case .publish: Text((record.details.unlisted ? "Anyone with the link can read it. " : "Everyone can read it, and it goes in the blog’s feed. ") + videoNote + "Nobody is emailed.")
                 case .update: Text("Readers see your changes at once. " + videoNote)
                 case .unpublish: Text("It leaves the site and becomes a draft again.")
-                case .replace: Text((record.isPublished ? "Readers see yours at once. " : "") + "The other one stays in the post’s versions.")
+                case .replace: Text((record.isPublished ? "Readers see yours at once. " : "") + "The other one stays in its versions.")
                 }
             }
         }
@@ -132,10 +142,10 @@ struct DetailsView: View {
                 Button(library.access == nil ? "Sign In to Publish" : "Sign In Again") { Task { await model.signIn() } }.disabled(model.isSigningIn)
             } else if record.isPublished {
                 if record.standing == .edited {
-                    Button { asking = .update } label: { working("Update the Post") }.disabled(isWorking).accessibilityIdentifier("update")
+                    Button { asking = .update } label: { working("Update the \(noun.capitalized)") }.disabled(isWorking).accessibilityIdentifier("update")
                 }
-                if let slug = record.link?.post.slug {
-                    Button("Open on the Site") { openURL(library.site.appending(path: "blog/\(slug)")) }
+                if let page = record.link?.post.page {
+                    Button("Open on the Site") { openURL(library.site.appending(path: page)) }
                 }
             } else {
                 if record.isUnsaved, record.conflict == nil {
@@ -194,7 +204,7 @@ struct DetailsView: View {
     }
 }
 
-/// The post's accent color: the system's picker, what the site makes of the
+/// The page's accent color: the system's picker, what the site makes of the
 /// color in light and in dark, and the way back to the site's own.
 private struct AccentRow: View {
     let accent: String
@@ -252,7 +262,7 @@ private struct ConflictSection: View {
         Section {
             switch conflict {
             case .changed(let post):
-                Label("This post was saved from another device or the web since you last had it here. Nothing is saved until you choose.", systemImage: "exclamationmark.arrow.triangle.2.circlepath").font(.subheadline)
+                Label("This was saved from another device or the web since you last had it here. Nothing is saved until you choose.", systemImage: "exclamationmark.arrow.triangle.2.circlepath").font(.subheadline)
                 NavigationLink("Compare the Two") {
                     ComparePage(model: model, title: "Theirs and Yours", from: post, to: model.library.records[id], removed: "On the site", added: "Yours, here")
                 }
@@ -269,10 +279,10 @@ private struct ConflictSection: View {
                                 }
                             } catch { problem = error.localizedDescription }
                         }
-                    } message: { Text("Yours is kept on this device, in the post’s versions.") }
+                    } message: { Text("Yours is kept on this device, in its versions.") }
                 Button("Save Mine Over It…", role: .destructive, action: replace)
             case .deleted:
-                Label("This post was deleted from the site. It is still here.", systemImage: "trash.slash").font(.subheadline)
+                Label("This was deleted from the site. It is still here.", systemImage: "trash.slash").font(.subheadline)
                 Button("Keep It as a New Draft") { model.library.keepBoth(id) }
             }
             if let problem { Text(problem).foregroundStyle(.orange) }

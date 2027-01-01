@@ -52,6 +52,42 @@ UPDATE oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL;  -- every a
 `MCP_OAUTH=disable` turns OAuth off, and every app's access with it;
 emptying `MCP_TOKEN` turns that token off. With both, `/mcp` is off.
 
+## Adding something you made
+
+Things I've Made, at `/projects`, is kept under `/admin/projects`, in the app,
+or over the MCP. Over the MCP it is enough to say what it is and where its
+photos are:
+
+> Add the cutting board I made in December 2022 to my projects. Photos are in
+> `~/Desktop/board`, use `finished.jpg` as the main one. It's woodworking, and
+> it goes with my ATV cutting board post. Keep it a draft.
+
+which is, for the agent:
+
+```
+list_projects   { query: "cutting board" }                     not there yet
+create_project  { title: "ATV cutting board", started: "2022-12",
+                  categories: ["Woodworking"], content: "A short intro." }
+upload_image    { fileName: "finished.jpg", project: "atv-cutting-board" }
+curl -T finished.jpg '<uploadUrl>'                             gives its path
+                                                               and so for each
+update_project  { project: "atv-cutting-board",
+                  image: "/media/images/a/1.jpg",              the same photo
+                  linkPosts: ["atv-cutting-board"],
+                  content: "A short intro.
+                            ![The finished board](/media/images/a/1.jpg)
+                            A couple of paragraphs.
+                            ```gallery
+                            ![Gluing up](/media/images/a/2.jpg)
+                            ![The wheels](/media/images/a/3.jpg)
+                            ```" }
+```
+
+(with a blank line between each part of the content). `started` is a year, a
+month or a day, whichever is known, and left out when none is. Only the title
+is needed. It stays a draft until `publish_project`, which asks first, and
+never goes in the blog, its feed or the newsletter.
+
 ## Checks
 
 The iPhone app for writing posts is in `native/`, with a README of its own.

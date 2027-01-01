@@ -21,9 +21,9 @@ struct PostPage: View {
                 } else if html == nil { ProgressView() }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .task(id: [post.content, post.accent ?? "", "\(scheme)"]) {
+            .task(id: [post.asDrawn.content, post.accent ?? "", "\(scheme)"]) {
                 do {
-                    let body = try await model.library.rendered(post)
+                    let body = try await model.library.rendered(post.asDrawn)
                     html = PreviewPage.html(title: post.title, body: body, stylesheets: await SiteLook.stylesheets(model.library), isDark: scheme == .dark, accent: post.accent ?? "")
                     problem = nil
                 } catch { if html == nil { problem = error.localizedDescription } }
@@ -110,7 +110,7 @@ struct ReaderScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if summary.published { ShareLink(item: model.library.site.appending(path: "blog/\(summary.slug)")) }
+                if summary.published { ShareLink(item: model.library.site.appending(path: summary.page)) }
                 Button("Versions", systemImage: "clock.arrow.circlepath") { isShowingVersions = true }
                     .accessibilityIdentifier("versions")
                 Button("Edit on Web") { openURL(model.library.site.appending(path: "admin/edit/\(summary.id)")) }
@@ -151,7 +151,7 @@ struct PreviewScreen: View {
     private var post: SitePost? {
         guard let record else { return nil }
         let fields = record.fields
-        return SitePost(id: "preview-\(record.id)", slug: record.wantedSlug, title: fields.title, content: fields.content, updatedAt: "\(fields.content.hashValue)", accent: record.accent)
+        return SitePost(id: "preview-\(record.id)", slug: record.wantedSlug, title: fields.title, content: fields.content, summary: fields.summary, tags: fields.tags, image: fields.image, updatedAt: "\(fields.hashValue)", accent: record.accent, project: fields.project)
     }
 
     var body: some View {

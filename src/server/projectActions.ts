@@ -15,6 +15,8 @@ import { checkSlug, lineEndings, PostActionError, SAVING, slugify, toAccent, toD
 import type { By, RevisionAction, Tx } from '#/server/postHistory'
 import { planProjectRestore, projectProblem, recordProject } from '#/server/projectHistory'
 import { changeLinks, postsOf, type Linked, type LinkChange } from '#/server/projectLinks'
+import { summarize } from '#/server/markdown'
+import { truncateChars } from '#/server/views'
 
 /// The refusal of a save made from a reading of the project that is no
 /// longer how it is, with the project as it is now.
@@ -306,6 +308,11 @@ async function withTray(project: Project, more: string[] = []): Promise<Project>
 /// entries come before them.
 export const byMade = (a: Project, b: Project) => compareMade(a, b) || a.position - b.position || b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : 1)
 
+/// What is said of a project where it is listed: its summary, else its first
+/// words, past any photo it starts with.
+export const about = ({ summary, content }: Pick<Project, 'summary' | 'content'>) =>
+  truncateChars(summary || summarize(content.replace(/^(?:\s*!\[(?:[^\]\\]|\\.)*\]\([^)]*\)[ \t]*(?:\n|$))+/, '').trimStart()), 340)
+
 /// A project as the admin reads it: all of it, when it was made in words,
 /// and its posts.
 export type ProjectReading = Omit<Project, 'position'> & { made: string; posts: Linked[] }
@@ -344,7 +351,7 @@ export async function listProjects(options: ProjectListOptions = {}): Promise<{ 
     projects: await Promise.all(
       page.map(async (project) => {
         const { content: _, ...rest } = await readProject(project)
-        return rest
+        return { ...rest, summary: about(project) }
       }),
     ),
   }
