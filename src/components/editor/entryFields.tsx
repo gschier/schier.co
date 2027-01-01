@@ -55,7 +55,7 @@ export function LinksField({ label, hint, all, links, onChange }: { label: strin
           const isLinked = links.includes(one.id)
           return (
             <div key={one.id} className="checkbox-buttons__button">
-              <input type="checkbox" id={`link-${one.id}`} name="links" value={one.slug} checked={isLinked} onChange={() => onChange(isLinked ? links.filter((id) => id !== one.id) : [...links, one.id])} />
+              <input type="checkbox" id={`link-${one.id}`} name="links" value={one.slug} checked={isLinked} onChange={() => (setQuery(''), onChange(isLinked ? links.filter((id) => id !== one.id) : [...links, one.id]))} />
               <label htmlFor={`link-${one.id}`}>
                 {one.title || one.slug}
                 {!one.published && ' (draft)'}
@@ -67,6 +67,7 @@ export function LinksField({ label, hint, all, links, onChange }: { label: strin
       {all.length > FEW && (
         <input
           id="i-links"
+          className="editor__new-tag"
           type="search"
           value={query}
           placeholder="Find one by its title"

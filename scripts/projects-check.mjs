@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// Projects in a real browser (BRIEF.md, Things I've made):
+//
+//   nice -n 10 node scripts/projects-check.mjs
+//
+// Makes a scratch database and starts a dev server over it on a free port,
+// with no email. Checks:
+// - A build written in the web editor as one usually is: a short intro, a
+//   main photo, a couple of paragraphs and a gallery. The main photo is
+//   featured by pressing it, with one file stored and the page showing it
+//   once. It is saved as a draft, linked to a post found by name, and
+//   published, and a post links back from its own editor.
+// - What was typed and not saved is offered back, for a project as for a
+//   post, and a post kept before there were links is not.
+// - The timeline, a project, Writing and the home page at 375 and 1280 wide,
+//   light and dark: nothing wider than the window, every title at one left
+//   edge, thumbs square, at the right, 72px on a phone and 96px on a
+//   computer, and text without one using the width.
+//
+// Screenshots go to SHOTS_DIR (default shots/, gitignored). The server, the
+// browser, the database and the files are removed however the run ends.
+
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+import sharp from 'sharp'
+import { devServer, root, scratch, signedIn } from '../test/help.ts'
+
+const out = resolve(root, process.env.SHOTS_DIR || 'shots')
+
+function headlessShell() {
+  if (process.env.PLAYWRIGHT_HEADLESS_SHELL) return process.env.PLAYWRIGHT_HEADLESS_SHELL
+  const cache = join(homedir(), 'Library/Caches/ms-playwright')
+  const builds = readdirSync(cache)
+    .filter((d) => d.startsWith('chromium_headless_shell-'))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+  if (!builds.length) throw new Error(`no headless shell in ${cache}; install one with npx playwright install chromium-headless-shell`)
+  const dir = join(cache, builds[0])
+  return join(dir, readdirSync(dir).find((d) => d.startsWith('chrome-headless-shell-')), 'chrome-headless-shell')
+}
+
+const step = (what) => console.log(`ok  ${what}`)
+const photo = async (name, width, height, background) => ({ name, mimeType: 'image/jpeg', buffer: await sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer() })
+const media = mkdtempSync(join(tmpdir(), 'schier-projects-check-'))
+let database
+let server
+let browser
+try {
+  mkdirSync(out, { recursive: true })
+  database = await scratch('projects_check')
+  const { sessionId } = await signedIn(database)
+  const post = (n, title, image = '') =>
+    database.rows(`INSERT INTO blog_posts (id, slug, title, content, image, published, date) VALUES ($1, $2, $3, 'The story of it, in as many words as it takes to go past the end of a line on any screen there is.', $4, true, now() - make_interval(days => $5))`, [`pst_check0000${n}`, title.toLowerCase().replaceAll(' ', '-'), title, image, n * 30])
+  for (let n = 10; n < 30; n++) await post(n, `Story number ${n}`)
+  await post(1, 'How the shelf went', '/static/images/social/default.png')
+  server = await devServer({ DATABASE_URL: database.url, DIRECT_URL: database.url, RESEND_API_KEY: '', SENTRY_DSN: '', MCP_TOKEN: '', ASSETS_FALLBACK_URL: '', ASSETS_DIR: media })
+  browser = await chromium.launch({ executablePath: headlessShell() })
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  await context.addCookies([{ name: 'sid', value: sessionId, url: server.base }])
+  const page = await context.newPage()
+  page.on('dialog', (d) => void d.accept())
+  const shot = (name, options) => page.screenshot({ path: join(out, `${name}.png`), ...options })
+  const project = async (slug = 'a-shelf') => (await database.rows('SELECT * FROM projects WHERE slug = $1', [slug]))[0]
+  const ready = () => page.locator('.editor__cm .cm-content').waitFor()
+  const saved = () => page.locator('.editor__actions .editor__save', { hasText: 'Saved' }).waitFor()
+  const save = async () => {
+    await page.keyboard.press('ControlOrMeta+s')
+    await saved()
+  }
+  const type = (text) => page.keyboard.type(text)
+
+  // ---------------------------------------------------------------------------
+  // The usual build, in the editor
+
+  await page.goto(`${server.base}/admin/projects`, { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'New project' }).click()
+  await ready()
+  await page.fill('#i-title', 'A shelf')
+  await page.locator('.cm-content').click()
+  await type('A shelf for the hall.\n\n')
+  // From the tray: the main photo by itself, then the rest as a gallery.
+  const openTray = async () => {
+    await page.locator('.editor__upload').click()
+    await page.locator('.tray').waitFor()
+  }
+  const upload = async (files) => {
+    const had = await page.locator('.tray__pick').count()
+    await page.locator('.tray input[type=file]').setInputFiles(files)
+    await page.waitForFunction((n) => document.querySelectorAll('.tray__pick').length === n && !document.querySelector('.tray__item--uploading'), had + files.length)
+  }
+  await openTray()
+  await upload([await photo('main.jpg', 1600, 1200, '#8a5a33')])
+  await page.locator('.tray__pick').first().click()
+  await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent?.includes('/media/images/a/'))
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+End')
+  await type('\n\nIt is made of ash.\n\nThe brackets were the hard part.\n\n')
+  await save()
+  const { id } = await project()
+  assert.match(page.url(), new RegExp(`/admin/edit/${id}$`))
+  await openTray()
+  await upload([await photo('one.jpg', 1000, 1400, '#33628a'), await photo('two.jpg', 1400, 1000, '#4e7a3a')])
+  await page.locator('.tray').getByRole('button', { name: 'Select' }).click()
+  for (const tile of (await page.locator('.tray__pick').all()).slice(1)) await tile.click()
+  await page.locator('.tray').getByRole('button', { name: /gallery/i }).click()
+  await page.locator('.gcard').waitFor()
+  step('a shelf: an intro, a main photo, two paragraphs and a gallery of two')
+
+  await page.locator('.editor__other > summary').click()
+  await page.fill('#i-started', '2024-13')
+  await page.getByText('is not a date').waitFor()
+  await page.fill('#i-started', '2024-03')
+  await page.getByText('Shown as Mar 2024').waitFor()
+  await page.fill('.f-tags .editor__new-tag', 'furniture')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.inputValue('#i-image'), '', 'nothing is featured by itself')
+  const choices = page.locator('.editor__featured button')
+  assert.equal(await choices.count(), 3)
+  await choices.first().click()
+  const main = await page.inputValue('#i-image')
+  assert.match(main, /^\/media\/images\/a\/\d+\.jpg$/)
+  assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
+  await page.fill('#i-links', 'shelf went')
+  await page.getByText('How the shelf went').click()
+  await save()
+  await page.waitForTimeout(900)
+  const shown = () => page.locator(`.editor__preview img[src*="${main.slice('/media'.length)}"]`).count()
+  assert.equal(await shown(), 1, 'the page would show it once')
+  await shot('projects-editor')
+  let row = await project()
+  assert.deepEqual([row.image, row.started, row.categories, row.published], [main, '2024-03', ['Furniture'], false])
+  assert.match(row.content, new RegExp(`^A shelf for the hall\\.\\n\\n!\\[[^\\]]*\\]\\(${main}\\)\\n{2,}It is made of ash\\.\\n\\nThe brackets were the hard part\\.\\n\\n\`\`\`gallery\\n!\\[.*\\n!\\[.*\\n\`\`\``))
+  assert.equal((await database.rows('SELECT 1 FROM media')).length, 3, 'three photos, three files')
+  assert.equal((await database.rows('SELECT 1 FROM project_posts WHERE project_id = $1', [id])).length, 1)
+  step('its main photo featured by pressing it, a date, a category and a post found by name: saved as a draft')
+
+  // Again for none, and back.
+  await choices.first().click()
+  assert.equal(await page.inputValue('#i-image'), '')
+  await choices.first().click()
+  await page.locator('.editor__actions').getByRole('button', { name: 'Publish' }).click()
+  await page.waitForFunction(() => document.querySelector('.editor__actions')?.textContent?.includes('Unpublish'))
+  assert.equal((await project()).published, true)
+  assert.equal((await database.rows('SELECT 1 FROM newsletter_sends')).length, 0)
+  step('published from the editor, with nobody emailed')
+
+  // What was typed is kept, and offered back.
+  await page.fill('#i-title', 'A long shelf')
+  await page.waitForTimeout(300)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Restore' }).click()
+  assert.equal(await page.inputValue('#i-title'), 'A long shelf')
+  await save()
+  assert.equal((await project()).title, 'A long shelf')
+  step('a change not saved was offered back')
+
+  // From the post's side. One kept in the browser before there were links
+  // says nothing of them, so it is not taken for a change.
+  const postId = 'pst_check00001'
+  await page.evaluate((id) => localStorage.setItem(`schierco:editor:${id}`, JSON.stringify({ at: Date.now(), fields: { title: 'How the shelf went', slug: 'how-the-shelf-went', content: 'The story of it, in as many words as it takes to go past the end of a line on any screen there is.', tags: [], image: '/static/images/social/default.png', summary: '', stage: '0', unlisted: false, accent: '' } })), postId)
+  await page.goto(`${server.base}/admin/edit/${postId}`, { waitUntil: 'networkidle' })
+  await ready()
+  assert.equal(await page.locator('.editor__kept').count(), 0)
+  await page.locator('.editor__other > summary').click()
+  const links = page.locator('.f-links input[type=checkbox]')
+  assert.deepEqual(await links.evaluateAll((all) => all.filter((one) => one.checked).map((one) => one.value)), ['a-shelf'])
+  await page.locator('.f-links label', { hasText: 'Insomnia' }).click()
+  await save()
+  assert.deepEqual((await database.rows('SELECT p.slug FROM project_posts l JOIN projects p ON p.id = l.project_id WHERE l.post_id = $1 ORDER BY 1', [postId])).map((r) => r.slug), ['a-shelf', 'insomnia'])
+  step('the post links back, and to another, from its own editor')
+
+  // ---------------------------------------------------------------------------
+  // The pages
+
+  await database.rows(`INSERT INTO projects (id, slug, title, content, started, published) VALUES ('prj_check0000001', 'only-words', 'Only words, and a name long enough to go on to a second line of a phone', 'There is no photo of this one, so what is said of it has the whole width of the list, as far as any line of text goes here.', '2024', true)`)
+  for (const [width, mode, thumb] of [
+    [375, 'light', 72],
+    [375, 'dark', 72],
+    [1280, 'light', 102],
+    [1280, 'dark', 102],
+  ]) {
+    const visitor = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: mode })
+    const reader = await visitor.newPage()
+    for (const [name, path] of Object.entries({ timeline: '/projects', furniture: '/projects?category=furniture', project: '/projects/a-shelf', words: '/projects/only-words', writing: '/blog/page/1', home: '/', post: '/blog/how-the-shelf-went' })) {
+      await reader.goto(server.base + path, { waitUntil: 'networkidle' })
+      const seen = await reader.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect()
+        const lists = [...document.querySelectorAll('.post-list li')]
+        const page = box(document.querySelector('main'))
+        return {
+          wide: document.documentElement.scrollWidth - innerWidth,
+          lefts: [...new Set(lists.map((li) => Math.round(box(li.querySelector('h3')).left - page.left)))],
+          thumbs: lists.flatMap((li) => (li.querySelector('.thumb img') ? [box(li.querySelector('.thumb img'))] : [])).map((b) => [Math.round(b.width), Math.round(b.height), Math.round(page.right - b.right)]),
+          bare: lists.filter((li) => !li.querySelector('.thumb')).map((li) => Math.round(box(li).width - box(li.firstElementChild).width)),
+          looks: [...document.querySelectorAll('.thumb, .thumb img')].every((el) => getComputedStyle(el).boxShadow === 'none' && getComputedStyle(el).borderTopWidth === '0px'),
+        }
+      })
+      assert.ok(seen.wide <= 0, `${name} at ${width} is ${seen.wide}px too wide`)
+      assert.ok(seen.lefts.every((left) => left === 0), `${name}: titles at ${seen.lefts}`)
+      // rem is a sixteenth larger on a laptop (src/styles.css).
+      for (const size of seen.thumbs) assert.deepEqual(size, [thumb, thumb, 0], `${name} at ${width}`)
+      assert.ok(seen.bare.every((gap) => gap === 0), `${name}: text without a thumb is short by ${seen.bare}`)
+      assert.ok(seen.looks)
+      if (['timeline', 'writing', 'home'].includes(name)) assert.ok(seen.thumbs.length, `${name} has a thumb`)
+      await reader.screenshot({ path: join(out, `projects-${name}-${width}-${mode}.png`), fullPage: true })
+    }
+    assert.equal(await reader.locator('.post-projects a').count(), 2)
+    await visitor.close()
+    step(`the pages at ${width}, ${mode}`)
+  }
+
+  // Filters are links, and the large view and gallery are the post page's.
+  const visitor = await browser.newContext({ viewport: { width: 375, height: 800 } })
+  const reader = await visitor.newPage()
+  await reader.goto(`${server.base}/projects`, { waitUntil: 'networkidle' })
+  await reader.locator('.filters').getByRole('link', { name: 'Furniture' }).click()
+  await reader.waitForURL(/category=furniture/)
+  assert.deepEqual(await reader.locator('.post-list h3').allInnerTexts(), ['A long shelf'])
+  await reader.locator('.post-list .thumb').click()
+  await reader.waitForURL(/\/projects\/a-shelf$/)
+  assert.equal(await reader.locator('.gallery__item').count(), 2)
+  await reader.waitForFunction(() => document.querySelector('.blog-post.has-large-view'))
+  await reader.locator('.blog-post img').first().click()
+  await reader.locator('.lightbox').waitFor()
+  await visitor.close()
+  step('a category, then a project by its thumb, its gallery, and its photo large')
+} finally {
+  await browser?.close()
+  server?.stop()
+  await database?.drop()
+  rmSync(media, { recursive: true, force: true })
+}

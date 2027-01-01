@@ -279,7 +279,7 @@ export function MediaTray(props: TrayProps) {
               onLarge={() => large(i)}
             />
           ))}
-          {items && !shown.length && !uploads.length && <p className="tray__none">Nothing here yet. Upload photos and videos to keep them with this post.</p>}
+          {items && !shown.length && !uploads.length && <p className="tray__none">Nothing here yet. Upload photos and videos to keep them here.</p>}
           {!items && !failed && <p className="tray__none">Loading&hellip;</p>}
         </div>
 
