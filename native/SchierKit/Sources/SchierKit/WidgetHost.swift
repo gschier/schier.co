@@ -151,10 +151,10 @@ public enum PreviewPage {
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>\(escaped)</title>
         \(stylesheets.map { "<link rel=\"stylesheet\" href=\"\($0)\">" }.joined(separator: "\n"))
-        <style>html { background: var(--bg) !important; }</style>
+        <style>html { background: var(--bg) !important; } .site-page { min-height: 0; } /* No footer to hold down. */</style>
         </head>
         <body>
-        <main><div class="container blog-post-container"><article class="content blog-post"><header><h1>\(escaped)</h1></header>\(body)</article></div></main>
+        <div class="site-page"><main><div class="blog-post-container"><article class="content blog-post"><header><h1>\(escaped)</h1></header>\(body)</article></div></main></div>
         <script type="module">
         const article = document.querySelector('article')
         article.querySelectorAll('img, video[data-caption]').forEach((media) => {

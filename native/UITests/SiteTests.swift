@@ -206,6 +206,43 @@ final class SiteTests: AppTestCase {
         shot("conflict-both")
     }
 
+    /// A post is set in from the edges as on the site, read or previewed: its
+    /// title, words, photo and caption, and nothing to scroll to sideways.
+    func testAPostKeepsTheSitesMargins() {
+        let wide = "\n\n![A picture wider than any phone](/media/images/a/wide.png)\n\n```sql\nSELECT count(*) FROM a_table_with_a_long_name JOIN another_one_with_a_longer_name USING (id);\n```\n"
+        ask("/edit", ["slug": "counting-things-in-sql", "content": "Counting is harder than it looks.\(wide)"])
+        ask("/edit", ["slug": "a-draft-written-on-the-web", "content": "Started at my desk.\(wide)"])
+        launch()
+        signIn()
+        inList("Counting Things in SQL").tap()
+        checkMargins("Counting Things in SQL", "Counting is harder than it looks.")
+        shot("margins-reader")
+        back()
+        inList("A Draft Written on the Web").tap()
+        XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout: 20))
+        app.buttons["preview"].tap()
+        checkMargins("A Draft Written on the Web", "Started at my desk.")
+        shot("margins-preview")
+        app.buttons["preview.done"].tap()
+    }
+
+    private func checkMargins(_ title: String, _ words: String) {
+        let web = app.webViews.firstMatch
+        let photo = web.images["A picture wider than any phone"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20))
+        // src/styles.css, .site-page: 2.5rem less than the page, 46rem at most.
+        let page = web.frame, width = min(page.width - 40, 46 * 16), left = page.midX - width / 2
+        XCTAssertTrue(photo.wait(for: \.frame.width, toEqual: width, timeout: 10), "the photo fills the column: \(photo.frame) in \(page)")
+        XCTAssertEqual(photo.frame.minX, left, accuracy: 1)
+        for text in [title, words, "A picture wider than any phone"] {
+            let frame = web.staticTexts[text].firstMatch.frame
+            XCTAssertEqual(frame.minX, left, accuracy: 2, text)
+            XCTAssertLessThanOrEqual(frame.maxX, left + width + 1, text)
+        }
+        photo.swipeLeft()
+        XCTAssertEqual(photo.frame.minX, left, accuracy: 1, "the page does not move sideways")
+    }
+
     func testReadingWhatTheAppDoesNotEdit() {
         launch()
         signIn()

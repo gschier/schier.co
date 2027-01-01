@@ -49,6 +49,10 @@ function publish(name, version, body) {
   writeFileSync(join(media, '.meta', `${key}.json`), JSON.stringify({ contentType: 'text/javascript; charset=utf-8' }))
 }
 
+// A picture wider than a phone, for a test to put in a post.
+mkdirSync(join(media, 'images/a'), { recursive: true })
+cpSync(join(root, 'public/static/images/social/default.png'), join(media, 'images/a/wide.png'))
+
 // hello@1, the published one.
 const hello = join(root, 'widgets/hello')
 if (!existsSync(join(hello, 'dist/index.js'))) {

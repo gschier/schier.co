@@ -354,6 +354,18 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         #expect(palette.matches(of: /--[a-z]+: [^;]+;/).map { String($0.0) }.joined(separator: " ") == Palette.site.css)
     }
 
+    /// A post's page is in the boxes the site puts it in, which are what the
+    /// stylesheet gives margins and a width.
+    @Test func framesAPostAsTheSiteDoes() throws {
+        let src = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../src")
+        func read(_ path: String) throws -> String { try String(contentsOf: src.appending(path: path), encoding: .utf8) }
+        let frame = try #require(read("components/site.tsx").firstMatch(of: /<div className="([^"]+)">\s*<Header \/>\s*<main>\{children\}<\/main>/)).1
+        let post = try #require(read("routes/blog/$slug.tsx").firstMatch(of: /<Site>\s*<div className="([^"]+)">\s*<Article \/>/)).1
+        #expect(try read("styles.css").contains("\n.\(frame) {\n  width: min("))
+        let page = PreviewPage.html(title: "T", body: "<p>x</p>", stylesheets: [], isDark: false)
+        #expect(page.contains(#"<body>\#n<div class="\#(frame)"><main><div class="\#(post)"><article class="content blog-post">"#))
+    }
+
     @Test func findsTheSitesStylesheets() {
         let page = #"<head><link rel="stylesheet" href="/assets/a-1.css" data-x/><link rel="icon" href="/i.png"><link href="/b.css" rel="stylesheet"><link rel="stylesheet" href="https://elsewhere.example/x.css">"#
         #expect(PreviewPage.stylesheets(in: page) == ["/assets/a-1.css", "/b.css"])
