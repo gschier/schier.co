@@ -21,7 +21,7 @@ function Home() {
     <Site>
       <div className="content">
         <p>
-          Hey, I'm Greg! 👋 I'm a software dev in Canada 🇨🇦 building the <a href="https://yaak.app">Yaak API Client</a>, a delightful tool for interacting with network APIs.
+          I've spent over 15 years making a living building software like <a href="https://yaak.app">Yaak</a>. Now I'm taking a chance on doing the same in my workshop, building keyboards, truck campers, and whatever else comes to mind.
         </p>
       </div>
       <PostList posts={posts} heading="Blog Posts 👇🏼">
