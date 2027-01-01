@@ -65,6 +65,7 @@ import { articleInner } from '#/lib/html'
 import { galleryFence, itemLine } from '#/lib/gallery'
 import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
 import { paletteOf, RUST, type Palette } from '#/lib/palette'
+import { postPhotos } from '#/lib/postPhotos'
 import { compare, type Said } from '#/lib/versions'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
@@ -573,6 +574,8 @@ export function Editor({ data }: { data: EditorData }) {
     if (running.current || page.querySelector('div.widget')) (running.current ??= new Widgets({ admin: true })).sync(page)
     // A heading typed before the preview had drawn it is gone to now.
     if (unaligned.current) showHeading(false)
+    // Its galleries and photos do what they do on the page.
+    return postPhotos(page)
   }, [articleHtml])
   useEffect(() => () => running.current?.destroy(), [])
 

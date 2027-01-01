@@ -3,16 +3,20 @@ import SwiftUI
 import WebKit
 
 /// A post as the site shows it, in the site's own styles. The web view has
-/// no cookies and no token: everything it loads is public.
+/// no cookies and no token: everything it loads is public, but for a draft's
+/// own [files] that are only on this device.
 struct PostPage: View {
     let model: AppModel
     let post: SitePost
+    var files: PreviewFiles?
     @State private var html: String?
     @State private var problem: String?
+    /// A photo is open over the page, and has the whole screen.
+    @State private var isCovered = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SitePage(html: html, site: model.library.site)
+        SitePage(html: html, site: model.library.site, files: files, isCovered: $isCovered)
             .ignoresSafeArea()
             .background(Color(Look.sitePaper(post.accent)))
             .overlay {
@@ -21,10 +25,13 @@ struct PostPage: View {
                 } else if html == nil { ProgressView() }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarVisibility(isCovered ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(isCovered)
             .task(id: [post.content, post.accent ?? "", "\(scheme)"]) {
                 do {
                     let body = try await model.library.rendered(post)
-                    html = PreviewPage.html(title: post.title, body: body, stylesheets: await SiteLook.stylesheets(model.library), isDark: scheme == .dark, accent: post.accent ?? "")
+                    html = PreviewPage.html(title: post.title, body: body, stylesheets: await SiteLook.stylesheets(model.library), isDark: scheme == .dark, accent: post.accent ?? "", files: files?.files ?? [:])
+                    isCovered = false
                     problem = nil
                 } catch { if html == nil { problem = error.localizedDescription } }
             }
@@ -53,11 +60,15 @@ private enum SiteLook {
 private struct SitePage: UIViewRepresentable {
     let html: String?
     let site: URL
+    let files: PreviewFiles?
+    @Binding var isCovered: Bool
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
+        if let files { configuration.setURLSchemeHandler(files, forURLScheme: PreviewFiles.scheme) }
+        configuration.userContentController.add(context.coordinator, name: "page")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -69,7 +80,12 @@ private struct SitePage: UIViewRepresentable {
         return view
     }
 
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.covered = { isCovered = $0 }
         guard let html, html != context.coordinator.shown else { return }
         context.coordinator.shown = html
         view.loadHTMLString(html, baseURL: site)
@@ -77,8 +93,16 @@ private struct SitePage: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var shown: String?
+        var covered: (Bool) -> Void = { _ in }
+
+        /// The page says when a photo is opened over it, and when it closes
+        /// (src/lib/appPage.ts).
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.frameInfo.isMainFrame, let isCovered = (message.body as? [String: Any])?["isCovered"] as? Bool { covered(isCovered) }
+        }
+
         /// A link opens in the browser, not over the post.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard action.navigationType == .linkActivated, let url = action.request.url else { return .allow }
@@ -143,16 +167,17 @@ struct ReaderScreen: View {
 struct PreviewScreen: View {
     let model: AppModel
     let id: UUID
+    /// Its photos and videos not on the site yet, for as long as this is open.
+    @State private var files: PreviewFiles
     @Environment(\.dismiss) private var dismiss
 
-    private var record: PostRecord? { model.library.records[id] }
-
-    /// What the site would be given, whether or not it has been yet.
-    private var post: SitePost? {
-        guard let record else { return nil }
-        let fields = record.fields
-        return SitePost(id: "preview-\(record.id)", slug: record.wantedSlug, title: fields.title, content: fields.content, updatedAt: "\(fields.content.hashValue)", accent: record.accent)
+    init(model: AppModel, id: UUID) {
+        self.model = model
+        self.id = id
+        _files = State(initialValue: PreviewFiles(store: model.library.store))
     }
+
+    private var record: PostRecord? { model.library.records[id] }
 
     var body: some View {
         NavigationStack {
@@ -163,13 +188,7 @@ struct PreviewScreen: View {
                     } description: { Text("The site itself draws the preview, so it is just what readers get.") } actions: {
                         Button("Sign In") { Task { await model.signIn() } }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                     }
-                } else if let post { PostPage(model: model, post: post) }
-            }
-            .safeAreaInset(edge: .top) {
-                if let waiting = record?.waiting, !waiting.isEmpty, model.library.isSignedIn {
-                    Text(waiting.count == 1 ? "One photo or video is uploaded when you save, and is not shown yet." : "\(waiting.count) photos and videos are uploaded when you save, and are not shown yet.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(10)
-                }
+                } else if let record { PostPage(model: model, post: files.post(record), files: files) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(Look.sitePaper(record?.accent)))

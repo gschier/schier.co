@@ -165,10 +165,12 @@ try {
   // For the UI tests, on the next port: someone else at the web editor, for
   // when a post changes in two places (/edit?slug=...&content=...&accent=...,
   // either left out to leave it); what the site has, past the app
-  // (/post?slug=...); and the site going away and coming back (/off, /on).
+  // (/post?slug=...) and how many files it has been sent (/files); and the
+  // site going away and coming back (/off, /on).
   const answers = {
     '/edit': async (asked) => (await s.rows('UPDATE blog_posts SET content = coalesce($2, content), accent = coalesce($3, accent), updated_at = now(), edited_at = CASE WHEN $2::text IS NULL THEN edited_at ELSE now() END WHERE slug = $1 RETURNING id', [asked.get('slug'), asked.get('content'), asked.get('accent')]))[0],
     '/post': async (asked) => (await s.rows('SELECT title, content, accent, published, (SELECT count(*)::int FROM post_revisions r WHERE r.post_id = p.id) AS versions FROM blog_posts p WHERE slug = $1', [asked.get('slug')]))[0],
+    '/files': async () => (await s.rows('SELECT count(*)::int AS files FROM media'))[0],
     '/off': async () => {
       isOff = true
       const gone = new Promise((done) => server.once('exit', done))

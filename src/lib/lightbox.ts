@@ -1,7 +1,7 @@
 // The large view (BRIEF.md, Gallery, media tray and large view): one photo
 // or video at a time over the page, with its caption, stepping through a
 // list. One small module with no framework, loaded only when first wanted:
-// by the post page when a photo is tapped (itemsFromArticle), and by the
+// by a post when a photo is tapped (src/lib/postPhotos.ts), and by the
 // editor when a thumbnail is (src/components/editor/codemirror.ts) or the
 // media tray asks.
 //
@@ -44,7 +44,8 @@ export type LightboxItem =
 export type LightboxOptions = {
   /// Where focus goes when it closes; by default, where it was.
   returnFocus?: HTMLElement | null | false
-  onClose?: () => void
+  /// Told which item was shown.
+  onClose?: (index: number) => void
 }
 
 let current: { close: () => void } | null = null
@@ -129,8 +130,12 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
     img.src = item.src
   }
 
+  /// Whether a button or a key is taking it to [index]: what it passes on the
+  /// way is not what is shown, so pressing again goes one further.
+  let going = false
   const show = (i: number, smooth: boolean) => {
     index = Math.max(0, Math.min(i, items.length - 1))
+    going = smooth
     for (const j of [index, index - 1, index + 1]) fill(j)
     track.scrollTo({ left: index * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' })
     update()
@@ -146,6 +151,9 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
       // A video swiped away stops.
       if (i !== index) s.frame.querySelector('video')?.pause()
     })
+    // A caption with more than fits is scrolled, by keys too.
+    const caption = slides[index]?.slide.querySelector<HTMLElement>('.lightbox__caption')
+    if (caption && caption.scrollHeight > caption.clientHeight + 1) caption.tabIndex = 0
   }
 
   // Where the strip has come to rest after a swipe.
@@ -156,7 +164,8 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
       cancelAnimationFrame(settle)
       settle = requestAnimationFrame(() => {
         const at = Math.round(track.scrollLeft / Math.max(1, track.clientWidth))
-        if (at !== index) {
+        if (going) going = at !== index
+        else if (at !== index) {
           index = Math.max(0, Math.min(at, items.length - 1))
           for (const j of [index, index - 1, index + 1]) fill(j)
           update()
@@ -165,6 +174,9 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
     },
     { passive: true },
   )
+
+  // A finger or a wheel takes it from there.
+  for (const own of ['touchstart', 'wheel'] as const) track.addEventListener(own, () => (going = false), { passive: true })
 
   prev.addEventListener('click', () => show(index - 1, true))
   next.addEventListener('click', () => show(index + 1, true))
@@ -188,8 +200,9 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
       e.preventDefault()
       show(index + (e.key === 'ArrowLeft' ? -1 : 1), true)
     } else if (e.key === 'Tab') {
-      // Focus goes round the view's own buttons and the video shown.
-      const stops = [...root.querySelectorAll<HTMLElement>('button:not([hidden]):not(:disabled), .lightbox__slide[aria-hidden="false"] video')]
+      // Focus goes round the view's own buttons, the video shown and a
+      // caption there is more of.
+      const stops = [...root.querySelectorAll<HTMLElement>('button:not([hidden]):not(:disabled), .lightbox__slide[aria-hidden="false"] :is(video, .lightbox__caption[tabindex])')]
       if (!stops.length) return
       const at = stops.indexOf(document.activeElement as HTMLElement)
       e.preventDefault()
@@ -205,7 +218,10 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
     'touchstart',
     (e) => {
       const zoomed = (window.visualViewport?.scale ?? 1) > 1.01
-      touch = e.touches.length === 1 && !zoomed ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, down: false, off: false } : null
+      // A caption longer than its room is read by scrolling it.
+      const caption = (e.target as HTMLElement).closest('.lightbox__caption')
+      const reading = !!caption && caption.scrollHeight > caption.clientHeight + 1
+      touch = e.touches.length === 1 && !zoomed && !reading ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, down: false, off: false } : null
     },
     { passive: true },
   )
@@ -273,7 +289,7 @@ export function openLightbox(items: LightboxItem[], start: number, options: Ligh
     html.style.overflow = overflow
     if (current === handle) current = null
     if (was?.isConnected) was.focus({ preventScroll: true })
-    options.onClose?.()
+    options.onClose?.(index)
   }
   const handle = { close: finish }
   current = handle
@@ -343,17 +359,11 @@ export function itemFor(url: string, info: MediaInfo | null | undefined, caption
 // ---------------------------------------------------------------------------
 // A post's photos
 
-/// The photos in a post's [article] the large view steps through, in order:
-/// every image, in a gallery or on its own, but not one that is a link, in
-/// a widget, or a video. Each with the sizes its <picture> offers.
-export function articleImages(article: HTMLElement): HTMLImageElement[] {
-  return [...article.querySelectorAll<HTMLImageElement>('img')].filter((img) => !img.closest('a, .widget, .lightbox'))
-}
-
-/// [images] as the large view shows them. One the site keeps but has drawn
-/// plainly (its size not known yet) is shown as its copy 1920 wide, which
-/// the site makes no larger than the image and serves as it is when it
-/// cannot be made smaller (a GIF, an SVG).
+/// [images], of a post, as the large view shows them, each with the sizes its
+/// <picture> offers. One the site keeps but has drawn plainly (its size not
+/// known yet) is shown as its copy 1920 wide, which the site makes no larger
+/// than the image and serves as it is when it cannot be made smaller (a GIF,
+/// an SVG).
 export function itemsFromImages(images: HTMLImageElement[]): LightboxItem[] {
   return images.map((img) => {
     const picture = img.parentElement?.tagName === 'PICTURE' ? img.parentElement : null
