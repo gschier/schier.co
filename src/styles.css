@@ -447,6 +447,17 @@ hr {
   border-radius: var(--radius);
 }
 
+/* A project's icon before its title, level with the capitals of its first
+ * line and no taller than the line. The files are 64px, so it is sharp. */
+.post-list__icon {
+  display: inline-block;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-right: 0.5rem;
+  vertical-align: -0.39em;
+  border-radius: var(--radius);
+}
+
 /* What is known of a project, in a line, each a few words. */
 .post-list__facts {
   display: flex;
@@ -729,22 +740,58 @@ summary {
 }
 
 .content :is(img, video) {
+  --most: 75vh;
   display: block;
-  max-width: 100%;
-  max-height: 75vh;
+  max-width: var(--column, 100%);
+  max-height: var(--most);
+}
+
+/* A photo leaves words in sight around it, in the middle of the column where
+   it does not fill it: the large view has the rest. A gallery's are measured
+   by the gallery, further down. */
+.content img {
+  --most: min(60vh, 600px);
+  margin-inline: auto;
 }
 
 /* An image or video the site keeps, drawn with its size
    (src/server/markdown.ts): it holds its space while it loads, and fits
-   the page and three quarters of the window's height without changing
-   shape. A <picture> is only the image's choice of files. */
+   the page and its most height without changing shape. A <picture> is only
+   the image's choice of files. */
 .content picture {
   display: contents;
 }
 
 .content :is(img, video).sized {
   height: auto;
-  max-width: min(100%, calc(75vh * var(--ar)));
+  max-width: min(var(--column, 100%), calc(var(--most) * var(--ar)));
+}
+
+/* A photo's figure is as wide as the photo turns out, so its caption starts
+   at its left edge and wraps within it, or within 9rem of a tiny one; and so
+   is a link around a photo, so it is not pressed beside it. That takes the
+   column's width as a length: a percentage counts for nothing while a box is
+   being fitted to what is in it. */
+.content :is(p, li):has(> figure > :is(img, picture), > a > :is(img, picture, figure)) {
+  container-type: inline-size;
+  --column: 100cqw;
+}
+
+.content a:has(> :is(img, picture, figure)),
+.content figure:not(.gallery__item):has(> :is(img, picture)) {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.content figure img {
+  margin-inline: 0;
+}
+
+.content figure:not(.gallery__item) > :is(img, picture) + figcaption {
+  contain: inline-size;
+  min-width: 9rem;
 }
 
 /* While a photo of known size loads, its box is a shade off the page, so an

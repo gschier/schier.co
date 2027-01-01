@@ -57,6 +57,9 @@ export type ListedProject = {
   slug: string
   title: string
   summary: string
+  /// Its icon, for software that has one.
+  icon?: string
+  /// A small copy of its featured photo, when it has one.
   thumb?: string
   /// What else there is to say, each in a few words: when it was made where
   /// the year does not say it all, its status and its revenue.

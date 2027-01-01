@@ -37,13 +37,36 @@ export async function timeline(category?: string): Promise<TimelineView> {
   return { category: wanted, categories: [...names].map(([slug, name]) => ({ slug, name })).sort((a, b) => a.name.localeCompare(b.name)), years }
 }
 
+/// Where the site's own project icons are, which a featured photo never is.
+const ICONS = '/static/images/projects/'
+
+/// The icons of the software moved here by 20261231230100_projects_software,
+/// by project: each was put in as the featured image, so this is what keeps
+/// it once a photo is featured instead.
+const SOFTWARE_ICONS: Record<string, string> = {
+  prj_software0001: 'yaak',
+  prj_software0002: 'readrally',
+  prj_software0003: 'codesalad',
+  prj_software0004: 'platformpixels',
+  prj_software0005: 'toread',
+  prj_software0006: 'insomnia',
+  prj_software0007: 'forkjoy',
+  prj_software0008: 'vicbus',
+  prj_software0009: 'plans4ramps',
+}
+
+/// A project on the timeline, with its icon and its featured photo ([thumb]
+/// is its featured image, small), told apart by where the image is from.
 function listed(project: Project, thumb?: string): ListedProject {
   const made = madeLabel(project)
+  const isIcon = project.image.startsWith(ICONS)
+  const own = SOFTWARE_ICONS[project.id]
   return {
     slug: project.slug,
     title: project.title,
     summary: about(project),
-    thumb,
+    icon: isIcon ? project.image : own && `${ICONS}${own}.png`,
+    thumb: isIcon ? undefined : thumb,
     // The heading has said the year.
     facts: [made === yearMade(project) ? '' : made, project.status, project.revenue].filter(Boolean),
   }

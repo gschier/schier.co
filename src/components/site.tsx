@@ -249,13 +249,17 @@ export function Tags({ tags }: { tags: string[] }) {
 
 /// One line of a list, a post's or a project's: its title, what it is about,
 /// what else there is to say of it ([children]), and its featured image,
-/// small, at the right. Without one the words have the whole width.
-export function Entry({ href, title, summary, thumb, children }: { href: string; title: string; summary: string; thumb?: string; children?: ReactNode }) {
+/// small, at the right. Without one the words have the whole width. A
+/// project's [icon] is beside its title.
+export function Entry({ href, title, summary, icon, thumb, children }: { href: string; title: string; summary: string; icon?: string; thumb?: string; children?: ReactNode }) {
   return (
     <li className={thumb && 'has-thumb'}>
       <div>
         <h3 className="plain-links">
-          <a href={href}>{title}</a>
+          <a href={href}>
+            {icon && <img className="post-list__icon" src={icon} width={22} height={22} alt="" />}
+            {title}
+          </a>
         </h3>
         {summary && <p>{summary}</p>}
         {children}

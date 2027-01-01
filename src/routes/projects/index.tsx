@@ -55,8 +55,8 @@ function Projects() {
         <section key={year} className="post-list">
           <h2>{year || 'Date unknown'}</h2>
           <ol>
-            {projects.map(({ slug, title, summary, thumb, facts }) => (
-              <Entry key={slug} href={`/projects/${slug}`} title={title} summary={summary} thumb={thumb}>
+            {projects.map(({ slug, title, summary, icon, thumb, facts }) => (
+              <Entry key={slug} href={`/projects/${slug}`} title={title} summary={summary} icon={icon} thumb={thumb}>
                 {facts.length > 0 && (
                   <p className="post-list__facts">
                     {facts.map((fact) => (

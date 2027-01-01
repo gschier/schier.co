@@ -13,18 +13,21 @@
 // - What was typed and not saved is offered back, for a project as for a
 //   post, and a post kept before there were links is not.
 // - The timeline, a project, Writing and the home page at 375 and 1280 wide,
-//   light and dark: nothing wider than the window, every title at one left
-//   edge, thumbs square, at the right, 72px on a phone and 96px on a
-//   computer, and text without one using the width.
+//   light and dark, in Chromium and WebKit: nothing wider than the window,
+//   every title at one left edge, thumbs square, at the right, 72px on a
+//   phone and 96px on a computer, and text without one using the width.
+// - On the timeline, software's icon is before its title, 20 to 24px and
+//   level with its first line, whether it has a featured photo, and so a
+//   thumb, or not; and a photo is never an icon.
 //
 // Screenshots go to SHOTS_DIR (default shots/, gitignored). The server, the
-// browser, the database and the files are removed however the run ends.
+// browsers, the database and the files are removed however the run ends.
 
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 import sharp from 'sharp'
 import { devServer, root, scratch, signedIn } from '../test/help.ts'
 
@@ -39,6 +42,16 @@ function headlessShell() {
   if (!builds.length) throw new Error(`no headless shell in ${cache}; install one with npx playwright install chromium-headless-shell`)
   const dir = join(cache, builds[0])
   return join(dir, readdirSync(dir).find((d) => d.startsWith('chrome-headless-shell-')), 'chrome-headless-shell')
+}
+
+function safari() {
+  if (process.env.PLAYWRIGHT_WEBKIT) return process.env.PLAYWRIGHT_WEBKIT
+  const cache = join(homedir(), 'Library/Caches/ms-playwright')
+  const [newest] = readdirSync(cache)
+    .filter((d) => d.startsWith('webkit-'))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+  if (!newest) throw new Error(`no WebKit in ${cache}; install one with npx playwright install webkit`)
+  return join(cache, newest, 'pw_run.sh')
 }
 
 const step = (what) => console.log(`ok  ${what}`)
@@ -64,6 +77,7 @@ const media = mkdtempSync(join(tmpdir(), 'schier-projects-check-'))
 let database
 let server
 let browser
+let webkitBrowser
 try {
   mkdirSync(out, { recursive: true })
   database = await scratch('projects_check')
@@ -195,13 +209,20 @@ try {
   // The pages
 
   await database.rows(`INSERT INTO projects (id, slug, title, content, started, published) VALUES ('prj_check0000001', 'only-words', 'Only words, and a name long enough to go on to a second line of a phone', 'There is no photo of this one, so what is said of it has the whole width of the list, as far as any line of text goes here.', '2024', true)`)
-  for (const [width, mode, thumb] of [
-    [375, 'light', 72],
-    [375, 'dark', 72],
-    [1280, 'light', 102],
-    [1280, 'dark', 102],
+  // One with an icon and a photo, and one with an icon and a long name.
+  await database.rows(`UPDATE projects SET image = $1 WHERE slug = 'platform-pixels'`, [main])
+  await database.rows(`UPDATE projects SET title = 'Insomnia, with a name long enough to go on to a second line of a phone, and of a computer too, where there are more letters to a line' WHERE slug = 'insomnia'`)
+  const ICONS = { Yaak: [true, false], Kabook: [true, false], 'Platform Pixels': [true, true], Insomnia: [true, false], 'A long shelf': [false, true], 'Only words': [false, false] }
+  webkitBrowser = await webkit.launch({ executablePath: safari() })
+  for (const [engine, width, mode, thumb] of [
+    ['chromium', 375, 'light', 72],
+    ['chromium', 375, 'dark', 72],
+    ['chromium', 1280, 'light', 102],
+    ['chromium', 1280, 'dark', 102],
+    ['webkit', 375, 'light', 72],
+    ['webkit', 1280, 'light', 102],
   ]) {
-    const visitor = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: mode })
+    const visitor = await (engine === 'webkit' ? webkitBrowser : browser).newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2, colorScheme: mode })
     const reader = await visitor.newPage()
     for (const [name, path] of Object.entries({ timeline: '/projects', furniture: '/projects?category=furniture', project: '/projects/a-shelf', words: '/projects/only-words', writing: '/blog/page/1', home: '/', post: '/blog/how-the-shelf-went' })) {
       await reader.goto(server.base + path, { waitUntil: 'networkidle' })
@@ -224,11 +245,50 @@ try {
       assert.ok(seen.bare.every((gap) => gap === 0), `${name}: text without a thumb is short by ${seen.bare}`)
       assert.ok(seen.looks)
       if (['timeline', 'writing', 'home'].includes(name)) assert.ok(seen.thumbs.length, `${name} has a thumb`)
-      await reader.screenshot({ path: join(out, `projects-${name}-${width}-${mode}.png`), fullPage: true })
+      await reader.screenshot({ path: join(out, `projects-${name}-${width}-${mode}${engine === 'webkit' ? '-webkit' : ''}.png`), fullPage: true })
+      if (name !== 'timeline') {
+        assert.equal(await reader.locator('.post-list__icon').count(), 0, `${name}: icons are the timeline's`)
+        continue
+      }
+      const lines = await reader.evaluate(() => {
+        const box = (el) => el.getBoundingClientRect().toJSON()
+        return [...document.querySelectorAll('.post-list li')].map((li) => {
+          const h3 = li.querySelector('h3')
+          const icon = h3.querySelector('.post-list__icon')
+          const words = document.createRange()
+          words.selectNodeContents(h3.querySelector('a').lastChild)
+          const rects = [...words.getClientRects()].map((r) => r.toJSON())
+          return {
+            title: h3.innerText,
+            left: box(h3).left,
+            icon: icon && { ...box(icon), file: icon.naturalWidth },
+            thumb: !!li.querySelector('.thumb'),
+            first: rects[0],
+            lines: new Set(rects.map((r) => Math.round(r.top))).size,
+            leading: box(h3).height / parseFloat(getComputedStyle(h3).lineHeight),
+            under: [...li.querySelectorAll('p')].map((p) => box(p).left),
+          }
+        })
+      })
+      for (const [title, [hasIcon, hasThumb]] of Object.entries(ICONS)) {
+        const line = lines.find((l) => l.title.startsWith(title))
+        const what = `${title} at ${width}, ${engine}: ${JSON.stringify(line)}`
+        assert.deepEqual([!!line.icon, line.thumb], [hasIcon, hasThumb], what)
+        assert.ok(line.under.length && line.under.every((left) => Math.abs(left - line.left) < 0.5), `its words at the margin: ${what}`)
+        if (title === 'Insomnia') assert.ok(line.lines > 1, `its name wraps: ${what}`)
+        if (!hasIcon) continue
+        const { icon, first } = line
+        assert.ok(icon.width >= 20 && icon.width <= 24 && icon.height === icon.width && icon.file === 64, `its icon's size: ${what}`)
+        assert.ok(Math.abs(icon.left - line.left) < 0.5 && first.left - icon.right > 4 && first.left - icon.right < 12, `its icon just before its name: ${what}`)
+        assert.ok(Math.abs((icon.top + icon.bottom) / 2 - (first.top + first.bottom) / 2) < 1.5, `its icon level with the first line: ${what}`)
+        assert.ok(Math.abs(line.leading - line.lines) < 0.05, `its lines no taller for it: ${what}`)
+      }
+      const yaak = lines.find((l) => l.title.startsWith('Yaak')).icon
+      step(`icons at ${width}, ${mode}, ${engine}: ${yaak.width.toFixed(1)}px, by the names of software alone`)
     }
     assert.equal(await reader.locator('.post-projects a').count(), 2)
     await visitor.close()
-    step(`the pages at ${width}, ${mode}`)
+    step(`the pages at ${width}, ${mode}, ${engine}`)
   }
 
   // Filters are links, and the large view and gallery are the post page's.
@@ -251,6 +311,7 @@ try {
   step('a category, then a project by its thumb, its photo large alone, and its gallery large together')
 } finally {
   await browser?.close()
+  await webkitBrowser?.close()
   server?.stop()
   await database?.drop()
   rmSync(media, { recursive: true, force: true })

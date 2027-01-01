@@ -410,12 +410,39 @@ describe('what readers are shown', () => {
     assert.match(html, /<h1[^>]*>Things I’ve Made<\/h1>/)
     assert.match(html, /<title>Things I(&#x27;|')ve Made – Gregory Schier<\/title>/)
     assert.match(html, /<a href="\/projects" aria-current="page"[^>]*>Projects<\/a>/)
-    assert.deepEqual([...main.matchAll(/<h[23][^>]*>(?:<a[^>]*>)?([^<]+)/g)].map((m) => m[1]), [
+    assert.deepEqual([...main.matchAll(/<h[23][^>]*>(?:<a[^>]*>)?(?:<img[^>]*>)?([^<]+)/g)].map((m) => m[1]), [
       '2023', 'Yaak API Client', '2022', 'ATV cutting board', '2020', 'Kabook!', '2014', 'Insomnia', '2013', 'Platform Pixels', '2012', 'Forkjoy',
       'Date unknown', 'Code Salad', 'To Read', 'Victoria Bus', 'Plans4Ramps',
     ])
     assert.match(main, /\$5k\/month/)
     assert.doesNotMatch(html, /Secret|Plain|Only a name/)
+  })
+
+  test('software has its icon by its name on the timeline, and the place at the right is for a featured photo alone', async () => {
+    const has = async (slug: string) => {
+      const found = (await projects.timeline()).years.flatMap((y) => y.projects).find((p) => p.slug === slug)!
+      return [found.icon, found.thumb]
+    }
+    const icon = (name: string) => `/static/images/projects/${name}.png`
+    assert.deepEqual(await has('yaak'), [icon('yaak'), undefined])
+    assert.deepEqual(await has('kabook'), [icon('readrally'), undefined])
+    const featured = (await s.rows<{ image: string }>(`SELECT image FROM projects WHERE slug = 'atv-cutting-board'`))[0]!.image
+    const small = `/media/variants${featured.slice('/media'.length)}/320.webp`
+    assert.deepEqual(await has('atv-cutting-board'), [undefined, small])
+
+    // Each of the software's icons, kept when a photo is featured instead,
+    // is the one it came with.
+    const was = await s.rows<{ id: string; slug: string; image: string }>(`SELECT id, slug, image FROM projects WHERE id LIKE 'prj_software%'`)
+    assert.equal(was.length, 9)
+    try {
+      await s.rows(`UPDATE projects SET image = $1 WHERE id LIKE 'prj_software%'`, [featured])
+      for (const { slug, image } of was) assert.deepEqual(await has(slug), [image, small], slug)
+      await s.rows(`UPDATE projects SET image = '' WHERE slug = 'atv-cutting-board'`)
+      assert.deepEqual(await has('atv-cutting-board'), [undefined, undefined])
+    } finally {
+      for (const { id, image } of was) await s.rows('UPDATE projects SET image = $2 WHERE id = $1', [id, image])
+      await s.rows(`UPDATE projects SET image = $1 WHERE slug = 'atv-cutting-board'`, [featured])
+    }
   })
 
   test('a category shows the same things, fewer of them, and only those that are out name one', async () => {
