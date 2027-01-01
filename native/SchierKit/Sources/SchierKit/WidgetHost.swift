@@ -136,56 +136,43 @@ public enum SiteStyle {
 
 /// A post as its page on the site shows it: what the site rendered, in the
 /// site's own stylesheet, with what the page's scripts do to it
-/// (src/routes/blog/$slug.tsx): captions, widgets and galleries.
+/// (src/routes/blog/$slug.tsx): captions, galleries and the large view, which
+/// are the page's own code (src/lib/appPage.ts), and widgets.
 public enum PreviewPage {
+    /// Made from the site's code by scripts/app-page.mjs.
+    static let script = try! String(contentsOf: Bundle.module.url(forResource: "page", withExtension: "js")!, encoding: .utf8)
+
     /// [stylesheets] are the site's, from its home page.
     /// [accent] is the post's own, if it has one.
-    public static func html(title: String, body: String, stylesheets: [String], isDark: Bool, accent: String = "") -> String {
+    /// [files] are its photos and videos that are only on this device.
+    public static func html(title: String, body: String, stylesheets: [String], isDark: Bool, accent: String = "", files: [String: PreviewFiles.File] = [:]) -> String {
         let palette = Palette(accent: accent)
         let escaped = title.replacing("&", with: "&amp;").replacing("<", with: "&lt;")
+        let local = (try? JSONEncoder().encode(files)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return """
         <!doctype html>
         <html lang="en" theme="\(isDark ? "dark" : "light")"\(palette == .site ? "" : " style=\"\(palette.css)\"")>
         <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <title>\(escaped)</title>
         \(stylesheets.map { "<link rel=\"stylesheet\" href=\"\($0)\">" }.joined(separator: "\n"))
-        <style>html { background: var(--bg) !important; } .site-page { min-height: 0; } /* No footer to hold down. */</style>
+        <style>
+        html { background: var(--bg) !important; }
+        body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); } /* The large view goes under the app's bars; the post does not. */
+        .site-page { min-height: 0; } /* No footer to hold down. */
+        .missing-file { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; max-height: 75vh; padding: 1rem; background: var(--gray-200); color: var(--quiet); font-size: var(--small); text-align: center; }
+        .gallery__frame .missing-file { height: 100%; }
+        </style>
         </head>
         <body>
         <div class="site-page"><main><div class="blog-post-container"><article class="content blog-post"><header><h1>\(escaped)</h1></header>\(body)</article></div></main></div>
+        <script type="application/json" id="local-files">\(local)</script>
+        <script>
+        \(script)
+        </script>
         <script type="module">
-        const article = document.querySelector('article')
-        article.querySelectorAll('img, video[data-caption]').forEach((media) => {
-          if (media.closest('.gallery, .widget')) return
-          const text = media.alt ?? media.dataset.caption
-          const target = media.parentElement.tagName === 'PICTURE' ? media.parentElement : media
-          if (!text || target.parentElement.tagName === 'FIGURE') return
-          const figure = document.createElement('figure'), caption = document.createElement('figcaption')
-          caption.textContent = text
-          target.parentNode.append(figure)
-          figure.append(target, caption)
-        })
-        article.querySelectorAll('.gallery__item').forEach((item) => item.classList.add('gallery__item--near'))
-        // Arrows for a mouse, and which is shown (src/lib/galleryView.ts).
-        for (const gallery of article.querySelectorAll('.gallery')) {
-          const [track, prev, next, count] = ['track', 'prev', 'next', 'count'].map((part) => gallery.querySelector('.gallery__' + part))
-          if (!track || !count) continue
-          const total = track.children.length, at = () => Math.round(track.scrollLeft / Math.max(1, track.clientWidth))
-          const update = () => {
-            count.textContent = `${at() + 1} of ${total}`
-            prev.disabled = at() <= 0
-            next.disabled = at() >= total - 1
-          }
-          const go = (to) => track.scrollTo({ left: to * track.clientWidth, behavior: 'smooth' })
-          prev.addEventListener('click', () => go(at() - 1))
-          next.addEventListener('click', () => go(at() + 1))
-          track.addEventListener('scroll', update, { passive: true })
-          gallery.classList.add('gallery--live')
-          update()
-        }
-        for (const place of article.querySelectorAll('div.widget[data-widget-src]')) {
+        for (const place of document.querySelectorAll('article div.widget[data-widget-src]')) {
           const kept = [...place.childNodes], host = document.createElement('div')
           host.className = 'widget__host'
           try {

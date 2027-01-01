@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import rehypeParse from 'rehype-parse'
 import { unified } from 'unified'
+import { APP_PAGE, appPage } from '../scripts/app-page.mjs'
 import { root, scratch, site } from './help.ts'
 
 type Block = { kind: string; level?: number; text: string; marks?: string; links?: string[]; of?: string }
@@ -213,6 +214,13 @@ test("the app's galleries are the web editor's, to the letter", async () => {
     }
   }
   if (!process.env.CONTRACT) assert.ok(seen >= 2)
+})
+
+test("the app's reader and preview run the site's own code over a post's photos", async () => {
+  const page = await appPage()
+  assert.equal(readFileSync(APP_PAGE, 'utf8'), page, 'run node scripts/app-page.mjs')
+  // It is put in the page between script tags (PreviewPage.html).
+  assert.doesNotMatch(page, /<\/script|<!--|^import |^export /m)
 })
 
 test('the app makes the address from a title that the site would', async () => {

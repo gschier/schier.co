@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import sharp from 'sharp'
-import { addItems, bodyKeys, findGalleries, galleryFence, itemLine, mediaInDoc, moreLine, moveItem, parseGallery, removeItem, setCaption } from '../src/lib/gallery.ts'
+import { addItems, bodyKeys, findGalleries, galleryFence, itemLine, mediaInDoc, moreLine, moveItem, parseGallery, removeItem, setCaption, stripShape } from '../src/lib/gallery.ts'
 import { mediaKey, type MediaInfo } from '../src/lib/media.ts'
 import { mediaKeysIn, renderMarkdown, summarize } from '../src/server/markdown.ts'
 import { exifTakenAt, videoTakenAt } from '../src/server/takenAt.ts'
@@ -82,6 +82,14 @@ describe('the fence', () => {
     )
   })
 
+  test("has the shape of its tallest item, within reason, and its widest item's", () => {
+    assert.deepEqual(stripShape([1.5, 0.8, 1.9]), { tall: 0.8, wide: 1.9 })
+    assert.deepEqual(stripShape([0.4, 1]), { tall: 0.75, wide: 1 }, 'a very tall one does not make the strip taller than 3:4')
+    assert.deepEqual(stripShape([3, 4]), { tall: 2, wide: 4 })
+    assert.deepEqual(stripShape([0.5]), { tall: 0.75, wide: 0.75 })
+    assert.deepEqual(stripShape([]), { tall: 4 / 3, wide: 4 / 3 })
+  })
+
   test('says how many more there are', () => {
     assert.equal(moreLine([{ video: false }]), '1 more photo on the site')
     assert.equal(moreLine([{ video: false }, { video: false }]), '2 more photos on the site')
@@ -101,17 +109,20 @@ describe('the renderer', () => {
   const lookup = async (keys: string[]) => new Map(keys.flatMap((k) => (known.has(k) ? [[k, known.get(k)!] as const] : [])))
   const POST = ['Before.', '', '```gallery', '![Wide "one"](/media/images/a/1.jpg)', '![The clip](/media/video/1-ab.mp4)', 'not an image', '![Upright](/media/images/a/2.jpg)', '![Still converting](/media/video/2-ab.mp4)', '```', '', 'After.'].join('\n')
 
-  test('on a page: one strip of items in a frame shaped by the tallest, each with its caption, sized, lazy after the first', async () => {
+  test('on a page: one strip shaped by its tallest and widest, each item its own shape with its caption, sized, lazy after the first', async () => {
     const html = await renderMarkdown(POST, { media: lookup, url: '/blog/a-post' })
-    assert.match(html, /^<p>Before\.<\/p>\n<div class="gallery" style="--gallery-ar:0\.7500"><div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, 3 photos and videos">/)
+    assert.match(html, /^<p>Before\.<\/p>\n<div class="gallery" style="--gallery-ar:0\.7500;--gallery-wide:1\.7778"><div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, 3 photos and videos">/)
     const items = html.split('<figure class="gallery__item"').slice(1)
     assert.equal(items.length, 3, 'the converting video is left out for a reader')
-    assert.match(items[0]!, /^ aria-label="1 of 3"><div class="gallery__frame"><picture><source type="image\/webp" srcset="[^"]+320\.webp 320w/)
+    assert.match(items[0]!, /^ aria-label="1 of 3" style="--ar:1\.3333"><div class="gallery__frame"><picture><source type="image\/webp" srcset="[^"]+320\.webp 320w/)
     assert.match(items[0]!, /alt="Wide &ldquo;one&rdquo;" width="4000" height="3000" class="sized" style="--ar:1\.3333" decoding="async" \/><\/picture><\/div><figcaption>Wide &ldquo;one&rdquo;<\/figcaption><\/figure>/)
     assert.doesNotMatch(items[0]!, /loading=/, 'the first image of the post is not lazy')
     assert.match(items[1]!, /<video controls playsinline preload="metadata" poster="\/media\/variants\/video\/1-ab\.jpg\/1280\.jpg" width="1920" height="1080" class="sized"/)
     assert.match(items[2]!, /alt="Upright" width="3000" height="4000" class="sized" style="--ar:0\.7500" loading="lazy"/)
-    assert.match(html, /<div class="gallery__bar"><button type="button" class="gallery__prev" aria-label="Previous" tabindex="-1"><\/button><span class="gallery__count">3 photos and videos<\/span><button type="button" class="gallery__next" aria-label="Next" tabindex="-1"><\/button><\/div><\/div>\n<p>After\.<\/p>$/)
+    assert.match(items[1]!, /^ aria-label="2 of 3" style="--ar:1\.7778">/)
+    // Its arrows are its script's to add, and nothing counts.
+    assert.match(items[2]!, /<figcaption>Upright<\/figcaption><\/figure><\/div><\/div>\n<p>After\.<\/p>$/)
+    assert.doesNotMatch(html, /<button|3 of 3<\//)
     assert.doesNotMatch(html, /gallery__notice|not an image|Still converting/, 'a reader is told nothing of the bad line')
   })
 
@@ -145,7 +156,17 @@ describe('the renderer', () => {
 
   test('without what is known of the media, the items are plain images in the same strip', async () => {
     const html = await renderMarkdown('```gallery\n![A](/media/images/a/1.jpg)\n![B](https://example.com/b.jpg)\n```')
-    assert.match(html, /<div class="gallery" style="--gallery-ar:1\.3333">.*<div class="gallery__frame"><img src="\/media\/images\/a\/1\.jpg" alt="A" \/><\/div><figcaption>A<\/figcaption>.*<img src="https:\/\/example\.com\/b\.jpg" alt="B" \/>/s)
+    assert.match(html, /<div class="gallery" style="--gallery-ar:1\.3333;--gallery-wide:1\.3333">.*<figure class="gallery__item" aria-label="1 of 2"><div class="gallery__frame"><img src="\/media\/images\/a\/1\.jpg" alt="A" \/><\/div><figcaption>A<\/figcaption>.*<img src="https:\/\/example\.com\/b\.jpg" alt="B" \/>/s)
+  })
+
+  test("the app's own addresses for files not uploaded yet are drawn in their places, as they are", async () => {
+    // native/SchierKit, PreviewFiles; its page finds each by its src.
+    const local = 'schier-preview://0b0e7a52-91a5-4f5e-8a55-0d1c6a1f2b3c/'
+    const html = await renderMarkdown(`\`\`\`gallery\n![Here](${local})\n![There](/media/images/a/2.jpg)\n\`\`\`\n\n![Alone](${local})`, { media: lookup, admin: true })
+    assert.ok(html.includes(`<figure class="gallery__item" aria-label="1 of 2"><div class="gallery__frame"><img src="${local}" alt="Here" /></div><figcaption>Here</figcaption></figure>`), html)
+    assert.match(html, /aria-label="2 of 2" style="--ar:0\.7500"/)
+    assert.ok(html.includes(`<p><img src="${local}" alt="Alone" /></p>`))
+    assert.doesNotMatch(html, /gallery__notice/)
   })
 
   test("a post's summary carries no gallery markdown (its email: test/newsletter.test.ts)", async () => {

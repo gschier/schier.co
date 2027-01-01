@@ -98,6 +98,15 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   gallery with a line in it that is not a photo or video of the site's leaves
   the post to the web, as anything else does. While some of a gallery is not
   uploaded, the site has the ones that are.
+- **The reader and the preview** (`PreviewPage`, `App/ReaderView.swift`) are
+  the site's own HTML (`render_preview`) and stylesheet, and its own code for
+  captions, galleries and the large view: `Resources/page.js` is made from
+  `src/lib/appPage.ts` by `node scripts/app-page.mjs`, and
+  `test/native.test.ts` fails while it is behind. A draft's photos and videos
+  that are not uploaded yet are in its preview under addresses made up for
+  that one look (`PreviewFiles.swift`), which only its web view answers, from
+  the post's own folder. Nothing goes up, the addresses are never in the post,
+  and a page with them is not kept.
 - **Saving** (`Library.swift`) happens on this device by itself, within half
   a second, and on the site only when asked: `save` for a draft, and
   `showChanges` for a published post, which the screen confirms first. It

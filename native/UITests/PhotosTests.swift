@@ -78,6 +78,20 @@ final class PhotosTests: AppTestCase {
         wait("\(words), not \(photos.label)", line) { photos.label == words }
     }
 
+    /// A photo in the preview, by its caption.
+    private func large(_ caption: String) -> XCUIElement { app.webViews.firstMatch.buttons[caption.isEmpty ? "Enlarge photo" : "Enlarge photo: \(caption)"].firstMatch }
+
+    /// Which photo is in the middle of [element], once it is one of these.
+    private func color(_ element: XCUIElement) -> Plain? {
+        for _ in 0..<30 {
+            if let found = seen(at: [middle(element)])[0] { return found }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return nil
+    }
+
+    private var filesSent: Int? { ask("/files")?["files"] as? Int }
+
     private func field(_ n: Int) -> XCUIElement { app.descendants(matching: .any)["photos.caption.\(n)"].firstMatch }
     private func paths(_ content: String?) -> [String] { (content ?? "").matches(of: /\/media\/images\/[^)]+/).map { String($0.output) } }
 
@@ -152,15 +166,17 @@ final class PhotosTests: AppTestCase {
         XCTAssertEqual(Set(found).count, 4)
         app.buttons["preview"].tap()
         let web = app.webViews.firstMatch
-        XCTAssertTrue(web.staticTexts["1 of 4"].waitForExistence(timeout: 20), "the site draws it as a gallery")
+        XCTAssertTrue(large("Out of them").waitForExistence(timeout: 20), "the site draws it as a gallery")
         Thread.sleep(forTimeInterval: 2)
         shot("gallery-preview")
         // In the site's margins (src/styles.css, .site-page), captions too.
         let width = min(web.frame.width - 40, 46 * 16), left = web.frame.midX - width / 2
         for text in ["Above it.", "Out of them", "Below it."] { XCTAssertEqual(web.staticTexts[text].firstMatch.frame.minX, left, accuracy: 2, text) }
-        XCTAssertEqual(web.images["Out of them"].firstMatch.frame.width, width, accuracy: 1)
-        web.buttons["Next"].firstMatch.tap()
-        XCTAssertTrue(web.staticTexts["2 of 4"].waitForExistence(timeout: 5))
+        // Most of the page's width, with some of the next one beside it.
+        let photo = large("Out of them").frame
+        XCTAssertEqual(photo.minX, left, accuracy: 1)
+        XCTAssertTrue((width * 0.85...width - 10).contains(photo.width), "\(photo) in \(width)")
+        XCTAssertLessThan(large("").frame.minX, web.frame.maxX - 15)
         app.buttons["preview.done"].tap()
 
         // Down to one, which is a photo again and keeps its caption.
@@ -192,6 +208,106 @@ final class PhotosTests: AppTestCase {
         wait("all four") { photos.label.contains(" of 4") }
         saveIt()
         XCTAssertEqual(onTheSite(slug), content, "the same files, and none sent twice")
+    }
+
+    /// Photos are in the preview as they will be on the site, before any of
+    /// them is, among ones that are, and after; and open large. Looking sends
+    /// nothing and changes nothing.
+    func testPreviewBeforeSaving() {
+        launch()
+        signIn()
+        let sent = filesSent
+        compose()
+        let (title, slug) = newTitle("Test things")
+        app.typeText("\(title)\nHello\n")
+        insert([.blue, .red], "preview-picker")
+        app.textViews["caption"].tap()
+        app.typeText("Glue")
+        photos.swipeLeft()
+        says("Photo 2 of 2")
+        app.typeText("Clamps")
+
+        app.buttons["preview"].tap()
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(large("Glue").waitForExistence(timeout: 20), "a gallery not saved yet is in the preview")
+        XCTAssertEqual(color(large("Glue")), .blue)
+        XCTAssertTrue(web.staticTexts["Glue"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'not shown yet'")).firstMatch.exists)
+        XCTAssertLessThan(large("Clamps").frame.minX, web.frame.maxX - 15, "some of the next one shows")
+        Thread.sleep(forTimeInterval: 1)
+        shot("preview-unsaved")
+        let place = large("Glue").frame.minY
+
+        // A swipe is not a tap, and the last one has its place.
+        large("Glue").swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(web.buttons["Close"].exists)
+        XCTAssertEqual(color(large("Clamps")), .red)
+        XCTAssertLessThanOrEqual(large("Clamps").frame.maxX, web.frame.maxX)
+        shot("preview-unsaved-second")
+
+        // Opened, it is the one tapped, over everything.
+        large("Clamps").tap()
+        XCTAssertTrue(web.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(web.staticTexts["2 of 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["preview.done"].waitForNonExistence(timeout: 5), "the app's own bar makes way")
+        Thread.sleep(forTimeInterval: 1)
+        shot("preview-large")
+        XCTAssertEqual(seen(at: [CGPoint(x: app.frame.midX, y: app.frame.midY)])[0], .red)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(web.staticTexts["1 of 2"].waitForExistence(timeout: 5))
+        web.buttons["Next"].firstMatch.tap()
+        XCTAssertTrue(web.staticTexts["2 of 2"].waitForExistence(timeout: 5))
+        web.buttons["Previous"].firstMatch.tap()
+        XCTAssertTrue(web.staticTexts["1 of 2"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.6)
+        web.buttons["Close"].tap()
+
+        // Back where it was, at the one that was being looked at.
+        XCTAssertTrue(app.buttons["preview.done"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.2)
+        XCTAssertEqual(color(large("Glue")), .blue)
+        XCTAssertEqual(large("Glue").frame.minY, place, accuracy: 1)
+        shot("preview-closed")
+        app.buttons["preview.done"].tap()
+        XCTAssertTrue(standing("Unsaved").waitForExistence(timeout: 5))
+        XCTAssertNil(ask("/post", ["slug": slug]), "nothing was saved")
+        XCTAssertEqual(filesSent, sent, "and nothing was sent")
+
+        // Saved, and one more added: two are the site's and one is here.
+        saveIt()
+        let saved = onTheSite(slug)
+        XCTAssertEqual(paths(saved).count, 2)
+        photos.tap()
+        XCTAssertTrue(app.navigationBars["2 Photos"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        app.buttons["photos.add"].tap()
+        choose([.green], "preview-adding")
+        XCTAssertTrue(app.navigationBars["3 Photos"].waitForExistence(timeout: 20))
+        field(3).tap()
+        app.typeText("From here\n")
+        // The new one first.
+        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
+        handles.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: handles.element(boundBy: 0), withVelocity: .slow, thenHoldForDuration: 0.5)
+        wait("the last is first") { (field(1).value as? String) == "From here" }
+        app.buttons["photos.done"].tap()
+        for isSaved in [false, true] {
+            if isSaved { saveIt() }
+            app.buttons["preview"].tap()
+            XCTAssertTrue(large("From here").waitForExistence(timeout: 20))
+            XCTAssertEqual(color(large("From here")), .green)
+            Thread.sleep(forTimeInterval: 1)
+            shot(isSaved ? "preview-saved" : "preview-mixed")
+            for (from, to, wanted) in [("From here", "Glue", Plain.blue), ("Glue", "Clamps", .red)] {
+                large(from).swipeLeft()
+                Thread.sleep(forTimeInterval: 1)
+                XCTAssertEqual(color(large(to)), wanted)
+            }
+            app.buttons["preview.done"].tap()
+            if !isSaved { XCTAssertEqual(onTheSite(slug), saved, "looking saved nothing") }
+        }
+        XCTAssertFalse(onTheSite(slug)!.contains("schier-preview"))
+        XCTAssertEqual(filesSent, sent! + 3)
     }
 
     /// A single photo, and what the web makes of it and sends back.

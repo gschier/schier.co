@@ -235,6 +235,27 @@ extension LibraryTests {
         #expect(await site.said().filter { $0 == "image" }.count == 3, "and none goes up again")
     }
 
+    /// Its preview has them all before then, sends the site nothing but the
+    /// words, and leaves nothing behind.
+    @Test func aPreviewOfWhatIsOnlyHereIsForOneLook() async throws {
+        let library = try library()
+        let (id, _) = try gallery(library, "One", "Two")
+        let record = library.records[id]!, files = PreviewFiles(store: library.store), post = files.post(record)
+        #expect(try await library.rendered(post).components(separatedBy: PreviewFiles.scheme).count == 3)
+        #expect(await site.said() == ["preview"])
+        #expect(library.records[id] == record && library.store.cached([String: String].self, "page-\(post.id)") == nil)
+        // With no connection it says so, rather than show the post without.
+        await site.fail("preview", .offline)
+        await #expect(throws: SiteError.offline) { try await library.rendered(post) }
+
+        // Once saved it is the site's, kept as any page is.
+        try await library.save(id)
+        let saved = files.post(library.records[id]!)
+        #expect(!saved.content.contains(PreviewFiles.scheme) && saved.content == library.records[id]?.markdown)
+        _ = try await library.rendered(saved)
+        #expect(library.store.cached([String: String].self, "page-\(post.id)")?["html"]?.contains(PreviewFiles.scheme) == false)
+    }
+
     /// One that will not go up holds up nothing, is told of, and is in its
     /// place once it does.
     @Test func aPhotoThatFailsIsTriedAgainAlone() async throws {

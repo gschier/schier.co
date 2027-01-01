@@ -120,6 +120,26 @@ extension LibraryTests {
         #expect(library.records[again]?.isUnsaved == false && library.records[again]?.fields.content == post.content && library.records[again]?.fields.image == post.image)
     }
 
+    /// Before anything is saved, the preview has the photos from this device,
+    /// the featured one where the page would, and once.
+    @Test func itsPreviewHasPhotosThatAreOnlyHere() async throws {
+        let library = try library(), id = library.newPost(isProject: true), files = PreviewFiles(store: library.store)
+        let (main, other) = (try library.add(photo(), to: id), try library.add(photo(), to: id))
+        library.edit(id) {
+            $0.document = PostDocument(title: "Shelf", blocks: [.paragraph(Paragraph(.body, "For the hall.")), .media(MediaBlock(kind: .image, asset: main.id))])
+            $0.details.project = ProjectFacts(started: "2024")
+            $0.details.image = .init(asset: main.id)
+        }
+        let inText = files.post(library.records[id]!)
+        #expect(inText.image.hasPrefix("schier-preview://") && inText.asDrawn.content == "<div class=\"meta\"><span>2024</span></div>\n\nFor the hall.\n\n![](\(inText.image))\n")
+        library.edit(id) { $0.details.image = .init(asset: other.id) }
+        let first = files.post(library.records[id]!)
+        #expect(first.image != inText.image && first.asDrawn.content == "<div class=\"meta\"><span>2024</span></div>\n\n![](\(first.image))\n\nFor the hall.\n\n![](\(inText.image))\n")
+        #expect(first.updatedAt != inText.updatedAt && files.files.count == 2)
+        _ = try await library.rendered(first.asDrawn)
+        #expect(await !site.said().contains("image"), "and nothing goes up for it")
+    }
+
     @Test func aPublishedProjectIsEditedHereAndAPublishedPostIsRead() async throws {
         await site.put(SitePost(id: "prj_9", slug: "yaak", title: "Yaak", content: "An app.\n\nIt was [told of](/blog/next).\n", tags: ["Software"], image: "/static/images/projects/yaak.png", published: true, project: ProjectFacts(started: "2023", ongoing: true, website: "https://yaak.app", revenue: "$5k/month")))
         await site.put(SitePost(id: "pst_9", slug: "next", title: "Next", content: "Words.\n", published: true))

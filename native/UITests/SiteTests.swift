@@ -93,13 +93,23 @@ final class SiteTests: AppTestCase {
         captions.element(boundBy: 0).tap()
         app.typeText("The new top\n")
         shot("media-caption")
+        // Both are in the preview before that.
+        app.buttons["preview"].tap()
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.buttons["Enlarge photo: The new top"].firstMatch.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        web.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        shot("media-preview")
+        XCTAssertFalse(web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'no longer on this device'")).firstMatch.exists)
+        app.buttons["preview.done"].tap()
         // They go up when they are saved, and not before.
         XCTAssertNil(ask("/post", ["slug": slug]))
         save.tap()
         saved()
         XCTAssertTrue(app.buttons["Converting on the site…"].waitForNonExistence(timeout: 90))
-        app.buttons["Hide keyboard"].firstMatch.tap()
-        Thread.sleep(forTimeInterval: 1)
+        // The preview put the keyboard away.
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         shot("media")
 
         // Published only when asked, and asked twice.
@@ -217,6 +227,20 @@ final class SiteTests: AppTestCase {
         inList("Counting Things in SQL").tap()
         checkMargins("Counting Things in SQL", "Counting is harder than it looks.")
         shot("margins-reader")
+        // Its photo opens over everything, a swipe there is not the way back,
+        // and the post is as it was after.
+        let web = app.webViews.firstMatch
+        let photo = web.buttons["Enlarge photo: A picture wider than any phone"].firstMatch, place = photo.frame
+        photo.tap()
+        XCTAssertTrue(web.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["edit.web"].waitForNonExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 1)
+        shot("reader-large")
+        web.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["edit.web"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.2)
+        XCTAssertEqual(photo.frame.minY, place.minY, accuracy: 1)
         back()
         inList("A Draft Written on the Web").tap()
         XCTAssertTrue(app.buttons["preview"].waitForExistence(timeout: 20))
@@ -228,7 +252,7 @@ final class SiteTests: AppTestCase {
 
     private func checkMargins(_ title: String, _ words: String) {
         let web = app.webViews.firstMatch
-        let photo = web.images["A picture wider than any phone"].firstMatch
+        let photo = web.buttons["Enlarge photo: A picture wider than any phone"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20))
         // src/styles.css, .site-page: 2.5rem less than the page, 46rem at most.
         let page = web.frame, width = min(page.width - 40, 46 * 16), left = page.midX - width / 2

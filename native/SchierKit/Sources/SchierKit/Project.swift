@@ -113,7 +113,7 @@ extension SitePost {
         func plain(_ s: String) -> String { s.replacing("&", with: "&amp;").replacing("<", with: "&lt;") }
         let facts = [project.label.isEmpty ? "Date unknown" : project.label, project.status, project.revenue] + tags
         var parts = ["<div class=\"meta\">\(facts.filter { !$0.isEmpty }.map { "<span>\(plain($0))</span>" }.joined(separator: " "))</div>"]
-        if image.hasPrefix("/media/"), !content.contains("](\(image)") { parts.append("![](\(image))") }
+        if image.hasPrefix("/media/") || image.hasPrefix("\(PreviewFiles.scheme)://"), !content.contains("](\(image)") { parts.append("![](\(image))") }
         parts.append(content.isEmpty ? summary : content)
         var drawn = self
         drawn.content = parts.joined(separator: "\n\n")

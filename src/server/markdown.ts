@@ -15,7 +15,7 @@ import { unified } from 'unified'
 // Relative, with the extension: test/markdown.test.ts loads this file with
 // Node alone, not through Vite.
 import { fallbackFormat, isVideoKey, mediaKey, mediaPath, resizable, sizedPath, srcset, type MediaInfo } from '../lib/media.ts'
-import { moreLine, parseGallery } from '../lib/gallery.ts'
+import { moreLine, parseGallery, stripShape } from '../lib/gallery.ts'
 import { parsePin, readProps, sizeStyle, type Pin } from '../lib/widgets.ts'
 import type { Target } from './widgets.ts'
 
@@ -728,25 +728,17 @@ function video(node: Image, key: string, alt: string, info: MediaInfo | undefine
 /// A ```gallery fence: nothing after the word.
 const isGallery = (node: Code) => node.lang === 'gallery' && !node.meta
 
-/// The shape of a gallery's frame, width over height: its tallest item's,
-/// kept between 3:4 and 2:1, so mixed upright and wide photos share one
-/// frame and each fits inside it whole; 4:3 when no size is known.
-function frameRatio(sizes: { width: number; height: number }[]): number {
-  if (!sizes.length) return 4 / 3
-  return Math.min(2, Math.max(0.75, Math.min(...sizes.map((s) => s.width / s.height))))
-}
-
-/// A gallery fence: on a page, one item wide in the column, swiped with the
-/// browser's own scroll snapping (so it works before any script runs),
-/// every item in one frame whose shape is known from the items' sizes, so
-/// nothing moves as they load, each with its caption under it, and a line
-/// under the frame that the post page's script makes arrows and a "3 of
-/// 12" counter (src/lib/galleryView.ts). Images are drawn as anywhere else
-/// in a post; the first counts as the post's next image, so it is lazy
-/// unless it is the post's first, and every other is lazy. A video plays in
-/// place. In a feed: the first item (a video's poster), and a line saying
-/// how many more there are, linked to the post. Lines that are not images
-/// are left out, and the admin told which.
+/// A gallery fence: on a page, a strip of its items with a slice of the next
+/// one showing, swiped with the browser's own scroll snapping (so it works
+/// before any script runs), each item drawn whole at the size it has in the
+/// strip, which is known from the items' sizes (stripShape), so nothing moves
+/// as they load, with its caption under it. The post page's script adds the
+/// arrows (src/lib/galleryView.ts). Images are drawn as anywhere else in a
+/// post; the first counts as the post's next image, so it is lazy unless it
+/// is the post's first, and every other is lazy. A video plays in place. In a
+/// feed: the first item (a video's poster), and a line saying how many more
+/// there are, linked to the post. Lines that are not images are left out, and
+/// the admin told which.
 function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
   const { items, problems } = parseGallery(node.value)
   const m = page.media
@@ -775,21 +767,19 @@ function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
     return raw(`<p>${drawn.value}</p>${line}`)
   }
 
-  const sizes = shown.flatMap(({ info }) => (info?.width && info.height ? [{ width: info.width, height: info.height }] : []))
+  const ratios = shown.map(({ info }) => (info?.width && info.height ? info.width / info.height : null))
+  const shape = stripShape(ratios.filter((r) => r !== null))
   const n = shown.length
   const noun = shown.every((s) => s.video) ? (n === 1 ? 'video' : 'videos') : shown.some((s) => s.video) ? (n === 1 ? 'item' : 'photos and videos') : n === 1 ? 'photo' : 'photos'
   const slides = shown.map(({ item }, i) => {
     const alt = sp.process(escapeHTML(item.alt))
     const drawn = image({ type: 'image', url: item.url, alt: item.alt, title: item.title }, sp, page, alt).value
     const caption = alt ? `<figcaption>${alt}</figcaption>` : ''
-    return `<figure class="gallery__item" aria-label="${i + 1} of ${n}"><div class="gallery__frame">${drawn}</div>${caption}</figure>`
+    const style = ratios[i] ? ` style="--ar:${ratios[i].toFixed(4)}"` : ''
+    return `<figure class="gallery__item" aria-label="${i + 1} of ${n}"${style}><div class="gallery__frame">${drawn}</div>${caption}</figure>`
   })
-  const bar =
-    n > 1
-      ? `<div class="gallery__bar"><button type="button" class="gallery__prev" aria-label="Previous" tabindex="-1"></button><span class="gallery__count">${n} ${noun}</span><button type="button" class="gallery__next" aria-label="Next" tabindex="-1"></button></div>`
-      : ''
   return raw(
-    `<div class="gallery" style="--gallery-ar:${frameRatio(sizes).toFixed(4)}">${notice}<div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, ${n} ${noun}">${slides.join('')}</div>${bar}</div>`,
+    `<div class="gallery" style="--gallery-ar:${shape.tall.toFixed(4)};--gallery-wide:${shape.wide.toFixed(4)}">${notice}<div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, ${n} ${noun}">${slides.join('')}</div></div>`,
   )
 }
 

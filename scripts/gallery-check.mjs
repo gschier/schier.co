@@ -17,14 +17,17 @@
 // In Chromium and WebKit, at 375 wide (a phone, touch), an iPad held
 // upright (touch) and a desktop:
 // - the post: each gallery holds its space before its photos load (they are
-//   held back a moment) and nothing under it moves when they do; its
-//   arrows and the arrow keys step it and its "1 of 3" follows; a swipe
-//   (Chromium's own touch scroll gesture; in WebKit, the strip scrolled)
-//   snaps to the next item; a video playing stops when swiped away; a tap
-//   on a photo opens the large view at a size made for the screen, arrow
-//   keys and its buttons step through every photo of the post in order,
-//   Escape, a tap outside and (Chromium, touch) a swipe down close it, the
-//   page does not scroll behind it and focus comes back;
+//   held back a moment) and nothing under it moves when they do; each photo
+//   is whole, its own shape, its caption right under it, and a slice of the
+//   next one shows; its arrows (to a mouse) and the arrow keys step it, two
+//   presses going two; a swipe (Chromium's own touch scroll gesture; in
+//   WebKit, the strip scrolled) snaps to the next item, the last included,
+//   and opens nothing; a video playing stops when swiped away; a tap on a
+//   photo opens the large view at a size made for the screen, one by itself
+//   alone, a gallery's with the rest of its gallery, which arrow keys and its
+//   buttons step through; Escape, a tap outside and (Chromium, touch) a swipe
+//   down close it, the page is where it was with the gallery at the photo
+//   last looked at, which has the focus; a photo that is a link stays one;
 // - a post with no photos loads neither the gallery's script nor the large
 //   view's, and the gallery post loads the large view's only when a photo
 //   is tapped;
@@ -33,7 +36,8 @@
 //   the Image button opens the tray (a sheet on one pane), whose tiles mark
 //   what the post shows; a tap inserts one at the cursor, Select inserts a
 //   gallery; a gallery's card is one fixed height, moves an item later (by
-//   its button, or a mouse drag on a desktop) and undo puts it back;
+//   its button, or a mouse drag on a desktop) and undo puts it back; on a
+//   desktop, the preview's galleries have arrows and its photos open large;
 // - loading (a second post: a photo on its own, then a gallery of five, at
 //   phone size, light and dark, its photos held back three seconds): a
 //   gallery's frame and the lone photo's are a shade off the page before
@@ -200,6 +204,17 @@ async function upload(file) {
 const view = (page) => `document.querySelector('.editor .cm-content').cmTile.root.view`
 const bodyText = (page) => page.evaluate(`${view(page)}.state.doc.toString()`)
 
+/// Which item gallery [n] shows, from 0: the one at the start of its strip,
+/// or as near it as the strip's end allows.
+const AT = (n) => {
+  const track = document.querySelectorAll('.gallery__track')[n]
+  const from = track.getBoundingClientRect().left + parseFloat(getComputedStyle(track).paddingLeft)
+  const far = [...track.children].map((i) => Math.abs(Math.min(i.getBoundingClientRect().left - from + track.scrollLeft, track.scrollWidth - track.clientWidth) - track.scrollLeft))
+  const at = far.indexOf(Math.min(...far))
+  return far[at] < 2 ? at : -1
+}
+const shows = (page, n, i, timeout = 5000) => page.waitForFunction(`(${AT})(${n}) === ${i}`, null, { timeout })
+
 /// Counts every layout shift from the start of the page (Chromium).
 const SHIFTS = () => {
   window.__shift = 0
@@ -311,7 +326,7 @@ try {
   await database.query("INSERT INTO blog_posts (id, slug, title, content, image, published, date) VALUES ($1, $2, 'Gallery Ahead', $3, '', true, now())", [
     AHEAD.id,
     AHEAD.slug,
-    ['Photos load as they are reached.', '', `![The board on the shelf](${paths.lone})`, '', ...Array(30).fill('More words before the gallery, so it starts well out of sight.\n'), '```gallery', ...AHEAD_ITEMS.map((p, i) => `![Photo ${i + 1}](${p})`), '```', '', 'The end.'].join('\n'),
+    ['Photos load as they are reached.', '', `![The board on the shelf](${paths.lone})`, '', ...Array(30).fill('More words before the gallery, so it starts well out of sight.\n'), '```gallery', ...AHEAD_ITEMS.map((p, i) => `![Photo ${i + 1}](${p})`), '```', '', 'The end.', '', `[![A link to the front page](${paths.lone})](/)`].join('\n'),
   ])
 
   const noMedia = (await database.query("SELECT slug FROM blog_posts WHERE published AND content NOT LIKE '%![%' AND content NOT LIKE '%<img%' ORDER BY date DESC LIMIT 1")).rows[0]?.slug
@@ -382,8 +397,8 @@ try {
       assert.ok(fitted < 0.02, `${label}: the photo fills its box exactly, so no shade shows around it (${fitted})`)
 
       // On to the second: the third is asked for, no later one.
-      await page.locator('.gallery__next').click()
-      await page.waitForFunction(() => document.querySelector('.gallery__count').textContent === '2 of 5')
+      await page.locator('.gallery__next').evaluate((b) => b.click())
+      await shows(page, 0, 1)
       await page.waitForTimeout(1000)
       assert.deepEqual(requested(), [1, 2, 3], `${label}: on the second, the third is asked for and no later one`)
       step(`${label}: before loading the lone photo's box is ${shades.lone} and the gallery's ${shades.first} on a page of ${shades.page}; the gallery in view asked for photos 1 and 2, moving to 2 asked for 3, nothing later`)
@@ -398,13 +413,17 @@ try {
         const inView = await page.evaluate(() =>
           [...document.querySelectorAll('.lightbox__slide')].map((s) => !!s.querySelector('img')),
         )
-        assert.deepEqual(inView.map((x, i) => (x ? i + 1 : 0)).filter(Boolean), [2, 3, 4], `${label}: the large view at "3 of 6" has made its photo and those either side (${inView})`)
+        assert.deepEqual(inView.map((x, i) => (x ? i + 1 : 0)).filter(Boolean), [1, 2, 3], `${label}: the large view at "2 of 5" has made its photo and those either side (${inView})`)
         const shade = await page.evaluate(() => {
           const img = document.querySelector('.lightbox__slide[aria-hidden="false"] img')
           return { bg: getComputedStyle(img).backgroundColor, done: img.complete && img.naturalWidth > 0 }
         })
         if (!shade.done) assert.ok(!/rgba\(0, 0, 0, 0\)|transparent/.test(shade.bg), `${label}: the large view's photo has a shade while it loads (${shade.bg})`)
         await page.keyboard.press('Escape')
+        // A photo that is a link goes where it says.
+        assert.equal(await page.locator('a > picture > img, a > figure img, a > img').first().getAttribute('role'), null)
+        await page.locator('article a img').tap()
+        await page.waitForURL(`${BASE}/`)
         step(`${label}: the large view opened at the gallery's second photo made it and those either side${shade.done ? '' : `, ${shade.bg} while loading`}`)
       }
       await ctx.close()
@@ -467,7 +486,7 @@ try {
         await page.locator('.gallery').nth(g).scrollIntoViewIfNeeded()
         const count = await page.locator('.gallery').nth(g).locator('.gallery__item').count()
         for (let i = 0; i < count; i++) {
-          await page.locator('.gallery').nth(g).locator('.gallery__track').evaluate((t, i) => t.scrollTo({ left: i * t.clientWidth, behavior: 'instant' }), i)
+          await page.locator('.gallery').nth(g).locator('.gallery__track').evaluate((t, i) => t.scrollTo({ left: t.children[i].getBoundingClientRect().left - t.getBoundingClientRect().left + t.scrollLeft, behavior: 'instant' }), i)
           await page.waitForTimeout(80)
         }
         await page.locator('.gallery').nth(g).locator('.gallery__track').evaluate((t) => t.scrollTo({ left: 0, behavior: 'instant' }))
@@ -484,31 +503,47 @@ try {
       if (afterLoad.shift !== null) assert.ok(afterLoad.shift < 0.01, `${label}: layout shift ${afterLoad.shift}`)
       step(`${label}: galleries ${before.galleries.join(' and ')}px tall before and after ${before.loaded === 0 ? 'their photos arrived' : 'loading'}; paragraphs unmoved${afterLoad.shift === null ? '' : `; layout shift ${afterLoad.shift.toFixed(4)}`}`)
 
-      // Mixed upright and wide in one frame, each whole inside it.
-      const fit = await page.evaluate(() =>
-        [...document.querySelectorAll('.gallery')[1].querySelectorAll('.gallery__frame')].map((f) => {
-          const fr = f.getBoundingClientRect()
-          const m = f.querySelector('img, video').getBoundingClientRect()
-          return { frame: [Math.round(fr.width), Math.round(fr.height)], media: [Math.round(m.width), Math.round(m.height)], inside: m.left >= fr.left - 1 && m.right <= fr.right + 1 && m.top >= fr.top - 1 && m.bottom <= fr.bottom + 1 }
-        }),
-      )
-      assert.ok(fit.every((f) => f.inside), `${label}: each photo whole inside the frame: ${JSON.stringify(fit)}`)
-      assert.ok(new Set(fit.map((f) => f.frame.join('x'))).size === 1, `${label}: one frame for all`)
-      step(`${label}: the mixed gallery's frame is ${fit[0].frame.join(' × ')}; photos ${fit.map((f) => f.media.join(' × ')).join(', ')}, each whole inside`)
+      // Mixed upright and wide, each whole at its own shape, its caption right
+      // under it, and some of the next one in sight.
+      const fit = await page.evaluate(() => {
+        const track = document.querySelectorAll('.gallery__track')[1]
+        const right = Math.min(innerWidth, track.getBoundingClientRect().right)
+        return [...track.children].map((item, i) => {
+          const m = item.querySelector('img').getBoundingClientRect()
+          const img = item.querySelector('img')
+          const next = track.children[i + 1]?.getBoundingClientRect()
+          return { media: [Math.round(m.width), Math.round(m.height)], shape: m.width / m.height - img.naturalWidth / img.naturalHeight, under: item.querySelector('figcaption').getBoundingClientRect().top - m.bottom, gap: next && next.left - m.right, slice: i === 0 && right - next.left }
+        })
+      })
+      assert.ok(fit.every((f) => Math.abs(f.shape) < 0.02), `${label}: each photo is whole: ${JSON.stringify(fit)}`)
+      assert.ok(fit.every((f) => f.under > 4 && f.under < 20), `${label}: each caption is right under its photo: ${JSON.stringify(fit)}`)
+      assert.ok(fit.slice(0, -1).every((f) => f.gap > 4 && f.gap < 14), `${label}: small gaps: ${JSON.stringify(fit)}`)
+      assert.ok(fit[0].slice > 24, `${label}: some of the next one shows (${fit[0].slice}px)`)
+      step(`${label}: the mixed gallery's photos are ${fit.map((f) => f.media.join(' × ')).join(', ')}, each whole with its caption under it, ${Math.round(fit[0].slice)}px of the second showing beside the first`)
 
-      // The arrows, the keys and the counter.
+      // The arrows, for a mouse, and the keys.
       const first = page.locator('.gallery').first()
+      const press = (name) => first.locator(`.gallery__${name}`).evaluate((b) => b.click())
       await first.scrollIntoViewIfNeeded()
-      assert.equal(await first.locator('.gallery__count').textContent(), '1 of 3')
-      await first.locator('.gallery__next').click()
-      await page.waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '2 of 3')
+      await shows(page, 0, 0)
+      const arrow = await first.locator('.gallery__next').boundingBox()
+      assert.ok(touch ? arrow.width <= 2 : arrow.width > 30, `${label}: the arrows are ${touch ? 'only for a screen reader' : 'there to press'} (${arrow.width}px)`)
+      assert.ok(await first.locator('.gallery__prev').isDisabled(), 'the first has no previous')
+      if (touch) await press('next')
+      else await first.locator('.gallery__next').click()
+      await shows(page, 0, 1)
       await first.locator('.gallery__track').focus()
       await page.keyboard.press('ArrowRight')
-      await page.waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '3 of 3')
+      await shows(page, 0, 2)
       assert.ok(await first.locator('.gallery__next').isDisabled(), 'the last has no next')
+      // Two at once go two.
       await page.keyboard.press('ArrowLeft')
-      await page.waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '2 of 3')
-      step(`${label}: the arrows and the arrow keys step the gallery, "2 of 3", "3 of 3"`)
+      await page.keyboard.press('ArrowLeft')
+      await shows(page, 0, 0)
+      await page.keyboard.press('ArrowRight')
+      await shows(page, 0, 1)
+      assert.equal(await first.locator('.gallery__said').textContent(), '2 of 3', 'which one is said')
+      step(`${label}: the arrows and the arrow keys step the gallery to its last and back`)
 
       // A video playing stops when swiped away.
       const played = await first.locator('video').evaluate(async (v) => {
@@ -521,42 +556,33 @@ try {
         return v.paused ? 'paused' : 'playing'
       })
       if (played === 'playing') {
-        await first.locator('.gallery__prev').click()
+        await press('prev')
         await page.waitForFunction(() => document.querySelector('.gallery video').paused, null, { timeout: 5000 })
         step(`${label}: the clip played in the gallery and stopped when it was moved on from`)
       } else {
-        await first.locator('.gallery__prev').click()
+        await press('prev')
         step(`${label}: this build does not play H.264 (${played}); the pause on swiping is checked where it does`)
       }
-      await page.waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '1 of 3')
+      await shows(page, 0, 0)
 
       // A swipe: the browser's own touch scroll in Chromium.
       // (Once the arrows' smooth scroll back has come to rest.)
-      await page.waitForFunction(() => document.querySelector('.gallery .gallery__track').scrollLeft === 0)
       await page.waitForTimeout(400)
       if (engine === 'chromium' && touch) {
         const box = await first.locator('.gallery__track').boundingBox()
         const cdp = await ctx.newCDPSession(page)
-        await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(box.x + box.width * 0.8), y: Math.round(box.y + box.height / 2), xDistance: -Math.round(box.width * 0.6), yDistance: 0, gestureSourceType: 'touch', speed: 1200 })
-        await page
-          .waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '2 of 3', null, { timeout: 5000 })
-          .catch(async (e) => {
-            console.log('box', box, await first.locator('.gallery__track').evaluate((t) => ({ left: t.scrollLeft, w: t.clientWidth, sw: t.scrollWidth, y: scrollY, count: document.querySelector('.gallery .gallery__count').textContent })))
-            throw e
-          })
-        await page.waitForFunction(() => {
-          const t = document.querySelector('.gallery .gallery__track')
-          return Math.abs(t.scrollLeft / t.clientWidth - 1) < 0.02
-        }, null, { timeout: 3000 }).catch(() => {})
-        const snapped = await first.locator('.gallery__track').evaluate((t) => t.scrollLeft / t.clientWidth)
-        assert.ok(Math.abs(snapped - 1) < 0.02, `${label}: it snapped to the second (${snapped})`)
+        for (const to of [1, 2]) {
+          await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(box.x + box.width * 0.8), y: Math.round(box.y + box.height / 4), xDistance: -Math.round(box.width * 0.6), yDistance: 0, gestureSourceType: 'touch', speed: 1200 })
+          await shows(page, 0, to)
+        }
         await cdp.detach()
-        step(`${label}: a touch swipe moved the gallery one item and it snapped there ("2 of 3")`)
+        step(`${label}: a touch swipe moved the gallery one item and it snapped there, and another to the last`)
       } else {
         await first.locator('.gallery__track').evaluate((t) => t.scrollBy({ left: t.clientWidth * 0.7, behavior: 'instant' }))
-        await page.waitForFunction(() => document.querySelector('.gallery .gallery__count').textContent === '2 of 3', null, { timeout: 5000 })
-        step(`${label}: scrolled part way, the strip snapped to the second ("2 of 3")`)
+        await shows(page, 0, 1)
+        step(`${label}: scrolled part way, the strip snapped to the second`)
       }
+      assert.equal(await page.locator('.lightbox').count(), 0, `${label}: a swipe opens nothing`)
       if (size === 'phone' && engine === 'chromium') await page.screenshot({ path: join(out, 'gallery-post-phone.png') })
 
       // The large view.
@@ -579,20 +605,13 @@ try {
         return img && img.complete && img.naturalWidth > 0
       })
       let lb = await shown()
-      assert.equal(lb.count, '1 of 6', `${label}: six photos in the post, the clip not among them`)
+      assert.ok(await page.locator('.lightbox__next').isHidden(), `${label}: one by itself has nothing to go on to`)
       assert.equal(lb.caption, 'The board on the shelf')
       assert.match(lb.src, /^\/media\/variants\/images\/a\/.+\/(640|960|1280|1920|2560)\.webp$/, `${label}: a copy made for the screen, not the original: ${lb.src}`)
       assert.equal(lb.focus, 'lightbox__close', 'focus moves into it')
       assert.equal(lb.overflow, 'hidden', 'the page behind does not scroll')
       if (size === 'phone' && engine === 'chromium') await page.screenshot({ path: join(out, 'gallery-large-view-post.png') })
       if (size === 'desktop') await page.screenshot({ path: join(out, `gallery-large-view-post-${engine}-desktop.png`) })
-      await page.keyboard.press('ArrowRight')
-      await page.waitForFunction(() => document.querySelector('.lightbox__count').textContent === '2 of 6')
-      lb = await shown()
-      assert.equal(lb.caption, 'The rows in clamps')
-      await page.keyboard.press('ArrowRight')
-      await page.waitForFunction(() => document.querySelector('.lightbox__count').textContent === '3 of 6')
-      assert.equal((await shown()).caption, 'The wheels set in', 'the clip is stepped over')
       // Tab stays inside.
       for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
       assert.ok(await page.evaluate(() => !!document.activeElement?.closest('.lightbox')), `${label}: focus stays in the large view`)
@@ -600,21 +619,39 @@ try {
       await page.waitForSelector('.lightbox', { state: 'detached' })
       assert.equal(await page.evaluate(() => scrollY), scrolled, `${label}: the page did not scroll behind it`)
       assert.equal(await page.evaluate(() => document.documentElement.style.overflow), '')
-      step(`${label}: a tap on a photo opened it large ("1 of 6", ${lb.src.split('/').slice(-1)[0]} for the screen), the keys stepped it, Tab stayed inside, Escape closed it and the page had not moved`)
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('alt')), 'The board on the shelf', `${label}: focus goes back to the photo`)
+      step(`${label}: a tap on a photo by itself opened it large, alone (${lb.src.split('/').slice(-1)[0]} for the screen), Tab stayed inside, Escape closed it and the page had not moved`)
 
-      // A gallery's photo opens there; a tap outside closes.
+      // A gallery's photo opens with the rest of its own gallery, and closes
+      // with the gallery at the one last looked at; a tap outside closes.
       const inGallery = page.locator('.gallery').nth(1).locator('img').first()
       await inGallery.scrollIntoViewIfNeeded()
+      const reading = await page.evaluate(() => scrollY)
       if (touch) await inGallery.tap()
       else await inGallery.click()
       await page.waitForSelector('.lightbox')
-      assert.equal((await shown()).count, '4 of 6')
+      const counted = (text) => page.waitForFunction((text) => document.querySelector('.lightbox__count').textContent === text, text)
+      await counted('1 of 3')
+      await page.keyboard.press('ArrowRight')
+      await counted('2 of 3')
+      assert.equal((await shown()).caption, 'Wide, the whole bench')
+      if (touch) await page.locator('.lightbox__next').tap()
+      else await page.locator('.lightbox__next').click()
+      await counted('3 of 3')
+      // The whole photo is on the screen, once it has come to rest.
+      await page.waitForFunction(() => {
+        const r = document.querySelector('.lightbox__slide[aria-hidden="false"] img').getBoundingClientRect()
+        return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+      })
       // Above the photo, in the strip's room for the bar: the dark around it.
-      const corner = { x: Math.round(device.viewport.width / 2), y: 40 }
+      const corner = { x: Math.round(device.viewport.width * 0.3), y: 40 }
       if (touch) await page.touchscreen.tap(corner.x, corner.y)
       else await page.mouse.click(corner.x, corner.y)
       await page.waitForSelector('.lightbox', { state: 'detached' })
-      step(`${label}: a gallery's photo opened at "4 of 6"; a tap on the dark around it closed it`)
+      await shows(page, 1, 2)
+      assert.equal(await page.evaluate(() => scrollY), reading, `${label}: the page is where it was`)
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('alt')), 'Upright again', `${label}: the photo looked at last has the focus`)
+      step(`${label}: a gallery's photo opened at "1 of 3", stepped to the last, and a tap on the dark around it closed it with the gallery there and the page where it was`)
 
       // A swipe down closes it (touch, in Chromium, where touches can be sent).
       if (engine === 'chromium' && touch) {
@@ -728,6 +765,21 @@ try {
       if (touch) assert.equal(closed.focused, false, `${label}: closing it does not bring the keyboard up`)
       assert.equal(await scrollerOf(), was, `${label}: still not scrolled`)
       step(`${label}: a ${touch ? 'tap' : 'click'} on a thumbnail opened it large ("1 of 7", the clip a player at 3), the editor not focused, the cursor at 0 and the body at ${was}px both before and after`)
+
+      // The preview beside it does what the page does.
+      if (size === 'desktop') {
+        const strip = ed.locator('.editor__preview .gallery').first()
+        await strip.scrollIntoViewIfNeeded()
+        await strip.locator('.gallery__next').click()
+        await shows(ed, 0, 1)
+        await strip.locator('.gallery__next').click()
+        await shows(ed, 0, 2)
+        await strip.locator('img').nth(1).click()
+        await ed.waitForFunction(() => document.querySelector('.lightbox__count')?.textContent === '2 of 2')
+        await ed.keyboard.press('Escape')
+        await ed.waitForSelector('.lightbox', { state: 'detached' })
+        step(`${label}: the preview's gallery stepped by its arrows, and its photo opened large and closed`)
+      }
 
       // The tray.
       const mediaButton = touch && device.viewport.width < 1000 ? ed.locator('.editor__media-btn') : ed.locator('.editor__upload')

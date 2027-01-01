@@ -1159,23 +1159,43 @@ form .checkbox-buttons input {
 /* GALLERIES */
 /*************/
 
-/* A gallery (src/server/markdown.ts): one item wide, swiped with the
- * browser's own scroll snapping. Every item sits in one frame whose shape
- * the page knows from the items' sizes (--gallery-ar), at most 70% of the
- * window's height, each fitted inside it whole; the line under it is there
- * from the start and gets its arrows and counter when the script runs
- * (src/lib/galleryView.ts), so nothing moves. */
+/* A gallery (src/server/markdown.ts): a strip of photos hung from the left,
+ * a slice of the next one showing, swiped with the browser's own scroll
+ * snapping. --slide is the most one may take of it. The strip is as tall as
+ * its tallest photo (--gallery-ar) is at that width, or 70% of the window;
+ * every photo is drawn whole in that, its corners its own, as wide as its
+ * shape (--ar) makes it, its caption right under it. All of that is known
+ * before they load, so nothing moves. On a phone the strip runs to the
+ * screen's edges, as code does (--bleed). */
 .content .gallery {
+  --bleed: 1.25rem;
+  --peek: 1.5rem;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-width: none;
-  margin-block: 1.5lh;
+  margin: 1.5lh calc(-1 * var(--bleed));
+}
+
+.content .gallery:has(.gallery__item:only-child) {
+  --peek: 0px;
+}
+
+.gallery > * {
+  --slide: calc(100cqw - 2 * var(--bleed) - var(--peek));
+  --tall: min(var(--slide) / var(--gallery-ar, 1.3333), 70vh);
 }
 
 .gallery__track {
+  grid-area: 2 / 1;
   display: flex;
   align-items: flex-start;
+  gap: 0.5rem;
+  padding-inline: var(--bleed);
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--bleed);
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
@@ -1189,27 +1209,36 @@ form .checkbox-buttons input {
   outline-offset: 2px;
 }
 
+.content .gallery__frame img:focus-visible {
+  outline-offset: -2px;
+}
+
+/* One of unknown shape has the strip's until it is known. A narrow one keeps
+ * the room a caption needs. */
 .content .gallery__item {
-  flex: 0 0 100%;
-  min-width: 0;
+  --shape: var(--ar, var(--gallery-ar, 1.3333));
+  --wide: min(var(--slide), var(--tall) * var(--shape));
+  flex: none;
+  width: max(var(--wide), min(9rem, var(--slide)));
   margin: 0;
-  scroll-snap-align: center;
+  scroll-snap-align: start;
   scroll-snap-stop: always;
 }
 
+/* The last has the whole width a photo may take, so it stops clear of the one
+ * before it, however narrow it is. */
+.content .gallery__item:last-child {
+  width: var(--slide);
+}
+
 .gallery__frame {
-  container-type: size;
-  width: 100%;
-  aspect-ratio: var(--gallery-ar, 4 / 3);
-  max-height: 70vh;
+  width: var(--wide);
+  height: calc(var(--wide) / var(--shape));
   display: flex;
   align-items: center;
 }
 
-/* One of unknown size fills the frame, its picture fitted inside; one of
- * known size is drawn at the size that fits, so its corners are its own. */
-.content .gallery__frame img,
-.content .gallery__frame video {
+.content .gallery__frame :is(img, video) {
   display: block;
   flex: none;
   width: 100%;
@@ -1218,25 +1247,22 @@ form .checkbox-buttons input {
   max-height: none;
   margin: 0;
   object-fit: contain;
-  object-position: 0 50%;
+  object-position: 0 0;
   background: none;
-}
-
-.content .gallery__frame img.sized,
-.content .gallery__frame video.sized {
-  width: min(100cqw, calc(100cqh * var(--ar)));
-  height: auto;
-  aspect-ratio: var(--ar);
 }
 
 .content .gallery__frame video.sized {
   background-color: var(--gray-200);
 }
 
-/* With script, on a post's page (not the editor's preview, which has no
- * gallery script), a gallery's lazy photos past the first wait for
- * src/lib/galleryView.ts to mark them near (the one shown and those either
- * side of it), since the browser's own lazy loading would otherwise fetch
+.content .gallery__item figcaption {
+  max-width: max(var(--wide), 9rem);
+}
+
+/* With script, on a post's page (not the editor's preview, which is drawn
+ * again at every change), a gallery's lazy photos past the first wait for
+ * src/lib/galleryView.ts to mark them near (those in sight and either side of
+ * the one shown), since the browser's own lazy loading would otherwise fetch
  * several ahead in one browser and none in another. A lazy photo not drawn
  * is not fetched; its frame keeps its room. Without script, every photo is
  * the browser's own lazy loading, as before. */
@@ -1246,80 +1272,85 @@ form .checkbox-buttons input {
   }
 }
 
-.gallery__bar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  height: 2.25rem;
-  margin-top: 0.75rem;
-  font-size: var(--small);
-  line-height: 1;
-  color: var(--quiet);
-}
-
-.gallery__count {
-  min-width: 6em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
+/* The arrows src/lib/galleryView.ts adds: a scrap of the page's paper at
+ * either end, level with the middle of the least tall photo, so they are over
+ * every one and stay where they are. The next one lies on the slice of the
+ * photo it goes to. */
 .gallery__prev,
 .gallery__next {
-  visibility: hidden;
-  box-sizing: border-box;
+  grid-area: 2 / 1;
+  align-self: start;
+  z-index: 1;
   width: 2.25rem;
-  height: 2.25rem;
-  display: inline-flex;
+  height: 2.75rem;
+  margin: calc(min(var(--tall), var(--slide) / var(--gallery-wide, var(--gallery-ar, 1.3333))) / 2 - 1.375rem) 0.75rem 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  border: 1px solid var(--rule);
-  border-radius: 50%;
+  background-color: color-mix(in oklab, var(--bg) 88%, transparent);
   color: var(--link);
   cursor: pointer;
-  font-size: 1.25rem;
-  line-height: 1;
+}
+
+.gallery__prev {
+  justify-self: start;
+}
+
+.gallery__next {
+  justify-self: end;
 }
 
 /* Chevrons, drawn with two borders. */
 .gallery__prev::before,
 .gallery__next::before {
   content: '';
-  width: 0.45rem;
-  height: 0.45rem;
-  border-left: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-}
-
-.gallery__prev::before {
-  margin-left: 0.2rem;
-  transform: rotate(45deg);
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateX(0.125rem) rotate(45deg);
 }
 
 .gallery__next::before {
-  margin-right: 0.2rem;
-  transform: rotate(-135deg);
+  transform: translateX(-0.125rem) rotate(-135deg);
 }
 
-.gallery--live .gallery__prev,
-.gallery--live .gallery__next {
-  visibility: visible;
-}
-
-.gallery__prev:hover:not(:disabled),
-.gallery__next:hover:not(:disabled) {
-  border-color: currentColor;
+.gallery__prev:hover,
+.gallery__next:hover {
+  background-color: var(--bg);
 }
 
 .gallery__prev:disabled,
 .gallery__next:disabled {
-  cursor: default;
-  opacity: 0.35;
+  visibility: hidden;
+}
+
+/* Where there is only a finger to swipe with, the slice of the next photo
+ * says enough; the arrows are there for a screen reader, and for a keyboard
+ * that comes to one. The same goes for which photo is shown, in words. */
+.gallery__said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media not all and (any-hover: hover) {
+  .gallery__prev:not(:focus-visible),
+  .gallery__next:not(:focus-visible) {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* Lines of a gallery that are not images, for the admin only. */
 .content .gallery__notice {
-  margin: 0 0 0.5rem;
+  grid-area: 1 / 1;
+  margin: 0 var(--bleed) 0.5rem;
   padding: 0.5rem 0.75rem 0.5rem 1.75rem;
   background-color: var(--warning-200);
   color: var(--gray-800);
@@ -1392,10 +1423,18 @@ form .checkbox-buttons input {
 }
 
 .lightbox__frame {
-  --room: calc(100dvh - 9.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  --caption: 0rem;
+  --room: calc(100dvh - 4.75rem - var(--caption) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Room for a few lines of its caption. A longer one has what the photo leaves
+ * it, and scrolls. */
+.lightbox__frame:has(+ .lightbox__caption) {
+  --caption: 4.75rem;
 }
 
 .lightbox__frame[style*="--ar"] {
@@ -1443,8 +1482,8 @@ form .checkbox-buttons input {
 
 .lightbox__caption {
   box-sizing: border-box;
+  min-height: 0;
   max-width: 40rem;
-  max-height: 4.5rem;
   overflow-y: auto;
   margin-top: 0.75rem;
   padding: 0 1rem;
@@ -1452,6 +1491,7 @@ form .checkbox-buttons input {
   font-size: 0.875rem;
   line-height: 1.5;
   color: hsla(0, 0%, 100%, 0.88);
+  touch-action: pan-x pan-y pinch-zoom;
 }
 
 .lightbox button {
@@ -1464,8 +1504,7 @@ form .checkbox-buttons input {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 9999px;
-  background-color: hsla(0, 0%, 100%, 0.12);
+  background-color: hsla(20, 12%, 5%, 0.6);
   color: #fff;
   cursor: pointer;
 }
@@ -1517,11 +1556,22 @@ form .checkbox-buttons input {
   right: calc(0.75rem + env(safe-area-inset-right, 0px));
 }
 
-/* On a touch screen the photo is swiped; the arrows would only cover it. */
+/* On a touch screen the photo is swiped, and arrows over it would only cover
+ * it: they are at the top, beside Close, for whoever does not. */
 @media (hover: none) and (pointer: coarse) {
   .lightbox__prev,
   .lightbox__next {
-    display: none !important;
+    top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    transform: none;
+  }
+
+  .lightbox__prev {
+    left: auto;
+    right: calc(7.25rem + env(safe-area-inset-right, 0px));
+  }
+
+  .lightbox__next {
+    right: calc(4rem + env(safe-area-inset-right, 0px));
   }
 }
 
@@ -1595,6 +1645,11 @@ form .checkbox-buttons input {
     max-width: var(--measure);
     margin-inline: 0;
     font-size: 0.8125rem;
+  }
+
+  .content .gallery {
+    --bleed: 0px;
+    --peek: 4.25rem;
   }
 
   .thumb img {

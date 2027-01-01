@@ -10,7 +10,7 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v15), .macCatalyst(.v26)],
     products: [.library(name: "SchierKit", targets: ["SchierKit"])],
     targets: [
-        .target(name: "SchierKit"),
+        .target(name: "SchierKit", resources: [.copy("Resources/page.js")]),
         .testTarget(name: "SchierKitTests", dependencies: ["SchierKit"], exclude: ["Fixtures"]),
     ]
 )

@@ -567,6 +567,9 @@ sizes to fit the reader, uploads made safe, and video. Built 2026-12-06
 
 ## Gallery, media tray and large view (2026-12-07)
 
+How a gallery looks on the page, its arrows and counter, and what the large
+view goes through changed on 2026-12-31: see Peek galleries below.
+
 For short posts written from phone photos: a post shows only the photos the
 story needs, the rest are kept with it, and the non-essential ones are
 grouped. Built 2026-12-07 (`src/lib/gallery.ts`, `lightbox.ts`,
@@ -869,6 +872,36 @@ single."
 - Taking a photo out never deletes a file on the site.
 - Not in this round: a drawer of a post's photos in the app, or uploading now
   to use later ("Not even sure it's a good idea").
+
+## Peek galleries (2026-12-31)
+
+"Feels like we didn't style the gallery for the new theme? Ugly", then "Let's
+try peek" and "then we need click to expand full". In place of the one-wide
+strip with round buttons and "1 of 3" under it:
+
+- **A slice of the next photo shows**, which says there is more without dots
+  or a count. Photos hang from the left of the column with small gaps, each
+  drawn whole at its own shape in a strip as tall as the tallest, its caption
+  right under it as under any photo. On a phone the strip runs to the
+  screen's edges. The last stops with a slice of the one before it showing.
+- **Arrows are for whoever does not swipe**: two scraps of the page's paper
+  over the photos in the post's color, the next one on the slice it goes to,
+  always in the same place. Where there is only a finger they are for a
+  screen reader alone.
+- **A tap, a click or Enter opens a photo full screen**, whole, with its
+  caption. This replaces "through every photo of the post in order": a
+  gallery's goes through its own gallery, and one by itself is alone. Closed,
+  the page is where it was and the gallery at the photo last looked at. On a
+  touch screen Previous and Next are beside Close, where before there were
+  none. A photo that is a link stays a link.
+- **The same everywhere a post is drawn**: its page, the web editor's preview
+  (which had neither), and the app's reader and preview, which run the site's
+  own code for it (`src/lib/postPhotos.ts`, `src/lib/appPage.ts`).
+- **The app's preview shows what is not uploaded yet**, from the device, and
+  still uploads only on Save. A file that is gone is a line in its place.
+- To put it out: the site first, then the app. An app from before goes on
+  working with the new site, without arrows. The new app on the old site
+  has galleries in their old frame, with a second pair of arrows under it.
 
 ## Mono and post colors (2026-12-31)
 

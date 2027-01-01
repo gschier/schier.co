@@ -42,8 +42,10 @@ function ProjectPage() {
   const { project, writing } = data
   return (
     <Site>
-      <Article html={projectInner(project, admin ? adminLinks.edit(project.id) : undefined)} />
-      {writing.length > 0 && <PostList posts={writing} heading="Related writing" />}
+      <div className="blog-post-container">
+        <Article html={projectInner(project, admin ? adminLinks.edit(project.id) : undefined)} />
+        {writing.length > 0 && <PostList posts={writing} heading="Related writing" />}
+      </div>
     </Site>
   )
 }

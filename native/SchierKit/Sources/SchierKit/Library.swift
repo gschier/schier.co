@@ -955,11 +955,15 @@ public final class Library {
     }
 
     /// A post as the site renders it, the last one seen when it cannot be
-    /// asked.
+    /// asked. One with files that are only here (PreviewFiles) is asked for
+    /// each time and never kept, as their addresses are good for one look;
+    /// and the last one seen would be without them.
     public func rendered(_ post: SitePost) async throws -> String {
         struct Page: Codable { var updatedAt: String; var html: String }
+        if post.content.contains("](\(PreviewFiles.scheme)://") { return try await api.preview(post.content).html }
         let kept = store.cached(Page.self, "page-\(post.id)")
-        if let kept, kept.updatedAt == post.updatedAt, !kept.html.contains("video-pending") { return kept.html }
+        // Nor is one with a gallery as it was drawn before 2026-12-31.
+        if let kept, kept.updatedAt == post.updatedAt, !kept.html.contains("video-pending"), !kept.html.contains("gallery__bar") { return kept.html }
         do {
             let html = try await api.preview(post.content).html
             store.cache(Page(updatedAt: post.updatedAt, html: html), "page-\(post.id)")
