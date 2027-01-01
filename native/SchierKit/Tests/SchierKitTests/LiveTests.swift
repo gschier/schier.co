@@ -216,6 +216,52 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         #expect(back.content == read.content && back.published && back.date == read.date && back.slug == read.slug)
     }
 
+    /// A project through the real API: made, its photo featured from one
+    /// file, linked, listed, published, changed, and its version brought back.
+    @Test func aProjectIsMadeLinkedPublishedAndRestored() async throws {
+        let library = try await library()
+        await library.refresh()
+        #expect(library.hasProjects && library.remote.first { $0.slug == "yaak" }?.project == ProjectFacts(started: "2023", ongoing: true, website: "https://yaak.app", revenue: "$5k/month"))
+        let about = try #require(library.remote.first { $0.slug == "counting-things-in-sql" })
+        let id = library.newPost(isProject: true)
+        let asset = try library.add(try await MediaIntake.read(MediaTests().image(.jpeg, 900, 700)), to: id)
+        library.edit(id) {
+            $0.document = PostDocument(title: "A lamp of ash", blocks: [.paragraph(Paragraph(.body, "For the hall.")), .media(MediaBlock(kind: .image, asset: asset.id, caption: "Lit"))])
+            $0.details.project = ProjectFacts(started: "2021-06", ended: "2022", status: "Finished", website: "example.com/lamp")
+            $0.details.tags = ["Lighting"]
+            $0.details.image = .init(asset: asset.id)
+            $0.details.links = [about.id]
+        }
+        try await library.save(id)
+        let made = try #require(library.records[id]?.link?.post)
+        #expect(made.id.hasPrefix("prj_") && made.title == "A lamp of ash" && made.slug == "a-lamp-of-ash" && made.tags == ["Lighting"] && !made.published)
+        #expect(made.project == ProjectFacts(started: "2021-06", ended: "2022", status: "Finished", website: "https://example.com/lamp"))
+        #expect(made.content == "For the hall.\n\n![Lit](\(made.image))\n" && made.links?.map(\.slug) == [about.slug])
+        #expect(library.records[id]?.standing == .saved && library.records[id]?.details.links == nil)
+        #expect(try await library.api.post(about.id).links?.map(\.slug) == ["a-lamp-of-ash"])
+        #expect(try await library.rendered(made.asDrawn).contains("<div class=\"meta\"><span>Jun 2021 – 2022</span> <span>Finished</span> <span>Lighting</span></div>"))
+
+        func page() async throws -> Int { ((try await URLSession.shared.data(from: site.appending(path: made.page))).1 as! HTTPURLResponse).statusCode }
+        #expect(try await page() == 404)
+        try await library.publish(id)
+        #expect(try await page() == 200)
+        library.edit(id) { $0.details.project?.status = ""; $0.details.links = [] }
+        await #expect(throws: SiteError.self) { try await library.save(id) }
+        try await library.showChanges(id)
+        // Made, and then its photo once that was up.
+        let list = try await library.revisions(made.id)
+        #expect(list.revisions.map(\.whatItDid) == ["Changed the status and linked posts", "Published", "Changed the text and featured image", "Created"])
+        try await library.restore(try await library.revision(made.id, 2), of: made.id)
+        #expect(library.records[id]?.details.project?.status == "Finished" && library.records[id]?.links == [] && library.records[id]?.standing == .published)
+        // Found again after a refresh, as it is, and then gone.
+        await library.refresh()
+        #expect(library.remote.first { $0.id == made.id }?.project?.ended == "2022")
+        try await library.unpublish(id)
+        #expect(try await page() == 404)
+        try await library.deleteEverywhere(id)
+        #expect(try await library.api.post(about.id).links == [])
+    }
+
     /// A color by itself, through the real API: chosen, taken off, left out,
     /// told in the versions and brought back.
     @Test func aColorIsSavedByItselfAndRestored() async throws {
