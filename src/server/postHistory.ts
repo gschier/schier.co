@@ -40,7 +40,7 @@ const SAID = ['title', 'slug', 'content', 'summary', 'image', 'tags', 'date', 's
 
 type State = Pick<BlogPost, (typeof KEPT)[number]>
 
-const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b)
+export const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b)
 
 const differences = (from: State, to: State): string[] => SAID.filter((field) => !same(from[field], to[field]) && (field !== 'date' || (from.published && to.published)))
 
@@ -49,7 +49,7 @@ const mediaOf = (tray: string[], content: string) => [...new Set([...tray, ...me
 
 const latest = (tx: Tx, postId: string) => tx.postRevision.findFirst({ where: { postId }, orderBy: { number: 'desc' } })
 
-async function add(tx: Tx, post: BlogPost, before: PostRevision | null, how: { action: RevisionAction; by?: By; restored?: number }): Promise<PostRevision> {
+async function add(tx: Tx, post: BlogPost, before: PostRevision | null, how: { action: RevisionAction; by?: By; restored?: number; also?: string[] }): Promise<PostRevision> {
   const tray = await tx.postMedia.findMany({ where: { postId: post.id }, orderBy: { position: 'asc' }, select: { key: true } })
   return tx.postRevision.create({
     data: {
@@ -60,7 +60,7 @@ async function add(tx: Tx, post: BlogPost, before: PostRevision | null, how: { a
       source: how.by?.source ?? '',
       client: how.by?.client ?? '',
       restored: how.restored,
-      changed: before ? differences(before, post) : [],
+      changed: before ? [...differences(before, post), ...(how.also ?? [])] : [],
       ...(Object.fromEntries(KEPT.map((field) => [field, post[field]])) as State),
       media: mediaOf(tray.map((m) => m.key), post.content),
     },
@@ -75,8 +75,9 @@ export async function captureBefore(tx: Tx, post: BlogPost): Promise<void> {
 }
 
 /// Keeps [post] as it has just been saved, in the save's own transaction.
-export async function record(tx: Tx, post: BlogPost, action: RevisionAction, by: By, restored?: number): Promise<void> {
-  await add(tx, post, await latest(tx, post.id), { action, by, restored })
+/// [also] is what else the save changed that no version has: its projects.
+export async function record(tx: Tx, post: BlogPost, action: RevisionAction, by: By, restored?: number, also?: string[]): Promise<void> {
+  await add(tx, post, await latest(tx, post.id), { action, by, restored, also })
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +160,7 @@ export type Revision = RevisionSummary & {
   restore: RestorePlan
 }
 
-const pins = (content: string) => [...new Set(widgetInfos(content).flatMap((info) => parsePin(info) ?? []).map(pinText))]
+export const pins = (content: string) => [...new Set(widgetInfos(content).flatMap((info) => parsePin(info) ?? []).map(pinText))]
 
 /// The version [number] of [post], or null when it has no such version.
 export async function getRevision(post: BlogPost, number: number): Promise<Revision | null> {

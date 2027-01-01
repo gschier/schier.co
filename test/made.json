@@ -1,0 +1,32 @@
+{
+  "labels": [
+    { "started": "", "ended": "", "ongoing": false, "label": "" },
+    { "started": "", "ended": "", "ongoing": true, "label": "Ongoing" },
+    { "started": "2022", "ended": "", "ongoing": false, "label": "2022" },
+    { "started": "2022-12", "ended": "", "ongoing": false, "label": "Dec 2022" },
+    { "started": "2022-12-04", "ended": "", "ongoing": false, "label": "Dec 4, 2022" },
+    { "started": "2023", "ended": "", "ongoing": true, "label": "2023–now" },
+    { "started": "2023-02", "ended": "", "ongoing": true, "label": "Feb 2023 – now" },
+    { "started": "2014", "ended": "2019", "ongoing": false, "label": "2014–2019" },
+    { "started": "2014", "ended": "2019-07", "ongoing": false, "label": "2014 – Jul 2019" },
+    { "started": "2014-03", "ended": "2019", "ongoing": false, "label": "Mar 2014 – 2019" },
+    { "started": "2022", "ended": "2022", "ongoing": false, "label": "2022" }
+  ],
+  "refused": [
+    { "started": "22", "ended": "", "ongoing": false },
+    { "started": "2022-13", "ended": "", "ongoing": false },
+    { "started": "2022-02-30", "ended": "", "ongoing": false },
+    { "started": "2022-2", "ended": "", "ongoing": false },
+    { "started": "last year", "ended": "", "ongoing": false },
+    { "started": "1022", "ended": "", "ongoing": false },
+    { "started": "2022", "ended": "2021", "ongoing": false },
+    { "started": "2022-05", "ended": "2022-04-30", "ongoing": false },
+    { "started": "", "ended": "2019", "ongoing": false },
+    { "started": "2022", "ended": "2023", "ongoing": true }
+  ],
+  "taken": [
+    { "started": "2022-05", "ended": "2022", "ongoing": false },
+    { "started": "2024-02-29", "ended": "", "ongoing": false }
+  ],
+  "newestFirst": ["2026-03-02", "2026-03", "2026", "2024-12-31", "2024", "1999", "", ""]
+}

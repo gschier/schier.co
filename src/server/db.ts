@@ -12,9 +12,10 @@ export const db = new PrismaClient({ adapter })
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 
 /// An id as the Go site made them: a prefix (pst_, usr_, ses_, sub_, snd_,
-/// and since then oac_ and oag_ for OAuth's clients and grants) and twelve
-/// random letters and digits, 16 characters in a VARCHAR(25).
-export function newId(prefix: 'pst_' | 'usr_' | 'ses_' | 'sub_' | 'snd_' | 'oac_' | 'oag_'): string {
+/// and since then oac_ and oag_ for OAuth's clients and grants, and prj_ for
+/// projects) and twelve random letters and digits, 16 characters in a
+/// VARCHAR(25).
+export function newId(prefix: 'pst_' | 'usr_' | 'ses_' | 'sub_' | 'snd_' | 'oac_' | 'oag_' | 'prj_'): string {
   let id = prefix
   for (let i = 0; i < 12; i++) id += LETTERS[randomInt(LETTERS.length)]
   return id

@@ -43,6 +43,7 @@ model BlogPost {
   user       User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   media      PostMedia[]
   revisions  PostRevision[]
+  projects   ProjectPost[]
 
   @@map("blog_posts")
 }
@@ -278,4 +279,111 @@ model PostRevision {
 
   @@id([postId, number])
   @@map("post_revisions")
+}
+
+/// Something made, on the timeline at /projects with a page of its own
+/// (BRIEF.md, Things I've made). In a table apart from the posts, so nothing
+/// that reads posts (the blog, the feed, search, the newsletter) can come
+/// upon one.
+model Project {
+  id         String   @id @db.VarChar(25)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+  /// Its page, /projects/{slug}.
+  slug       String   @unique
+  title      String
+  /// Its page's body, in markdown, as a post's.
+  content    String   @default("")
+  /// What the timeline says of it; empty for the opening of the content.
+  summary    String   @default("")
+  /// The featured image; empty for none.
+  image      String   @default("")
+  /// #rrggbb; empty for the site's own.
+  accent     String   @default("")
+  categories String[] @default([])
+  /// When it was made, as exactly as is known (src/lib/made.ts): 2022,
+  /// 2022-12 or 2022-12-24; empty when it is not. Not when it was written
+  /// down, published or edited.
+  started    String   @default("")
+  /// When it was finished, where it took a while; as started.
+  ended      String   @default("")
+  ongoing    Boolean  @default(false)
+  /// In a word or two: In progress, Acquired, Retired.
+  status     String   @default("")
+  website    String   @default("")
+  /// Where its source code or plans are.
+  sourceUrl  String   @default("") @map("source_url")
+  /// As it is said: $5k/month.
+  revenue    String   @default("")
+  published  Boolean  @default(false)
+  /// Which comes first of those made at the same time, lowest first: the
+  /// order the software was in before the timeline.
+  position   Int      @default(0)
+  media      ProjectMedia[]
+  revisions  ProjectRevision[]
+  posts      ProjectPost[]
+
+  @@map("projects")
+}
+
+/// A post about a project. Linked from either side; who sees it is up to
+/// both being out (src/server/projects.ts).
+model ProjectPost {
+  projectId String   @map("project_id") @db.VarChar(25)
+  postId    String   @map("post_id") @db.VarChar(25)
+  createdAt DateTime @default(now()) @map("created_at")
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  post      BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([projectId, postId])
+  @@index([postId])
+  @@map("project_posts")
+}
+
+/// A project's media tray, as post_media is a post's.
+model ProjectMedia {
+  projectId String   @map("project_id") @db.VarChar(25)
+  key       String
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at")
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([projectId, key])
+  @@map("project_media")
+}
+
+/// One saved version of a project, as post_revisions has a post's
+/// (src/server/projectHistory.ts). Which posts it is linked to is not in it.
+model ProjectRevision {
+  projectId  String   @map("project_id") @db.VarChar(25)
+  number     Int
+  savedAt    DateTime @map("saved_at")
+  /// create, update, publish, unpublish or restore; baseline for one the
+  /// migration made.
+  action     String
+  /// web, mcp, or empty for the migration.
+  source     String   @default("")
+  client     String   @default("")
+  restored   Int?
+  changed    String[] @default([])
+  slug       String
+  title      String
+  content    String
+  summary    String
+  image      String
+  accent     String
+  categories String[] @default([])
+  started    String
+  ended      String
+  ongoing    Boolean
+  status     String
+  website    String
+  sourceUrl  String   @map("source_url")
+  revenue    String
+  published  Boolean
+  media      String[] @default([])
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([projectId, number])
+  @@map("project_revisions")
 }

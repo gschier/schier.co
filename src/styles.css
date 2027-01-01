@@ -276,8 +276,7 @@ a:hover {
   text-decoration-color: currentColor;
 }
 
-.plain-links a:not(:hover, [aria-current]),
-.project h3 a:not(:hover) {
+.plain-links a:not(:hover, [aria-current]) {
   text-decoration-color: transparent;
 }
 
@@ -390,7 +389,8 @@ hr {
 /* LISTS */
 /*********/
 
-/* Posts, made to be run down: the title, what it is about, when. */
+/* Posts and projects, made to be run down: the title, what it is about,
+ * when. */
 .post-list {
   margin-top: 2.5lh;
 }
@@ -425,6 +425,60 @@ hr {
   margin-top: 1.5lh;
 }
 
+/* A featured image, small and square at the right, level with the title,
+ * beside the words of a list's line or a project's title. Only what has one
+ * makes room for it. */
+.has-thumb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1.25rem;
+}
+
+.thumb {
+  /* The title's letters start a little under the top of its line. */
+  margin-top: 0.3125rem;
+}
+
+.thumb img {
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
+/* What is known of a project, in a line, each a few words. */
+.post-list__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1em;
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Kinds of project to choose from. */
+.filters {
+  margin-top: 1.5lh;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.filters + .post-list {
+  margin-top: 2lh;
+}
+
+/* What a post is about that has a page of its own. */
+.post-projects {
+  margin-top: 2lh;
+  color: var(--quiet);
+  font-size: var(--small);
+}
+
+.post-projects + .post-end {
+  margin-top: 1lh;
+}
+
 /* What only the admin is shown about a post in a list. */
 .post-list .post-list__counts,
 .tags {
@@ -449,22 +503,6 @@ hr {
 }
 
 .pagination__page {
-  color: var(--quiet);
-}
-
-.content .project img {
-  display: inline-block;
-  height: 1.25rem;
-  margin-right: 0.5rem;
-  vertical-align: -0.25rem;
-}
-
-.content .project {
-  margin-top: 1.5lh;
-}
-
-.project :is(p, small) {
-  display: block;
   color: var(--quiet);
 }
 
@@ -1559,15 +1597,9 @@ form .checkbox-buttons input {
     font-size: 0.8125rem;
   }
 
-  /* Dates move out to the right edge, level with their titles. */
-  .post-list li {
-    display: grid;
-    grid-template-columns: minmax(0, var(--measure)) 1fr;
-  }
-
-  .post-list time {
-    grid-area: 1 / 2;
-    justify-self: end;
+  .thumb img {
+    width: 6rem;
+    height: 6rem;
   }
 
   .site-foot {
@@ -2165,6 +2197,37 @@ form input#i-title {
 .editor__fields .f-stage { grid-column: span 2; }
 .editor__fields .f-unlisted { grid-column: span 2; }
 .editor__fields .f-accent { grid-column: span 5; }
+.editor__fields .f-links { grid-column: span 12; }
+.editor__fields :is(.f-started, .f-ended) { grid-column: span 3; }
+.editor__fields :is(.f-ongoing, .f-status, .f-revenue) { grid-column: span 2; }
+.editor__fields :is(.f-website, .f-sourceUrl) { grid-column: span 6; }
+
+/* The photos of the text, one of them featured. */
+.editor__featured {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editor__featured button {
+  border: 2px solid transparent;
+  border-radius: 0.375rem;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.editor__featured button[aria-pressed="true"] {
+  border-color: var(--txt-link);
+}
+
+.editor__featured img {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: 0.1875rem;
+}
 
 .editor__image-field {
   display: flex;

@@ -1,10 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { error, json } from '#/server/http'
 import { accessOf } from '#/server/oauth'
+import { checkUploadUrl } from '#/server/uploadUrls'
 
-// Where the MCP's upload_video sends a video (src/server/video.ts,
-// videoUploadUrl): PUT the file as the body to the signed address it gave,
-// within the hour (curl -T clip.mov '<url>'). Streamed to disk, up to
+// Where the MCP's upload_video sends a video: PUT the file as the body to the
+// signed address it gave (src/server/uploadUrls.ts), within the hour
+// (curl -T clip.mov '<url>'). Kept by src/server/video.ts: streamed to disk, up to
 // 500 MB, then converted in the background like the editor's uploads, and
 // put in the media tray of the post the address was made for, if any.
 // Answers { path: "/media/video/{id}.mp4" }. Anything without a good
@@ -14,10 +15,10 @@ export const Route = createFileRoute('/api/upload/video')({
   server: {
     handlers: {
       PUT: async ({ request }) => {
-        const { checkVideoUploadUrl, isVideoUpload, MAX_VIDEO_BYTES, uploadVideo, VideoRefusal } = await import('#/server/video')
+        const { isVideoUpload, MAX_VIDEO_BYTES, uploadVideo, VideoRefusal } = await import('#/server/video')
         const url = new URL(request.url)
         const grant = url.searchParams.get('grant')
-        const signed = checkVideoUploadUrl(url, Date.now(), grant ? await accessOf(grant) : null)
+        const signed = checkUploadUrl('video', url, Date.now(), grant ? await accessOf(grant) : null)
         if (signed === null) return error(404, 'Not Found')
         const { name, post } = signed
         const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()

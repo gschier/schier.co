@@ -2,14 +2,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { PostList, Site, pageHead } from '#/components/site'
 import { searchPosts } from '#/server/posts'
-import { preview } from '#/server/views'
+import { previews } from '#/server/views'
 
 // Search: ?query= matched against the
 // posts' content, titles and tags.
 
 const getResults = createServerFn({ method: 'GET' })
   .validator((query: string) => query)
-  .handler(async ({ data: query }) => ({ query, results: (await searchPosts(query)).map(preview) }))
+  .handler(async ({ data: query }) => ({ query, results: await previews(await searchPosts(query)) }))
 
 export const Route = createFileRoute('/blog/search')({
   validateSearch: (search: Record<string, unknown>): { query?: string } => (typeof search.query === 'string' ? { query: search.query } : {}),

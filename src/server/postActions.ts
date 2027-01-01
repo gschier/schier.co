@@ -21,6 +21,7 @@ import { db, newId } from '#/server/db'
 import { renderMarkdown, summarize, widgetInfos } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
 import { captureBefore, planRestore, record, type By, type RevisionAction, type Tx } from '#/server/postHistory'
+import { changeLinks, type LinkChange } from '#/server/projectLinks'
 import { publishProblem } from '#/server/widgets'
 
 /// A refusal meant for the person or agent asking: a duplicate slug, a post
@@ -136,14 +137,14 @@ export function cleanTags(tags: string[]): string[] {
 /// every existing post has.
 const SLUG = /^[a-z0-9][a-z0-9_-]*$/
 
-function checkSlug(slug: string) {
+export function checkSlug(slug: string) {
   if (slug.length > 200) throw new PostActionError('A slug is at most 200 characters')
   if (!SLUG.test(slug)) {
     throw new PostActionError(`"${slug}" is not a usable slug: use lower-case letters, digits, - and _ (for example "${slugify(slug) || 'my-post'}"), or leave it empty to make one from the title`)
   }
 }
 
-const lineEndings = (content: string) => content.replace(/\r\n/g, '\n')
+export const lineEndings = (content: string) => content.replace(/\r\n/g, '\n')
 
 // ---------------------------------------------------------------------------
 // Finding posts.
@@ -199,15 +200,19 @@ export type PostFields = {
   unlisted?: boolean
   /// The color its page is drawn in, #rrggbb; empty for the site's own.
   accent?: string
+  /// Projects it is about, by slug or id, to link and to unlink; the rest
+  /// stay as they are.
+  linkProjects?: string[]
+  unlinkProjects?: string[]
 }
 
-function toAccent(value: string): string {
+export function toAccent(value: string): string {
   const accent = cleanAccent(value)
   if (accent === null) throw new PostActionError(`"${value}" is not a color; use one such as #3b6ea5, or leave it empty for the site's own`)
   return accent
 }
 
-function toDate(value: Date | string): Date {
+export function toDate(value: Date | string): Date {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) throw new PostActionError(`"${String(value)}" is not a date; use an ISO 8601 date such as 2026-10-13T09:00:00Z`)
   return date
@@ -225,7 +230,15 @@ async function author(): Promise<string | null> {
 }
 
 /// Room for a long post on a busy database; Prisma's own limits are shorter.
-const SAVING = { maxWait: 10_000, timeout: 20_000 }
+export const SAVING = { maxWait: 10_000, timeout: 20_000 }
+
+/// Makes [change] to the projects the post [postId] is about, and says
+/// whether that changed anything.
+async function link(tx: Tx, postId: string, change: LinkChange): Promise<boolean> {
+  const { changed, missing } = await changeLinks(tx, { postId }, change)
+  if (missing.length) throw new PostActionError(`No project has the slug or id "${missing.join('", "')}"`)
+  return changed
+}
 
 /// Changes the post [slugOrId] as [edit] says and keeps the version that
 /// makes, both or neither. One save at a time for each post, and [edit] is
@@ -237,7 +250,7 @@ async function save(
   by: By,
   action: RevisionAction,
   edit: (post: BlogPost, tx: Tx) => Promise<Prisma.BlogPostUpdateInput | null> | Prisma.BlogPostUpdateInput | null,
-  { seen, restored }: { seen?: Date; restored?: number } = {},
+  { seen, restored, links }: { seen?: Date; restored?: number; links?: LinkChange } = {},
 ): Promise<BlogPost> {
   const { id } = await getPost(slugOrId)
   return db.$transaction(async (tx) => {
@@ -252,7 +265,8 @@ async function save(
     // readings of a post apart.
     const updatedAt = new Date(Math.max(Date.now(), post.updatedAt.getTime() + 1))
     const saved = await tx.blogPost.update({ where: { id }, data: { ...data, updatedAt } })
-    await record(tx, saved, action, by, restored)
+    const isLinked = links ? await link(tx, id, links) : false
+    await record(tx, saved, action, by, restored, isLinked ? ['projects'] : [])
     return saved
   }, SAVING)
 }
@@ -287,6 +301,7 @@ export async function createPost(fields: PostFields, by: By): Promise<BlogPost> 
     post = await db.$transaction(async (tx) => {
       await refuseTakenSlug(tx, slug)
       const made = await tx.blogPost.create({ data })
+      await link(tx, made.id, { link: fields.linkProjects })
       await record(tx, made, 'create', by)
       return made
     }, SAVING)
@@ -367,7 +382,7 @@ export async function updatePost(slugOrId: string, fields: PostFields, by: By, e
 
   let saved: BlogPost
   try {
-    saved = await save(slugOrId, by, 'update', edit, { seen })
+    saved = await save(slugOrId, by, 'update', edit, { seen, links: { link: fields.linkProjects, unlink: fields.unlinkProjects } })
   } catch (error) {
     slugRace(error, wanted)
   }

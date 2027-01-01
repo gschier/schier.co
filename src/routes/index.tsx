@@ -2,12 +2,12 @@ import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { FullSubscriptionForm, PostList, Site, pageHead } from '#/components/site'
 import { recentPosts } from '#/server/posts'
-import { card } from '#/server/views'
+import { cards } from '#/server/views'
 
 // The home page: who Greg is, the five
 // newest posts and the newsletter.
 
-const getHome = createServerFn({ method: 'GET' }).handler(async () => (await recentPosts(5)).map(card))
+const getHome = createServerFn({ method: 'GET' }).handler(async () => cards(await recentPosts(5)))
 
 export const Route = createFileRoute('/')({
   loader: () => getHome(),

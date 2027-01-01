@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import { NotFound, Site, adminLinks, pageHead } from '#/components/site'
+import { AdminHead, NotFound, Site, adminLinks, pageHead } from '#/components/site'
 import { adminList, type ListRow } from '#/server/editor'
 import { notFoundData } from '#/server/pages'
 
@@ -26,12 +26,7 @@ function AdminPage() {
   return (
     <Site>
       <div className="content admin">
-        <div className="row-spaced admin__head">
-          <h1>Posts</h1>
-          <a href={adminLinks.newPost} className="btn">
-            New post
-          </a>
-        </div>
+        <AdminHead title="Posts" other={{ href: adminLinks.projects, name: 'Projects' }} create={{ href: adminLinks.newPost, name: 'New post' }} />
 
         <h2>
           Drafts <code>{drafts.length}</code>

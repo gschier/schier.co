@@ -15,7 +15,6 @@ import { Route as BooksRouteImport } from './routes/books'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LogoutRouteImport } from './routes/logout'
 import { Route as McpRouteImport } from './routes/mcp'
-import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as RssDotxmlRouteImport } from './routes/rss[.]xml'
@@ -38,13 +37,18 @@ import { Route as OauthRegisterRouteImport } from './routes/oauth/register'
 import { Route as OauthRevokeRouteImport } from './routes/oauth/revoke'
 import { Route as OauthTokenRouteImport } from './routes/oauth/token'
 import { Route as PostSlugRouteImport } from './routes/post/$slug'
+import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
+import { Route as ProjectsSlugRouteImport } from './routes/projects/$slug'
 import { Route as TagsTagRouteImport } from './routes/tags/$tag'
 import { Route as DotwellKnownOauthProtectedResourceMcpRouteImport } from './routes/[.]well-known/oauth-protected-resource_.mcp'
 import { Route as AdminEditIdRouteImport } from './routes/admin/edit/$id'
+import { Route as AdminProjectsIndexRouteImport } from './routes/admin/projects/index'
+import { Route as AdminProjectsNewRouteImport } from './routes/admin/projects/new'
 import { Route as AdminVersionsIdRouteImport } from './routes/admin/versions/$id'
 import { Route as ApiAdminMediaRouteImport } from './routes/api/admin/media'
 import { Route as ApiAdminUploadRouteImport } from './routes/api/admin/upload'
 import { Route as ApiBlogVoteRouteImport } from './routes/api/blog/vote'
+import { Route as ApiUploadImageRouteImport } from './routes/api/upload/image'
 import { Route as ApiUploadVideoRouteImport } from './routes/api/upload/video'
 import { Route as ApiWebhooksResendRouteImport } from './routes/api/webhooks/resend'
 import { Route as BlogDonateSlugRouteImport } from './routes/blog/donate/$slug'
@@ -85,11 +89,6 @@ const LogoutRoute = LogoutRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProjectsRoute = ProjectsRouteImport.update({
-  id: '/projects',
-  path: '/projects',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -204,6 +203,16 @@ const PostSlugRoute = PostSlugRouteImport.update({
   path: '/post/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsSlugRoute = ProjectsSlugRouteImport.update({
+  id: '/projects/$slug',
+  path: '/projects/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TagsTagRoute = TagsTagRouteImport.update({
   id: '/tags/$tag',
   path: '/tags/$tag',
@@ -218,6 +227,16 @@ const DotwellKnownOauthProtectedResourceMcpRoute =
 const AdminEditIdRoute = AdminEditIdRouteImport.update({
   id: '/admin/edit/$id',
   path: '/admin/edit/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminProjectsIndexRoute = AdminProjectsIndexRouteImport.update({
+  id: '/admin/projects/',
+  path: '/admin/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminProjectsNewRoute = AdminProjectsNewRouteImport.update({
+  id: '/admin/projects/new',
+  path: '/admin/projects/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminVersionsIdRoute = AdminVersionsIdRouteImport.update({
@@ -238,6 +257,11 @@ const ApiAdminUploadRoute = ApiAdminUploadRouteImport.update({
 const ApiBlogVoteRoute = ApiBlogVoteRouteImport.update({
   id: '/api/blog/vote',
   path: '/api/blog/vote',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUploadImageRoute = ApiUploadImageRouteImport.update({
+  id: '/api/upload/image',
+  path: '/api/upload/image',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiUploadVideoRoute = ApiUploadVideoRouteImport.update({
@@ -304,7 +328,6 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
   '/mcp': typeof McpRoute
-  '/projects': typeof ProjectsRoute
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
@@ -324,16 +347,20 @@ export interface FileRoutesByFullPath {
   '/oauth/revoke': typeof OauthRevokeRoute
   '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
+  '/projects/$slug': typeof ProjectsSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/projects/new': typeof AdminProjectsNewRoute
   '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/image': typeof ApiUploadImageRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
   '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
@@ -342,6 +369,7 @@ export interface FileRoutesByFullPath {
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
   '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
+  '/admin/projects/': typeof AdminProjectsIndexRoute
   '/blog/tags/': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
   '/blog/$year/$month/$day/$slug': typeof BlogYearMonthDaySlugRoute
@@ -353,7 +381,6 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
   '/mcp': typeof McpRoute
-  '/projects': typeof ProjectsRoute
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
@@ -373,16 +400,20 @@ export interface FileRoutesByTo {
   '/oauth/revoke': typeof OauthRevokeRoute
   '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
+  '/projects/$slug': typeof ProjectsSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin': typeof AdminIndexRoute
   '/blog': typeof BlogIndexRoute
   '/newsletter': typeof NewsletterIndexRoute
+  '/projects': typeof ProjectsIndexRoute
   '/.well-known/oauth-protected-resource/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/projects/new': typeof AdminProjectsNewRoute
   '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/image': typeof ApiUploadImageRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
   '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
@@ -391,6 +422,7 @@ export interface FileRoutesByTo {
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
   '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
+  '/admin/projects': typeof AdminProjectsIndexRoute
   '/blog/tags': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
   '/blog/$year/$month/$day/$slug': typeof BlogYearMonthDaySlugRoute
@@ -403,7 +435,6 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
   '/mcp': typeof McpRoute
-  '/projects': typeof ProjectsRoute
   '/register': typeof RegisterRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/rss.xml': typeof RssDotxmlRoute
@@ -423,16 +454,20 @@ export interface FileRoutesById {
   '/oauth/revoke': typeof OauthRevokeRoute
   '/oauth/token': typeof OauthTokenRoute
   '/post/$slug': typeof PostSlugRoute
+  '/projects/$slug': typeof ProjectsSlugRoute
   '/tags/$tag': typeof TagsTagRoute
   '/admin/': typeof AdminIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/newsletter/': typeof NewsletterIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/.well-known/oauth-protected-resource_/mcp': typeof DotwellKnownOauthProtectedResourceMcpRoute
   '/admin/edit/$id': typeof AdminEditIdRoute
+  '/admin/projects/new': typeof AdminProjectsNewRoute
   '/admin/versions/$id': typeof AdminVersionsIdRoute
   '/api/admin/media': typeof ApiAdminMediaRoute
   '/api/admin/upload': typeof ApiAdminUploadRoute
   '/api/blog/vote': typeof ApiBlogVoteRoute
+  '/api/upload/image': typeof ApiUploadImageRoute
   '/api/upload/video': typeof ApiUploadVideoRoute
   '/api/webhooks/resend': typeof ApiWebhooksResendRoute
   '/blog/donate/$slug': typeof BlogDonateSlugRoute
@@ -441,6 +476,7 @@ export interface FileRoutesById {
   '/forms/newsletter/subscribe': typeof FormsNewsletterSubscribeRoute
   '/newsletter/confirm/$token': typeof NewsletterConfirmTokenRoute
   '/newsletter/unsubscribe/$id': typeof NewsletterUnsubscribeIdRoute
+  '/admin/projects/': typeof AdminProjectsIndexRoute
   '/blog/tags/': typeof BlogTagsIndexRoute
   '/blog/share/$slug/$platform': typeof BlogShareSlugPlatformRoute
   '/blog/$year/$month/$day/$slug': typeof BlogYearMonthDaySlugRoute
@@ -454,7 +490,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/logout'
     | '/mcp'
-    | '/projects'
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
@@ -474,16 +509,20 @@ export interface FileRouteTypes {
     | '/oauth/revoke'
     | '/oauth/token'
     | '/post/$slug'
+    | '/projects/$slug'
     | '/tags/$tag'
     | '/admin/'
     | '/blog/'
     | '/newsletter/'
+    | '/projects/'
     | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
+    | '/admin/projects/new'
     | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/image'
     | '/api/upload/video'
     | '/api/webhooks/resend'
     | '/blog/donate/$slug'
@@ -492,6 +531,7 @@ export interface FileRouteTypes {
     | '/forms/newsletter/subscribe'
     | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
+    | '/admin/projects/'
     | '/blog/tags/'
     | '/blog/share/$slug/$platform'
     | '/blog/$year/$month/$day/$slug'
@@ -503,7 +543,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/logout'
     | '/mcp'
-    | '/projects'
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
@@ -523,16 +562,20 @@ export interface FileRouteTypes {
     | '/oauth/revoke'
     | '/oauth/token'
     | '/post/$slug'
+    | '/projects/$slug'
     | '/tags/$tag'
     | '/admin'
     | '/blog'
     | '/newsletter'
+    | '/projects'
     | '/.well-known/oauth-protected-resource/mcp'
     | '/admin/edit/$id'
+    | '/admin/projects/new'
     | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/image'
     | '/api/upload/video'
     | '/api/webhooks/resend'
     | '/blog/donate/$slug'
@@ -541,6 +584,7 @@ export interface FileRouteTypes {
     | '/forms/newsletter/subscribe'
     | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
+    | '/admin/projects'
     | '/blog/tags'
     | '/blog/share/$slug/$platform'
     | '/blog/$year/$month/$day/$slug'
@@ -552,7 +596,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/logout'
     | '/mcp'
-    | '/projects'
     | '/register'
     | '/robots.txt'
     | '/rss.xml'
@@ -572,16 +615,20 @@ export interface FileRouteTypes {
     | '/oauth/revoke'
     | '/oauth/token'
     | '/post/$slug'
+    | '/projects/$slug'
     | '/tags/$tag'
     | '/admin/'
     | '/blog/'
     | '/newsletter/'
+    | '/projects/'
     | '/.well-known/oauth-protected-resource_/mcp'
     | '/admin/edit/$id'
+    | '/admin/projects/new'
     | '/admin/versions/$id'
     | '/api/admin/media'
     | '/api/admin/upload'
     | '/api/blog/vote'
+    | '/api/upload/image'
     | '/api/upload/video'
     | '/api/webhooks/resend'
     | '/blog/donate/$slug'
@@ -590,6 +637,7 @@ export interface FileRouteTypes {
     | '/forms/newsletter/subscribe'
     | '/newsletter/confirm/$token'
     | '/newsletter/unsubscribe/$id'
+    | '/admin/projects/'
     | '/blog/tags/'
     | '/blog/share/$slug/$platform'
     | '/blog/$year/$month/$day/$slug'
@@ -602,7 +650,6 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
   McpRoute: typeof McpRoute
-  ProjectsRoute: typeof ProjectsRoute
   RegisterRoute: typeof RegisterRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   RssDotxmlRoute: typeof RssDotxmlRoute
@@ -622,16 +669,20 @@ export interface RootRouteChildren {
   OauthRevokeRoute: typeof OauthRevokeRoute
   OauthTokenRoute: typeof OauthTokenRoute
   PostSlugRoute: typeof PostSlugRoute
+  ProjectsSlugRoute: typeof ProjectsSlugRoute
   TagsTagRoute: typeof TagsTagRoute
   AdminIndexRoute: typeof AdminIndexRoute
   BlogIndexRoute: typeof BlogIndexRoute
   NewsletterIndexRoute: typeof NewsletterIndexRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
   DotwellKnownOauthProtectedResourceMcpRoute: typeof DotwellKnownOauthProtectedResourceMcpRoute
   AdminEditIdRoute: typeof AdminEditIdRoute
+  AdminProjectsNewRoute: typeof AdminProjectsNewRoute
   AdminVersionsIdRoute: typeof AdminVersionsIdRoute
   ApiAdminMediaRoute: typeof ApiAdminMediaRoute
   ApiAdminUploadRoute: typeof ApiAdminUploadRoute
   ApiBlogVoteRoute: typeof ApiBlogVoteRoute
+  ApiUploadImageRoute: typeof ApiUploadImageRoute
   ApiUploadVideoRoute: typeof ApiUploadVideoRoute
   ApiWebhooksResendRoute: typeof ApiWebhooksResendRoute
   BlogDonateSlugRoute: typeof BlogDonateSlugRoute
@@ -640,6 +691,7 @@ export interface RootRouteChildren {
   FormsNewsletterSubscribeRoute: typeof FormsNewsletterSubscribeRoute
   NewsletterConfirmTokenRoute: typeof NewsletterConfirmTokenRoute
   NewsletterUnsubscribeIdRoute: typeof NewsletterUnsubscribeIdRoute
+  AdminProjectsIndexRoute: typeof AdminProjectsIndexRoute
   BlogTagsIndexRoute: typeof BlogTagsIndexRoute
   BlogShareSlugPlatformRoute: typeof BlogShareSlugPlatformRoute
   BlogYearMonthDaySlugRoute: typeof BlogYearMonthDaySlugRoute
@@ -687,13 +739,6 @@ declare module '@tanstack/react-router' {
       path: '/mcp'
       fullPath: '/mcp'
       preLoaderRoute: typeof McpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/projects': {
-      id: '/projects'
-      path: '/projects'
-      fullPath: '/projects'
-      preLoaderRoute: typeof ProjectsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -850,6 +895,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PostSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$slug': {
+      id: '/projects/$slug'
+      path: '/projects/$slug'
+      fullPath: '/projects/$slug'
+      preLoaderRoute: typeof ProjectsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tags/$tag': {
       id: '/tags/$tag'
       path: '/tags/$tag'
@@ -869,6 +928,20 @@ declare module '@tanstack/react-router' {
       path: '/admin/edit/$id'
       fullPath: '/admin/edit/$id'
       preLoaderRoute: typeof AdminEditIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/projects/': {
+      id: '/admin/projects/'
+      path: '/admin/projects'
+      fullPath: '/admin/projects/'
+      preLoaderRoute: typeof AdminProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/projects/new': {
+      id: '/admin/projects/new'
+      path: '/admin/projects/new'
+      fullPath: '/admin/projects/new'
+      preLoaderRoute: typeof AdminProjectsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/versions/$id': {
@@ -897,6 +970,13 @@ declare module '@tanstack/react-router' {
       path: '/api/blog/vote'
       fullPath: '/api/blog/vote'
       preLoaderRoute: typeof ApiBlogVoteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/upload/image': {
+      id: '/api/upload/image'
+      path: '/api/upload/image'
+      fullPath: '/api/upload/image'
+      preLoaderRoute: typeof ApiUploadImageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/upload/video': {
@@ -986,7 +1066,6 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,
   McpRoute: McpRoute,
-  ProjectsRoute: ProjectsRoute,
   RegisterRoute: RegisterRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   RssDotxmlRoute: RssDotxmlRoute,
@@ -1008,17 +1087,21 @@ const rootRouteChildren: RootRouteChildren = {
   OauthRevokeRoute: OauthRevokeRoute,
   OauthTokenRoute: OauthTokenRoute,
   PostSlugRoute: PostSlugRoute,
+  ProjectsSlugRoute: ProjectsSlugRoute,
   TagsTagRoute: TagsTagRoute,
   AdminIndexRoute: AdminIndexRoute,
   BlogIndexRoute: BlogIndexRoute,
   NewsletterIndexRoute: NewsletterIndexRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
   DotwellKnownOauthProtectedResourceMcpRoute:
     DotwellKnownOauthProtectedResourceMcpRoute,
   AdminEditIdRoute: AdminEditIdRoute,
+  AdminProjectsNewRoute: AdminProjectsNewRoute,
   AdminVersionsIdRoute: AdminVersionsIdRoute,
   ApiAdminMediaRoute: ApiAdminMediaRoute,
   ApiAdminUploadRoute: ApiAdminUploadRoute,
   ApiBlogVoteRoute: ApiBlogVoteRoute,
+  ApiUploadImageRoute: ApiUploadImageRoute,
   ApiUploadVideoRoute: ApiUploadVideoRoute,
   ApiWebhooksResendRoute: ApiWebhooksResendRoute,
   BlogDonateSlugRoute: BlogDonateSlugRoute,
@@ -1027,6 +1110,7 @@ const rootRouteChildren: RootRouteChildren = {
   FormsNewsletterSubscribeRoute: FormsNewsletterSubscribeRoute,
   NewsletterConfirmTokenRoute: NewsletterConfirmTokenRoute,
   NewsletterUnsubscribeIdRoute: NewsletterUnsubscribeIdRoute,
+  AdminProjectsIndexRoute: AdminProjectsIndexRoute,
   BlogTagsIndexRoute: BlogTagsIndexRoute,
   BlogShareSlugPlatformRoute: BlogShareSlugPlatformRoute,
   BlogYearMonthDaySlugRoute: BlogYearMonthDaySlugRoute,

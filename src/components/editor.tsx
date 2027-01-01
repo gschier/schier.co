@@ -2,7 +2,7 @@
 // as a React page around a CodeMirror body (src/components/editor/
 // codemirror.ts). What the old one did, it still does:
 // - the title, then the other fields folded away: slug, tags, summary,
-//   social image, the date, stage, accent color and unlisted, and the
+//   featured image, the date, stage, accent color and unlisted, and the
 //   newsletter;
 // - a markdown body with the keys CodeMirror gave it (Tab, Shift-Tab, Enter
 //   keeping the indent), spelling checked, styled as markdown with every
@@ -36,12 +36,18 @@
 // send) are shown beside the buttons. A post saved somewhere else since it
 // was opened is not saved over: both are kept, compared, or one chosen.
 // Versions (src/components/editor/versions.tsx) has every save of the post.
+//
+// A project (BRIEF.md, Things I've made) is written here too: its tags are
+// its categories, and it has fields of its own
+// (src/components/editor/entryFields.tsx) where a post has a date, a stage, a
+// listing and the newsletter.
 
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { EditorView } from '@codemirror/view'
 import { Site, Tags, adminLinks } from '#/components/site'
 import { clearDraft, draftKey, readDraft, writeDraft, type Draft } from '#/components/editor/draft'
+import { FeaturedChoices, LinksField, ProjectFields, thumbnail } from '#/components/editor/entryFields'
 import { Ico } from '#/components/editor/icons'
 import { GalleryCard } from '#/components/editor/galleryCard'
 import { MediaTray, type Picked, type TrayProps } from '#/components/editor/mediaTray'
@@ -61,11 +67,13 @@ import {
   unpublishFn,
 } from '#/lib/adminFns'
 import { captions } from '#/lib/captions'
-import { articleInner } from '#/lib/html'
+import { articleInner, projectInner } from '#/lib/html'
 import { galleryFence, itemLine } from '#/lib/gallery'
-import { isVideoFile, isVideoKey, MEDIA_CHANGED, mediaKey, variantPath, type MediaInfo } from '#/lib/media'
+import { madeLabel, madeProblem } from '#/lib/made'
+import { isVideoFile, MEDIA_CHANGED, type MediaInfo } from '#/lib/media'
 import { paletteOf, RUST, type Palette } from '#/lib/palette'
-import { compare, type Said } from '#/lib/versions'
+import { NEW_PROJECT } from '#/lib/projectIds'
+import { compare, type ProjectFacts, type Said } from '#/lib/versions'
 import type { PostView } from '#/lib/views'
 import { Widgets } from '#/lib/widgetMount'
 import { findFences, type Catalog } from '#/lib/widgets'
@@ -88,9 +96,14 @@ type Fields = {
   unlisted: boolean
   /// #rrggbb, or empty for the site's own color.
   accent: string
-}
+  /// The projects it is about, or a project's posts, by id.
+  links: string[]
+} & ProjectFacts
 
-const EMPTY: Fields = { title: '', slug: '', content: '', tags: [], image: '', summary: '', date: '', stage: '0', unlisted: false, accent: '' }
+/// A post's, which has none.
+const NO_FACTS: ProjectFacts = { started: '', ended: '', ongoing: false, status: '', website: '', sourceUrl: '', revenue: '' }
+
+const EMPTY: Fields = { title: '', slug: '', content: '', tags: [], image: '', summary: '', date: '', stage: '0', unlisted: false, accent: '', links: [], ...NO_FACTS }
 
 /// An ISO date as a datetime-local input's value, in UTC.
 const toInput = (iso: string) => iso.slice(0, 16)
@@ -113,40 +126,55 @@ const fieldsOf = (post: EditorPost | null): Fields =>
         stage: String(post.stage),
         unlisted: post.unlisted,
         accent: post.accent,
+        links: post.links.map((one) => one.id),
+        ...NO_FACTS,
+        ...post.project,
       }
     : EMPTY
 
 const same = (a: Fields, b: Fields) => JSON.stringify(a) === JSON.stringify(b)
 
+const factsOf = ({ started, ended, ongoing, status, website, sourceUrl, revenue }: Fields): ProjectFacts => ({ started, ended, ongoing, status, website, sourceUrl, revenue })
+
 /// What the fields say, as it is saved and compared.
-function saying(fields: Fields): Said {
-  const stage = Number.parseInt(fields.stage, 10)
-  return { ...fields, stage: Number.isNaN(stage) ? 0 : stage }
+function saying(fields: Fields, isProject: boolean): Said {
+  const { title, slug, content, summary, image, accent, tags, unlisted } = fields
+  const said = { title, slug, content, summary, image, accent }
+  return isProject ? { ...said, categories: tags, ...factsOf(fields) } : { ...said, tags, stage: stageOf(fields), unlisted }
 }
+
+const stageOf = (fields: Fields) => Number.parseInt(fields.stage, 10) || 0
 
 /// Whether [post] is [fields], saved: the site capitalises titles, lowers
 /// tags and makes an empty slug, and dates a draft each time.
-function isSaved(fields: Fields, post: EditorPost): boolean {
-  const mine = saying(fields)
+function isSaved(mine: Fields, post: EditorPost): boolean {
   const plain = (title: string) => title.toLowerCase().split(/\s+/).filter(Boolean).join(' ')
+  const trimmed = (facts: ProjectFacts) => JSON.stringify(Object.values(facts).map((fact) => (typeof fact === 'string' ? fact.trim() : fact)))
   return (
     plain(mine.title) === plain(post.title) &&
     (!mine.slug.trim() || mine.slug.trim() === post.slug) &&
     mine.content === post.content &&
     mine.summary === post.summary &&
     mine.image.trim() === post.image &&
-    mine.stage === post.stage &&
+    stageOf(mine) === post.stage &&
     mine.unlisted === post.unlisted &&
     mine.accent === post.accent &&
-    [...new Set(mine.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].join() === post.tags.join()
+    [...new Set(mine.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].join() === post.tags.join().toLowerCase() &&
+    [...mine.links].sort().join() === post.links.map((one) => one.id).sort().join() &&
+    trimmed(factsOf(mine)) === trimmed(factsOf(fieldsOf(post)))
   )
 }
 
 /// What Save sends. The date goes only when it was changed here, so a draft
 /// saved without touching it is dated then, as on the Go site. With [seen],
-/// the save is refused if the post was saved somewhere else since then.
-function saveInput(fields: Fields, baseline: Fields, id: string | undefined, seen: string | undefined): SaveInput {
+/// the save is refused if the post was saved somewhere else since then. Of
+/// its links, only what was changed here goes, as they can be made from the
+/// other side too.
+function saveInput(fields: Fields, baseline: Fields, isProject: boolean, id: string | undefined, seen: string | undefined): SaveInput {
   return {
+    link: fields.links.filter((one) => !baseline.links.includes(one)),
+    unlink: baseline.links.filter((one) => !fields.links.includes(one)),
+    project: isProject ? factsOf(fields) : undefined,
     id,
     expectedUpdatedAt: seen,
     title: fields.title,
@@ -156,7 +184,7 @@ function saveInput(fields: Fields, baseline: Fields, id: string | undefined, see
     image: fields.image,
     summary: fields.summary,
     date: fields.date && fields.date !== baseline.date ? fromInput(fields.date) : undefined,
-    stage: saying(fields).stage,
+    stage: stageOf(fields),
     unlisted: fields.unlisted,
     accent: fields.accent,
   }
@@ -215,13 +243,6 @@ function upload(file: File, signal?: AbortSignal, progress?: (fraction: number) 
   })
 }
 
-/// A small copy of a stored image, for a thumbnail (src/lib/media.ts); any
-/// other address as it is.
-const thumbnail = (url: string) => {
-  const key = mediaKey(url)
-  return key && !isVideoKey(key) ? variantPath(key, 320, 'webp') : url
-}
-
 /// The preview's headings from the post's markdown, in order (not the
 /// title's, which sits in the article's header).
 const HEADINGS = ':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6'
@@ -235,7 +256,7 @@ const reason = (error: unknown) => (error instanceof Error && error.message ? er
 
 const STATE_LABELS = { draft: 'Draft', published: 'Published', unlisted: 'Unlisted' }
 
-const VERSIONS_TITLE = 'Every save of this post, to compare and go back to'
+const VERSIONS_TITLE = 'Every save of it, to compare and go back to'
 
 const subscribers = (n: number) => `${n} subscriber${n === 1 ? '' : 's'}`
 
@@ -265,6 +286,11 @@ const idOf = (dom: HTMLElement) => {
 type Picker = { pos: number; slash?: number; at: PickerProps['at'] }
 
 export function Editor({ data }: { data: EditorData }) {
+  const { isProject } = data
+  const noun = isProject ? 'project' : 'post'
+  const list = isProject ? { href: adminLinks.projects, name: 'Projects' } : { href: adminLinks.drafts, name: 'Posts' }
+  // A new one's kept copy, one for a post and one for a project.
+  const unsavedId = isProject ? NEW_PROJECT : undefined
   const [saved, setSaved] = useState<EditorPost | null>(data.post)
   const [baseline, setBaseline] = useState<Fields>(() => fieldsOf(data.post))
   const [fields, setFields] = useState<Fields>(() => fieldsOf(data.post))
@@ -317,7 +343,7 @@ export function Editor({ data }: { data: EditorData }) {
   // Every upload from the editor goes in the post's tray, once it has an id.
   const savedId = useRef(saved?.id)
   savedId.current = saved?.id
-  // A new post's uploads (paste, drop, Replace, the tray, the social image)
+  // A new post's uploads (paste, drop, Replace, the tray, the featured image)
   // are held until its first save attaches them; one that finishes after
   // that save is attached to the post it made.
   const sendFile = async (file: File, signal?: AbortSignal, progress?: (fraction: number) => void) => {
@@ -465,11 +491,12 @@ export function Editor({ data }: { data: EditorData }) {
 
   // A copy kept in this browser, offered back when it differs from the
   // server's.
-  const key = draftKey(saved?.id)
+  const key = draftKey(saved?.id ?? unsavedId)
   useEffect(() => {
-    const copy = readDraft<Fields>(draftKey(data.post?.id))
-    // One kept before posts had colors says nothing of the post's.
-    const fresh = copy && { ...copy, fields: { ...EMPTY, accent: data.post?.accent ?? '', ...(copy.fields as Partial<Fields>) } }
+    const copy = readDraft<Fields>(draftKey(data.post?.id ?? unsavedId))
+    // One kept before posts had colors, or links, says nothing of the post's.
+    const { accent, links } = fieldsOf(data.post)
+    const fresh = copy && { ...copy, fields: { ...EMPTY, accent, links, ...(copy.fields as Partial<Fields>) } }
     if (fresh && !same(fresh.fields, fieldsOf(data.post)) && !(data.post && isSaved(fresh.fields, data.post))) setKept(fresh)
     else holding.current = false
   }, [])
@@ -510,22 +537,25 @@ export function Editor({ data }: { data: EditorData }) {
     at?.addEventListener(MEDIA_CHANGED, on)
     return () => at?.removeEventListener(MEDIA_CHANGED, on)
   }, [])
-  const previewed = useRef({ content: fields.content, date: fields.date, media: mediaChanges })
+  // A project's page may show its featured image, and a post's does not.
+  const pageImage = isProject ? fields.image : undefined
+  const previewed = useRef({ content: fields.content, date: fields.date, image: pageImage, media: mediaChanges })
   const asked = useRef(0)
   useEffect(() => {
-    if (previewed.current.content === fields.content && previewed.current.date === fields.date && previewed.current.media === mediaChanges) return
+    const was = previewed.current
+    if (was.content === fields.content && was.date === fields.date && was.image === pageImage && was.media === mediaChanges) return
     const timer = setTimeout(async () => {
       const ask = ++asked.current
-      previewed.current = { content: fields.content, date: fields.date, media: mediaChanges }
+      previewed.current = { content: fields.content, date: fields.date, image: pageImage, media: mediaChanges }
       try {
-        const shown = await previewFn({ data: { markdown: fields.content, date: fields.date ? fromInput(fields.date) : undefined } })
+        const shown = await previewFn({ data: { markdown: fields.content, date: fields.date ? fromInput(fields.date) : undefined, image: pageImage } })
         if (ask === asked.current) setPreview(shown)
       } catch (error) {
         if (ask === asked.current) setMessage({ kind: 'error', text: `The preview failed: ${reason(error)}` })
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [fields.content, fields.date, mediaChanges])
+  }, [fields.content, fields.date, pageImage, mediaChanges])
 
   // The post as its page draws it (src/lib/html.ts), as the Go editor's
   // preview showed it: dated, with the word count, and never a draft.
@@ -554,7 +584,11 @@ export function Editor({ data }: { data: EditorData }) {
     outOfDate: null,
     notified: null,
   }
-  const articleHtml = articleInner(post, false, '')
+  // A date half typed is none yet.
+  const facts = { ...factsOf(fields), ...(madeProblem(fields) ? { started: '', ended: '', ongoing: false } : {}) }
+  const articleHtml = isProject
+    ? projectInner({ ...facts, id: '', slug: fields.slug, title: fields.title, published: true, categories: fields.tags, summary: fields.summary, html: preview.html, thumb: preview.thumb })
+    : articleInner(post, false, '')
   const palette = useMemo(() => paletteOf(fields.accent) ?? undefined, [fields.accent])
   // The preview's HTML is put in here rather than by React, so its widgets
   // (src/lib/widgetMount.ts) can be kept across a new preview: one whose
@@ -669,7 +703,7 @@ export function Editor({ data }: { data: EditorData }) {
       // A new post has its own address now, and its own kept copy. The page
       // stays as it is, so the cursor and what is being typed are not
       // disturbed.
-      clearDraft(draftKey(undefined))
+      clearDraft(draftKey(unsavedId))
       // The browser's own replaceState: the router patches the one on
       // window.history to navigate, which would make the editor anew and
       // lose the body's undo history and any upload under way.
@@ -683,7 +717,7 @@ export function Editor({ data }: { data: EditorData }) {
       if (paths.length) {
         attachFn({ data: { id: post.id, paths } })
           .then((out) => !out.ok && setMessage({ kind: 'error', text: out.error }))
-          .catch((error) => setMessage({ kind: 'error', text: `The uploads could not be kept with the post: ${reason(error)}` }))
+          .catch((error) => setMessage({ kind: 'error', text: `The uploads could not be kept with the ${noun}: ${reason(error)}` }))
       }
     }
   }
@@ -692,7 +726,7 @@ export function Editor({ data }: { data: EditorData }) {
   async function persist(): Promise<EditorPost | null> {
     if (saved && same(current.current, baseline)) return saved
     const sent = current.current
-    const out = await savePostFn({ data: saveInput(sent, baseline, saved?.id, saved ? seen.current : undefined) })
+    const out = await savePostFn({ data: saveInput(sent, baseline, isProject, saved?.id, saved ? seen.current : undefined) })
     if (!out.ok) {
       if (out.current && isSaved(sent, out.current)) {
         // This editor's own save, whose answer never came.
@@ -714,7 +748,8 @@ export function Editor({ data }: { data: EditorData }) {
     setBusy('copy')
     setMessage(null)
     try {
-      const copy = check(await saveCopyFn({ data: saveInput(current.current, baseline, undefined, undefined) }))
+      // A new one has no links yet, so all of these are to be made.
+      const copy = check(await saveCopyFn({ data: saveInput(current.current, { ...baseline, links: [] }, isProject, undefined, undefined) }))
       if (!copy) return
       leaving.current = true
       clearDraft(draftKey(saved.id))
@@ -734,7 +769,7 @@ export function Editor({ data }: { data: EditorData }) {
   /// What is here, saved over it. It stays in the post's versions.
   function replaceTheirs() {
     if (!theirs || busy) return
-    if (!window.confirm(`Save yours over it? ${theirs.published ? 'Readers see it at once. ' : ''}The other one stays in the post’s versions.`)) return
+    if (!window.confirm(`Save yours over it? ${theirs.published ? 'Readers see it at once. ' : ''}The other one stays in the ${noun}’s versions.`)) return
     seen.current = theirs.updatedAt
     setTheirs(null)
     void run('save', null, 'Saved')
@@ -769,7 +804,7 @@ export function Editor({ data }: { data: EditorData }) {
     const post = check(out)
     if (!post) return null
     accept(post)
-    setNewsletter(await newsletterStatusFn({ data: post.id }))
+    if (!isProject) setNewsletter(await newsletterStatusFn({ data: post.id }))
     return done
   }
 
@@ -778,7 +813,7 @@ export function Editor({ data }: { data: EditorData }) {
   saveKey.current = save
 
   const publish = () =>
-    run('publish', async (post) => (post.published ? apply(await unpublishFn({ data: post.id }), 'Unpublished: back to a draft') : apply(await publishFn({ data: post.id }), 'Published and dated now')), '')
+    run('publish', async (post) => (post.published ? apply(await unpublishFn({ data: post.id }), 'Unpublished: back to a draft') : apply(await publishFn({ data: post.id }), isProject ? 'Published' : 'Published and dated now')), '')
 
   const toggleListed = () =>
     run('list', async (post) => apply(await setListedFn({ data: { id: post.id, unlisted: !post.unlisted } }), post.unlisted ? 'Listed' : 'Unlisted'), '')
@@ -793,7 +828,7 @@ export function Editor({ data }: { data: EditorData }) {
       if (!out.ok) return setMessage({ kind: 'error', text: out.error })
       leaving.current = true
       clearDraft(draftKey(saved.id))
-      window.location.href = adminLinks.drafts
+      window.location.href = list.href
     } catch (error) {
       setMessage({ kind: 'error', text: reason(error) })
     } finally {
@@ -942,8 +977,10 @@ export function Editor({ data }: { data: EditorData }) {
   function addTags(text: string) {
     const tags = text
       .split(',')
-      .map((t) => t.trim().toLowerCase())
+      .map((t) => t.trim())
       .filter(Boolean)
+      // A tag is lower case, and a category has a capital.
+      .map((t) => (isProject ? t[0]!.toUpperCase() + t.slice(1) : t.toLowerCase()))
     if (!tags.length) return
     setOffered((o) => [...new Set([...o, ...tags])])
     setFields((f) => ({ ...f, tags: [...new Set([...f.tags, ...tags])] }))
@@ -954,7 +991,7 @@ export function Editor({ data }: { data: EditorData }) {
   const pill = state && <span className={`admin-state admin-state--${state}`}>{STATE_LABELS[state]}</span>
   const tagsShown = [...new Set([...offered, ...fields.tags])]
   const can = !busy
-  const said = [fields.slug, fields.tags.join(', '), fields.stage !== '0' && `stage ${fields.stage}`, fields.accent].filter(Boolean).join(' · ')
+  const said = [fields.slug, madeLabel(facts), fields.status, fields.tags.join(', '), fields.stage !== '0' && `stage ${fields.stage}`, fields.accent].filter(Boolean).join(' · ')
   const clean = !!saved && !dirty
 
   const pickImages = (e: React.ChangeEvent<HTMLInputElement>, to: (files: File[]) => void) => {
@@ -974,13 +1011,13 @@ export function Editor({ data }: { data: EditorData }) {
       {saved?.published ? 'Unpublish' : 'Publish'}
     </button>
   )
-  const listButton = saved && (
+  const listButton = saved && !isProject && (
     <button type="button" className="btn btn--gray" disabled={!can} onClick={toggleListed}>
       {saved.unlisted ? 'List' : 'Unlist'}
     </button>
   )
   const viewLink = saved && (
-    <a className="btn btn--gray" href={`/blog/${saved.slug}`} target="_blank" rel="noopener">
+    <a className="btn btn--gray" href={`/${isProject ? 'projects' : 'blog'}/${saved.slug}`} target="_blank" rel="noopener">
       View
     </a>
   )
@@ -1009,9 +1046,9 @@ export function Editor({ data }: { data: EditorData }) {
             post's state and every action; icons where the width is short. */}
         <div className="editor__appbar">
           <div className="editor__appbar-in">
-            <a href={adminLinks.drafts} className="editor__icon-btn editor__icon-btn--named editor__appbar-back" title="Posts">
+            <a href={list.href} className="editor__icon-btn editor__icon-btn--named editor__appbar-back" title={list.name}>
               <Ico name="back" />
-              <span className="editor__tool-label">Posts</span>
+              <span className="editor__tool-label">{list.name}</span>
             </a>
             {pill}
             <div className="editor__tools" inert={!!kept}>
@@ -1054,19 +1091,19 @@ export function Editor({ data }: { data: EditorData }) {
                   Versions
                 </a>
               )}
-              <a href={adminLinks.drafts} className="editor__back">
+              <a href={list.href} className="editor__back">
                 <Ico name="back" />
-                All posts
+                All {noun}s
               </a>
             </div>
-            <input id="i-title" name="title" type="text" value={fields.title} placeholder="My Blog Post" autoFocus={!saved} readOnly={!!kept} onChange={(e) => set('title', e.target.value)} />
+            <input id="i-title" name="title" type="text" value={fields.title} placeholder={isProject ? 'What I made' : 'My Blog Post'} autoFocus={!saved} readOnly={!!kept} onChange={(e) => set('title', e.target.value)} />
           </div>
 
           {kept && (
             <div className="notice notice--info editor__kept" role="status">
               <p>
                 This browser kept changes from {keptAt(kept.at)} that were not saved. Restore or discard them to go on writing.
-                {isBehind(kept) && ' The post was saved somewhere else since; saving these shows you both first.'}
+                {isBehind(kept) && ` The ${noun} was saved somewhere else since; saving these shows you both first.`}
               </p>
               <div>
                 <button type="button" className="btn btn--sm" onClick={restore}>
@@ -1081,7 +1118,7 @@ export function Editor({ data }: { data: EditorData }) {
 
           {theirs && (
             <div className="notice notice--warning editor__kept editor__theirs" role="alert">
-              <p>This post was saved somewhere else on {keptAt(Date.parse(theirs.updatedAt))}, after you opened it. Yours is not saved, and nothing of it is lost.</p>
+              <p>This {noun} was saved somewhere else on {keptAt(Date.parse(theirs.updatedAt))}, after you opened it. Yours is not saved, and nothing of it is lost.</p>
               <div>
                 <button type="button" className="btn btn--sm btn--gray" aria-expanded={comparing} onClick={() => setComparing(!comparing)}>
                   {comparing ? 'Hide' : 'Compare'}
@@ -1096,14 +1133,14 @@ export function Editor({ data }: { data: EditorData }) {
                   Save mine over it…
                 </button>
               </div>
-              {comparing && <Comparison compared={compare(theirs, saying(fields))} removed="In the saved one" added="In yours" />}
+              {comparing && <Comparison compared={compare(saying(fieldsOf(theirs), isProject), saying(fields, isProject))} removed="In the saved one" added="In yours" />}
             </div>
           )}
 
           {data.dev && devPins.length > 0 && !kept && (
             <div className="notice notice--info editor__kept editor__prepare" role="status">
               <p>
-                This post runs the local {devPins.length === 1 ? 'build' : 'builds'} of {devPins.map((name, i) => [i > 0 && ', ', <code key={name}>{name}@dev</code>])}, which only the dev server has.
+                This {noun} runs the local {devPins.length === 1 ? 'build' : 'builds'} of {devPins.map((name, i) => [i > 0 && ', ', <code key={name}>{name}@dev</code>])}, which only the dev server has.
                 Prepare for publish publishes {devPins.length === 1 ? 'it' : 'each'} and pins the new version.
               </p>
               <div>
@@ -1141,7 +1178,7 @@ export function Editor({ data }: { data: EditorData }) {
                     value={fields.slug}
                     placeholder="Made from the title when empty"
                     readOnly={!!saved?.published}
-                    title={saved?.published ? 'A published post keeps its slug; unpublish it to change it' : undefined}
+                    title={saved?.published ? `A published ${noun} keeps its slug; unpublish it to change it` : undefined}
                     onChange={(e) => set('slug', e.target.value)}
                   />
                   {saved?.published && <small className="editor__hint">Published, so the slug stays; unpublish to change it.</small>}
@@ -1150,8 +1187,9 @@ export function Editor({ data }: { data: EditorData }) {
                   <label htmlFor="i-summary">Summary</label>
                   <input id="i-summary" name="summary" type="text" value={fields.summary} placeholder="The opening paragraph when empty" onChange={(e) => set('summary', e.target.value)} />
                 </div>
+                {isProject && <ProjectFields facts={factsOf(fields)} onChange={(facts) => setFields((f) => ({ ...f, ...facts }))} />}
                 <div className="form-row f-tags">
-                  <label>Tags</label>
+                  <label>{isProject ? 'Categories' : 'Tags'}</label>
                   <div className="checkbox-buttons">
                     {tagsShown.map((tag) => (
                       <div key={tag} className="checkbox-buttons__button">
@@ -1163,9 +1201,9 @@ export function Editor({ data }: { data: EditorData }) {
                   <input
                     type="text"
                     className="editor__new-tag"
-                    aria-label="New tags"
+                    aria-label={isProject ? 'New categories' : 'New tags'}
                     value={newTag}
-                    placeholder="Another tag, then Enter"
+                    placeholder={`Another ${isProject ? 'category' : 'tag'}, then Enter`}
                     onChange={(e) => (e.target.value.endsWith(',') ? addTags(e.target.value) : setNewTag(e.target.value))}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
@@ -1177,7 +1215,7 @@ export function Editor({ data }: { data: EditorData }) {
                   />
                 </div>
                 <div className="form-row f-image">
-                  <label htmlFor="i-image">Social Image</label>
+                  <label htmlFor="i-image">Featured Image</label>
                   <div className="editor__image-field">
                     {fields.image && <img className="editor__image-thumb" src={thumbnail(fields.image)} alt="" />}
                     <input
@@ -1191,31 +1229,43 @@ export function Editor({ data }: { data: EditorData }) {
                     />
                   </div>
                   {uploading > 0 && <small className="editor__hint">Uploading&hellip;</small>}
+                  <FeaturedChoices content={fields.content} image={fields.image} onChange={(image) => set('image', image)} />
                 </div>
-                <div className="editor__pair">
-                  <div className="form-row f-date">
-                    <label htmlFor="i-date">Date, UTC</label>
-                    <input id="i-date" name="date" type="datetime-local" value={fields.date} onChange={(e) => set('date', e.target.value)} />
-                    <small className="editor__hint">{saved?.published ? 'When it was published.' : 'A draft is dated when saved; publishing dates it now.'}</small>
-                  </div>
-                  <div className="form-row f-stage">
-                    <label htmlFor="i-stage">Stage</label>
-                    <input id="i-stage" name="stage" type="number" step={1} value={fields.stage} onChange={(e) => set('stage', e.target.value)} />
-                    <small className="editor__hint">How far along a draft is; the list puts the furthest first.</small>
-                  </div>
-                </div>
-                <AccentField value={fields.accent} palette={palette} onChange={(accent) => set('accent', accent)} />
-                <div className="form-row f-unlisted">
-                  <label>Listing</label>
-                  <div className="checkbox-buttons">
-                    <div className="checkbox-buttons__button">
-                      <input type="checkbox" id="i-unlisted" name="unlisted" checked={fields.unlisted} onChange={(e) => set('unlisted', e.target.checked)} />
-                      <label htmlFor="i-unlisted">Unlisted</label>
+                <LinksField
+                  label={isProject ? 'Writing about it' : 'Projects'}
+                  hint={isProject ? 'Posts about it. Readers see the published ones on its page.' : 'What it is about. Each published one is named on the post, and the post on its page.'}
+                  all={data.linkable}
+                  links={fields.links}
+                  onChange={(links) => set('links', links)}
+                />
+                {!isProject && (
+                  <div className="editor__pair">
+                    <div className="form-row f-date">
+                      <label htmlFor="i-date">Date, UTC</label>
+                      <input id="i-date" name="date" type="datetime-local" value={fields.date} onChange={(e) => set('date', e.target.value)} />
+                      <small className="editor__hint">{saved?.published ? 'When it was published.' : 'A draft is dated when saved; publishing dates it now.'}</small>
+                    </div>
+                    <div className="form-row f-stage">
+                      <label htmlFor="i-stage">Stage</label>
+                      <input id="i-stage" name="stage" type="number" step={1} value={fields.stage} onChange={(e) => set('stage', e.target.value)} />
+                      <small className="editor__hint">How far along a draft is; the list puts the furthest first.</small>
                     </div>
                   </div>
-                  <small className="editor__hint">At its address, but left out of lists, feeds and search.</small>
-                </div>
-                {saved && (
+                )}
+                <AccentField noun={noun} value={fields.accent} palette={palette} onChange={(accent) => set('accent', accent)} />
+                {!isProject && (
+                  <div className="form-row f-unlisted">
+                    <label>Listing</label>
+                    <div className="checkbox-buttons">
+                      <div className="checkbox-buttons__button">
+                        <input type="checkbox" id="i-unlisted" name="unlisted" checked={fields.unlisted} onChange={(e) => set('unlisted', e.target.checked)} />
+                        <label htmlFor="i-unlisted">Unlisted</label>
+                      </div>
+                    </div>
+                    <small className="editor__hint">At its address, but left out of lists, feeds and search.</small>
+                  </div>
+                )}
+                {saved && !isProject && (
                   <Newsletter view={newsletter} published={saved.published}>
                     <div className="button-input">
                       <input type="email" aria-label="Test address" placeholder="A subscriber's address" value={testTo} onChange={(e) => setTestTo(e.target.value)} />
@@ -1256,7 +1306,7 @@ export function Editor({ data }: { data: EditorData }) {
                 <button
                   type="button"
                   className="btn btn--sm btn--gray editor__upload"
-                  title="The post's photos and videos: upload, insert, make a gallery"
+                  title={`The ${noun}'s photos and videos: upload, insert, make a gallery`}
                   aria-expanded={!!tray}
                   disabled={!ready}
                   onMouseDown={(e) => e.preventDefault()}
@@ -1306,7 +1356,7 @@ export function Editor({ data }: { data: EditorData }) {
               </div>
               <div ref={scroller} className="editor__preview" data-palette="" style={palette as CSSProperties}>
                 <article ref={article} className="content blog-post" dangerouslySetInnerHTML={{ __html: firstHtml.current }} />
-                <Tags tags={fields.tags} />
+                {!isProject && <Tags tags={fields.tags} />}
               </div>
             </section>
           </div>
@@ -1352,7 +1402,7 @@ export function Editor({ data }: { data: EditorData }) {
 
 /// The post's accent color: the browser's own picker, what the page makes of
 /// the color in light and in dark, and the way back to the site's own.
-function AccentField({ value, palette, onChange }: { value: string; palette?: Palette; onChange: (accent: string) => void }) {
+function AccentField({ noun, value, palette, onChange }: { noun: string; value: string; palette?: Palette; onChange: (accent: string) => void }) {
   return (
     <div className="form-row f-accent">
       <label htmlFor="i-accent">Accent color</label>
@@ -1369,7 +1419,7 @@ function AccentField({ value, palette, onChange }: { value: string; palette?: Pa
           </button>
         )}
       </div>
-      <small className="editor__hint">{value ? 'This post’s page is drawn in it, light and dark.' : 'The site’s own. Choose one to go with the post’s photos.'}</small>
+      <small className="editor__hint">{value ? `This ${noun}’s page is drawn in it, light and dark.` : 'The site’s own. Choose one to go with the photos.'}</small>
     </div>
   )
 }

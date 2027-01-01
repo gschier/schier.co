@@ -25,8 +25,8 @@ import {
 // which checks a signed-in session and the input. In the browser these are
 // fetches to the server; the module they call is never sent there.
 
-/// The editor's post, or nothing for a new one; the site's 404 signed out
-/// or for an id no post has.
+/// The editor's post or project, or nothing for a new one (editorData); the
+/// site's 404 signed out or for an id nothing has.
 export const getEditor = createServerFn({ method: 'GET' })
   .validator((id: string | null) => id)
   .handler(async ({ data }) => (await editorData(data)) ?? notFoundData())
@@ -65,7 +65,7 @@ export const deleteFn = createServerFn({ method: 'POST' })
   .handler(({ data }) => remove(data))
 
 export const previewFn = createServerFn({ method: 'POST' })
-  .validator((input: { markdown: string; date?: string }) => input)
+  .validator((input: { markdown: string; date?: string; image?: string }) => input)
   .handler(({ data }) => preview(data))
 
 export const newsletterStatusFn = createServerFn({ method: 'GET' })

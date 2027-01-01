@@ -2,7 +2,8 @@
 // and what the editor at /admin/new and /admin/edit/{id} asks for. Each is a
 // plain function over the post actions (src/server/postActions.ts) and the
 // newsletter (src/server/newsletter.ts); src/lib/adminFns.ts makes them the
-// server functions the pages call.
+// server functions the pages call. Projects are written in the same editor,
+// over src/server/projectActions.ts: most of what takes an id takes either's.
 //
 // Every one checks for a signed-in session first (src/server/auth.ts). A
 // page's data is null without one, so the page is the site's 404; an action
@@ -11,8 +12,9 @@
 // to show beside its buttons; anything else is a fault and is thrown.
 
 import { z } from 'zod'
-import type { BlogPost } from '#/generated/prisma/client'
+import type { BlogPost, Project } from '#/generated/prisma/client'
 import { isAdmin } from '#/server/admin'
+import { db } from '#/server/db'
 import { mailConfigured } from '#/server/mail'
 import { MAIL_OFF, MAX_POST_AGE_MS, sendPost, sendStatus, subscriberCounts, testSendRefusal } from '#/server/newsletter'
 import {
@@ -35,9 +37,26 @@ import {
 } from '#/server/postActions'
 import { getRevision, listRevisions, type By, type Revision, type RevisionSummary } from '#/server/postHistory'
 import { readTime, tagCounts, wordCount } from '#/server/posts'
+import {
+  cleanCategories,
+  createProject,
+  deleteProject,
+  findProject,
+  getProject,
+  listProjects,
+  publishProject,
+  restoreProject,
+  unpublishProject,
+  updateProject,
+  type StaleProjectError,
+} from '#/server/projectActions'
+import { getProjectRevision, listProjectRevisions, type ProjectVersion } from '#/server/projectHistory'
+import { postsOf, projectsOf, type Linked } from '#/server/projectLinks'
+import { projectBody } from '#/server/projects'
 import { goTime, isoDate } from '#/server/views'
 import { catalog, dev, widgetsDir } from '#/server/widgets'
-import { compare, type Compared } from '#/lib/versions'
+import { isProjectId, NEW_PROJECT } from '#/lib/projectIds'
+import { compare, type Compared, type ProjectFacts } from '#/lib/versions'
 import { WIDGET_NAME, type Catalog } from '#/lib/widgets'
 import type { TrayItem } from '#/server/postMedia'
 import { join } from 'node:path'
@@ -66,8 +85,9 @@ async function attempt<T>(action: () => Promise<T>): Promise<Outcome<T>> {
     return { ok: true, value: await action() }
   } catch (error) {
     if (!isRefusal(error)) throw error
-    const current = (error as Partial<StalePostError>).current
-    return { ok: false, error: error.message, ...(current && { current: editorPost(current) }) }
+    const { current, currentProject } = error as Partial<StalePostError & StaleProjectError>
+    const now = current ? await editorPost(current) : currentProject && (await editorProject(currentProject))
+    return { ok: false, error: error.message, ...(now && { current: now }) }
   }
 }
 
@@ -111,16 +131,34 @@ export async function adminList(): Promise<{ drafts: ListRow[]; posts: ListRow[]
   return { drafts: drafts.posts.map(row), posts: posts.posts.map(row) }
 }
 
+export type ProjectRow = { id: string; slug: string; title: string; made: string; published: boolean }
+
+/// Every project, drafts first, each half the newest made first. Null
+/// without a signed-in session.
+export async function adminProjects(): Promise<{ drafts: ProjectRow[]; projects: ProjectRow[] } | null> {
+  if (!(await isAdmin())) return null
+  const { projects } = await listProjects({ limit: 500 })
+  const rows = projects.map(({ id, slug, title, made, published }) => ({ id, slug, title, made, published }))
+  return { drafts: rows.filter((r) => !r.published), projects: rows.filter((r) => r.published) }
+}
+
 // ---------------------------------------------------------------------------
 // The editor
 
-/// A post as the editor holds it.
+/// A post as the editor holds it, or a project (BRIEF.md, Things I've made),
+/// which is written in the same one.
 export type EditorPost = {
   id: string
   slug: string
   title: string
   content: string
+  /// A project's categories.
   tags: string[]
+  /// The projects a post is about, or the posts about a project.
+  links: Linked[]
+  /// What only a project says; none for a post, whose date, stage, listing
+  /// and views a project has no use for.
+  project?: ProjectFacts
   image: string
   summary: string
   /// ISO 8601.
@@ -136,12 +174,13 @@ export type EditorPost = {
   updatedAt: string
 }
 
-export const editorPost = (post: BlogPost): EditorPost => ({
+const editorPost = async (post: BlogPost): Promise<EditorPost> => ({
   id: post.id,
   slug: post.slug,
   title: post.title,
   content: post.content,
   tags: post.tags,
+  links: await projectsOf(post.id),
   image: post.image,
   summary: post.summary,
   date: post.date.toISOString(),
@@ -151,6 +190,33 @@ export const editorPost = (post: BlogPost): EditorPost => ({
   published: post.published,
   views: post.views,
   updatedAt: post.updatedAt.toISOString(),
+})
+
+const editorProject = async (project: Project): Promise<EditorPost> => ({
+  id: project.id,
+  slug: project.slug,
+  title: project.title,
+  content: project.content,
+  tags: project.categories,
+  links: await postsOf(project.id),
+  project: {
+    started: project.started,
+    ended: project.ended,
+    ongoing: project.ongoing,
+    status: project.status,
+    website: project.website,
+    sourceUrl: project.sourceUrl,
+    revenue: project.revenue,
+  },
+  image: project.image,
+  summary: project.summary,
+  date: project.createdAt.toISOString(),
+  stage: 0,
+  unlisted: false,
+  accent: project.accent,
+  published: project.published,
+  views: 0,
+  updatedAt: project.updatedAt.toISOString(),
 })
 
 /// Whether a post can go to the newsletter, as the editor's newsletter
@@ -181,8 +247,13 @@ async function newsletterView(post: BlogPost): Promise<NewsletterView> {
 }
 
 export type EditorData = {
-  /// Null for a new post.
+  /// Whether it is a project that is written, rather than a post.
+  isProject: boolean
+  /// Null for a new one.
   post: EditorPost | null
+  /// What it can be linked to: every project for a post, every post for a
+  /// project.
+  linkable: Linked[]
   /// The post's content rendered, so the page arrives with its preview.
   preview: Preview
   /// Tags to pick from: the most used ones, as Go's editor offered them, and
@@ -196,17 +267,35 @@ export type EditorData = {
   dev: boolean
 }
 
-/// What the editor opens with: the post [id], or nothing for a new post.
-/// Null without a signed-in session, or for an id no post has, so the page is
-/// a 404.
+const LINKABLE = { id: true, slug: true, title: true, published: true } as const
+
+/// What the editor opens with: the post or the project [id], or nothing for
+/// a new post, or with [id] NEW_PROJECT a new project. Null without a
+/// signed-in session, or for an id nothing has, so the page is a 404.
 export async function editorData(id: string | null): Promise<EditorData | null> {
   if (!(await isAdmin())) return null
+  const shared = { widgets: catalog(), dev: dev() }
+  if (id !== null && isProjectId(id)) {
+    const project = id === NEW_PROJECT ? null : await findProject(id)
+    if (id !== NEW_PROJECT && project?.id !== id) return null
+    const [preview, linkable, used] = await Promise.all([
+      previewOf(project?.content ?? '', new Date(), project?.image ?? ''),
+      db.blogPost.findMany({ select: LINKABLE, orderBy: { date: 'desc' } }),
+      db.project.findMany({ select: { categories: true } }),
+    ])
+    const tags = cleanCategories([...used.flatMap((p) => p.categories), ...(project?.categories ?? [])]).sort((a, b) => a.localeCompare(b))
+    return { ...shared, isProject: true, post: project && (await editorProject(project)), linkable, preview, tags, newsletter: null }
+  }
   const post = id === null ? null : await findPost(id)
   if (id !== null && (!post || post.id !== id)) return null
   const counts = await tagCounts()
   const tags = [...new Set([...counts.slice(0, 16).map((t) => t.name), ...(post?.tags ?? [])])]
-  const [shown, newsletter] = await Promise.all([previewOf(post?.content ?? '', post?.date ?? new Date()), post && newsletterView(post)])
-  return { post: post && editorPost(post), preview: shown, tags, newsletter, widgets: catalog(), dev: dev() }
+  const [preview, newsletter, linkable] = await Promise.all([
+    previewOf(post?.content ?? '', post?.date ?? new Date()),
+    post && newsletterView(post),
+    db.project.findMany({ select: LINKABLE, orderBy: { title: 'asc' } }),
+  ])
+  return { ...shared, isProject: false, post: post && (await editorPost(post)), linkable, preview, tags, newsletter }
 }
 
 const saveInput = z.object({
@@ -228,9 +317,31 @@ const saveInput = z.object({
   /// The post's updatedAt as the editor last had it: a post saved somewhere
   /// else since is left as it is, and comes back with the refusal.
   expectedUpdatedAt: z.string().max(100).optional(),
+  /// The links changed here, by id; the rest stay as they are.
+  link: z.array(z.string().max(25)).max(500).optional(),
+  unlink: z.array(z.string().max(25)).max(500).optional(),
+  /// Given for a project, which takes the tags as its categories.
+  project: z
+    .object({
+      started: z.string().max(20),
+      ended: z.string().max(20),
+      ongoing: z.boolean(),
+      status: z.string().max(60),
+      website: z.string().max(2000),
+      sourceUrl: z.string().max(2000),
+      revenue: z.string().max(100),
+    })
+    .optional(),
 })
 
 export type SaveInput = z.input<typeof saveInput>
+
+/// What a save says of a post, and of a project.
+function fieldsOf({ id: _, expectedUpdatedAt: __, link, unlink, project, tags, date, stage, unlisted, ...fields }: z.output<typeof saveInput>) {
+  return project
+    ? { project: { ...fields, ...project, categories: tags, linkPosts: link, unlinkPosts: unlink } }
+    : { post: { ...fields, tags, date, stage, unlisted, linkProjects: link, unlinkProjects: unlink } }
+}
 
 /// Thrown for input no editor would send; a fault, not a refusal.
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -243,8 +354,14 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 /// updates it. Returns the post as saved (title capitalised, slug made).
 export async function savePost(input: SaveInput): Promise<Outcome<EditorPost>> {
   await requireAdmin()
-  const { id, expectedUpdatedAt, ...fields } = parse(saveInput, input)
-  return attempt(async () => editorPost(id ? await updatePost(id, fields, WEB, expectedUpdatedAt) : await createPost(fields, WEB)))
+  const asked = parse(saveInput, input)
+  const { id, expectedUpdatedAt } = asked
+  const { post, project } = fieldsOf(asked)
+  return attempt(async () =>
+    project
+      ? editorProject(id ? await updateProject(id, project, WEB, expectedUpdatedAt) : await createProject(project, WEB))
+      : editorPost(id ? await updatePost(id, post, WEB, expectedUpdatedAt) : await createPost(post, WEB)),
+  )
 }
 
 /// Saves the editor's fields as a new draft beside the post they were
@@ -252,12 +369,14 @@ export async function savePost(input: SaveInput): Promise<Outcome<EditorPost>> {
 /// else meanwhile. Its slug is theirs with a number after it.
 export async function saveCopy(input: SaveInput): Promise<Outcome<EditorPost>> {
   await requireAdmin()
-  const { id: _, expectedUpdatedAt: __, ...fields } = parse(saveInput, input)
+  const asked = parse(saveInput, input)
+  const { post, project } = fieldsOf(asked)
   return attempt(async () => {
-    const wanted = slugify(fields.slug) || slugify(fields.title) || 'untitled'
+    const wanted = slugify(asked.slug) || slugify(asked.title) || 'untitled'
     for (let n = 2; n <= 50; n++) {
       const slug = `${wanted.slice(0, 190)}-${n}`
-      if (!(await findPost(slug))) return editorPost(await createPost({ ...fields, slug }, WEB))
+      if (await (project ? findProject(slug) : findPost(slug))) continue
+      return project ? editorProject(await createProject({ ...project, slug }, WEB)) : editorPost(await createPost({ ...post, slug }, WEB))
     }
     throw new PostActionError(`Every address like "${wanted}-2" is taken; give it another slug`)
   })
@@ -265,9 +384,16 @@ export async function saveCopy(input: SaveInput): Promise<Outcome<EditorPost>> {
 
 const idInput = z.string().min(1).max(25)
 
-export const publish = (id: string) => attempt(async () => editorPost(await publishPost(parse(idInput, id), WEB)))
-export const unpublish = (id: string) => attempt(async () => editorPost(await unpublishPost(parse(idInput, id), WEB)))
-export const remove = (id: string) => attempt(async () => editorPost(await deletePost(parse(idInput, id))))
+/// One action for the post or the project [id], whichever that is.
+const either = (id: string, post: (id: string) => Promise<BlogPost>, project: (id: string) => Promise<Project>) =>
+  attempt(async () => {
+    const known = parse(idInput, id)
+    return isProjectId(known) ? editorProject(await project(known)) : editorPost(await post(known))
+  })
+
+export const publish = (id: string) => either(id, (post) => publishPost(post, WEB), (project) => publishProject(project, WEB))
+export const unpublish = (id: string) => either(id, (post) => unpublishPost(post, WEB), (project) => unpublishProject(project, WEB))
+export const remove = (id: string) => either(id, deletePost, deleteProject)
 
 const listedInput = z.object({ id: idInput, unlisted: z.boolean() })
 
@@ -278,7 +404,8 @@ export async function setListed(input: { id: string; unlisted: boolean }): Promi
 }
 
 // ---------------------------------------------------------------------------
-// A post's versions (src/server/postHistory.ts), at /admin/versions/{id}
+// The versions of a post (src/server/postHistory.ts) or a project
+// (src/server/projectHistory.ts), at /admin/versions/{id}
 
 const PER_PAGE = 50
 
@@ -287,7 +414,7 @@ export type VersionsData = {
   total: number
   revisions: RevisionSummary[]
   /// The version asked for, against the post as it is now.
-  shown: { revision: Revision; compared: Compared } | null
+  shown: { revision: Revision | ProjectVersion; compared: Compared } | null
 }
 
 const versionsInput = z.object({ id: idInput, version: z.number().int().min(1).optional(), before: z.number().int().min(1).optional() })
@@ -301,11 +428,18 @@ export async function versionsData(input: VersionsInput): Promise<VersionsData |
   const asked = versionsInput.safeParse(input)
   if (!asked.success) return null
   const { id, version, before } = asked.data
+  if (isProjectId(id)) {
+    const project = await findProject(id)
+    if (project?.id !== id) return null
+    const [list, revision] = await Promise.all([listProjectRevisions(id, { limit: PER_PAGE, before }), version === undefined ? null : getProjectRevision(project, version)])
+    if (version !== undefined && !revision) return null
+    return { post: await editorProject(project), ...list, shown: revision && { revision, compared: compare(project, revision, revision.restore.changes) } }
+  }
   const post = await findPost(id)
   if (!post || post.id !== id) return null
   const [list, revision] = await Promise.all([listRevisions(id, { limit: PER_PAGE, before }), version === undefined ? null : getRevision(post, version)])
   if (version !== undefined && !revision) return null
-  return { post: editorPost(post), ...list, shown: revision && { revision, compared: compare(post, revision, revision.restore.changes) } }
+  return { post: await editorPost(post), ...list, shown: revision && { revision, compared: compare(post, revision, revision.restore.changes) } }
 }
 
 const restoreInput = z.object({ id: idInput, version: z.number().int().min(1), expectedUpdatedAt: z.string().max(100) })
@@ -314,11 +448,13 @@ const restoreInput = z.object({ id: idInput, version: z.number().int().min(1), e
 export async function restoreVersion(input: z.input<typeof restoreInput>): Promise<Outcome<EditorPost>> {
   await requireAdmin()
   const { id, version, expectedUpdatedAt } = parse(restoreInput, input)
-  return attempt(async () => editorPost(await restorePost(id, version, WEB, expectedUpdatedAt)))
+  return either(id, (post) => restorePost(post, version, WEB, expectedUpdatedAt), (project) => restoreProject(project, version, WEB, expectedUpdatedAt))
 }
 
 export type Preview = {
   html: string
+  /// A project's small featured image, as projectBody gives it.
+  thumb?: string
   words: number
   readMinutes: number
   /// The date as the post's meta line shows it.
@@ -326,26 +462,30 @@ export type Preview = {
   dateLabel: string
 }
 
-const previewInput = z.object({ markdown: z.string().max(5_000_000), date: z.string().max(100).optional() })
+const previewInput = z.object({ markdown: z.string().max(5_000_000), date: z.string().max(100).optional(), image: z.string().max(2000).optional() })
 
 /// [markdown] as the post page renders it, and the meta line's word count
-/// and date, for the editor's live preview.
-export async function preview(input: { markdown: string; date?: string }): Promise<Preview> {
+/// and date, for the editor's live preview; with [image], its featured one,
+/// as a project's page does.
+export async function preview(input: { markdown: string; date?: string; image?: string }): Promise<Preview> {
   await requireAdmin()
-  const { markdown, date } = parse(previewInput, input)
-  return previewOf(markdown, date && !Number.isNaN(new Date(date).getTime()) ? new Date(date) : new Date())
+  const { markdown, date, image } = parse(previewInput, input)
+  return previewOf(markdown, date && !Number.isNaN(new Date(date).getTime()) ? new Date(date) : new Date(), image)
 }
 
-async function previewOf(markdown: string, date: Date): Promise<Preview> {
-  const { html } = await renderPreview(markdown)
+async function previewOf(markdown: string, date: Date, image?: string): Promise<Preview> {
+  const body = image === undefined ? { html: (await renderPreview(markdown)).html } : await projectBody(markdown, image)
   const words = wordCount(markdown)
-  return { html, words, readMinutes: readTime(words), dateTime: goTime(date), dateLabel: isoDate(date) }
+  return { ...body, words, readMinutes: readTime(words), dateTime: goTime(date), dateLabel: isoDate(date) }
 }
 
 // ---------------------------------------------------------------------------
 // The media tray (src/server/postMedia.ts)
 
 const trayInput = z.object({ id: idInput, content: z.string().max(5_000_000) })
+
+/// The post or the project [id], whose tray it is.
+const whose = (id: string): Promise<BlogPost | Project> => (isProjectId(id) ? getProject(id) : getPost(id))
 
 /// The post [id]'s media tray, with what the editor's text [content] shows
 /// attached first and marked as used.
@@ -354,7 +494,7 @@ export async function postTray(input: { id: string; content: string }): Promise<
   const { id, content } = parse(trayInput, input)
   return attempt(async () => {
     const { listPostMedia } = await import('#/server/postMedia')
-    return listPostMedia(await getPost(id), content)
+    return listPostMedia(await whose(id), content)
   })
 }
 
@@ -367,7 +507,7 @@ export async function attachToTray(input: { id: string; paths: string[] }): Prom
   const { id, paths } = parse(attachInput, input)
   return attempt(async () => {
     const { attachMedia, trayKey } = await import('#/server/postMedia')
-    const post = await getPost(id)
+    const post = await whose(id)
     return attachMedia(post.id, paths.flatMap((p) => trayKey(p) ?? []))
   })
 }
@@ -381,7 +521,7 @@ export async function detachFromTray(input: { id: string; content: string; paths
   const { id, content, paths } = parse(detachInput, input)
   return attempt(async () => {
     const { detachMedia, listPostMedia, trayKey } = await import('#/server/postMedia')
-    const post = await getPost(id)
+    const post = await whose(id)
     await detachMedia(post.id, paths.flatMap((p) => trayKey(p) ?? []), content)
     return listPostMedia(post, content)
   })

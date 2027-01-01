@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
 import { mkdtemp, open, readFile, rm, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -11,7 +11,6 @@ import { VIDEOS } from '#/lib/media'
 import { db } from '#/server/db'
 import { cleanPoster, queued } from '#/server/images'
 import { recordImage } from '#/server/media'
-import type { Access } from '#/server/oauth'
 import { storage, VIDEO_SOURCES } from '#/server/storage'
 import { videoTakenAt } from '#/server/takenAt'
 import { attachUpload, extension } from '#/server/uploads'
@@ -127,49 +126,6 @@ export async function uploadVideo(body: ReadableStream<Uint8Array>, name: string
 }
 
 // ---------------------------------------------------------------------------
-// Upload addresses, for the MCP
-//
-// An MCP call is one JSON body, no place for 500 MB, so upload_video hands
-// out an address the file is PUT to instead (curl -T), good for an hour and
-// signed (src/routes/api/upload/video.ts): with MCP_TOKEN, or for an app the
-// owner allowed (src/server/oauth.ts) with its grant's key, so the address
-// stops working when the grant does.
-
-const UPLOAD_URL_MS = 60 * 60 * 1000
-
-const signature = (name: string, expires: number, secret: string) => createHmac('sha256', secret).update(`video-upload\n${name}\n${expires}`).digest('base64url')
-
-/// Where a video named [name] may be PUT for the next hour, under [base],
-/// or null when there is nothing to sign with: neither [access] (the app
-/// asking) nor MCP_TOKEN. With [post] (an id), the video is put in that
-/// post's media tray; the post is signed with the rest.
-export function videoUploadUrl(base: string, name: string, now = Date.now(), post?: string, access?: Access | null): { url: string; expires: Date } | null {
-  const secret = access?.key ?? process.env.MCP_TOKEN
-  if (!secret) return null
-  const expires = now + UPLOAD_URL_MS
-  const url = new URL('/api/upload/video', base)
-  if (access) url.searchParams.set('grant', access.grantId)
-  url.searchParams.set('name', name)
-  if (post) url.searchParams.set('post', post)
-  url.searchParams.set('expires', String(expires))
-  url.searchParams.set('sig', signature(post ? `${name}\n${post}` : name, expires, secret))
-  return { url: url.href, expires: new Date(expires) }
-}
-
-/// Whether [url] is one videoUploadUrl made and still good: its name and
-/// the post it is for, or null. One made for an app needs the [access] its
-/// grant gives now.
-export function checkVideoUploadUrl(url: URL, now = Date.now(), access: Access | null = null): { name: string; post: string | null } | null {
-  const secret = url.searchParams.has('grant') ? access?.key : process.env.MCP_TOKEN
-  const name = url.searchParams.get('name') ?? ''
-  const post = url.searchParams.get('post') || null
-  const expires = Number(url.searchParams.get('expires'))
-  const sig = url.searchParams.get('sig') ?? ''
-  if (!secret || !Number.isFinite(expires) || expires < now) return null
-  const want = Buffer.from(signature(post ? `${name}\n${post}` : name, expires, secret))
-  const got = Buffer.from(sig)
-  return want.length === got.length && timingSafeEqual(want, got) ? { name, post } : null
-}
 
 /// What a post can say of the video at [key]: whether it plays yet, its
 /// poster and size, and why it failed.

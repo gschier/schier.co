@@ -80,6 +80,8 @@ export function Comparison({ compared, removed, added }: { compared: Compared; r
   )
 }
 
+const nounOf = (post: VersionsData['post']) => (post.project ? 'project' : 'post')
+
 export function Versions({ data }: { data: VersionsData }) {
   const { post, total, revisions, shown } = data
   const link = (query: Record<string, number>) => `${adminLinks.versions(post.id)}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`
@@ -91,7 +93,7 @@ export function Versions({ data }: { data: VersionsData }) {
         <div className="row-spaced admin__head">
           <h1>Versions</h1>
           <a href={adminLinks.edit(post.id)} className="btn btn--gray">
-            Edit the post
+            Edit the {nounOf(post)}
           </a>
         </div>
         <p>
@@ -129,6 +131,7 @@ export function Versions({ data }: { data: VersionsData }) {
 function Version({ data: { post }, shown }: { data: VersionsData; shown: NonNullable<VersionsData['shown']> }) {
   const { revision, compared } = shown
   const { restore } = revision
+  const noun = nounOf(post)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [html, setHtml] = useState<string | null>(null)
@@ -148,13 +151,13 @@ function Version({ data: { post }, shown }: { data: VersionsData; shown: NonNull
 
   async function bringBack() {
     if (readDraft(draftKey(post.id))) return setUnsaved(true)
-    if (!window.confirm(`Restore version ${revision.revision}? ${post.published ? 'Readers see it at once. ' : ''}What the post says now stays here as a version, so you can go back.`)) return
+    if (!window.confirm(`Restore version ${revision.revision}? ${post.published ? 'Readers see it at once. ' : ''}What the ${noun} says now stays here as a version, so you can go back.`)) return
     setBusy(true)
     setError(null)
     try {
       const out = await restoreVersionFn({ data: { id: post.id, version: revision.revision, expectedUpdatedAt: restore.expectedUpdatedAt } })
       if (out.ok) window.location.href = adminLinks.versions(post.id)
-      else setError(out.current ? 'The post was saved somewhere else since this page opened, so nothing was restored. Reload to compare with what it says now.' : out.error)
+      else setError(out.current ? `The ${noun} was saved somewhere else since this page opened, so nothing was restored. Reload to compare with what it says now.` : out.error)
     } catch {
       // The same request again does nothing more if this one got through.
       setError('The site did not answer. Reload to see whether it was restored.')
@@ -179,7 +182,7 @@ function Version({ data: { post }, shown }: { data: VersionsData; shown: NonNull
       </h2>
       {restore.changes.length ? (
         <>
-          <Comparison compared={compared} removed="In the post now" added="In this version" />
+          <Comparison compared={compared} removed={`In the ${noun} now`} added="In this version" />
           {restore.keeps.length > 0 && (
             <ul className="versions__keeps">
               {restore.keeps.map(({ field, why }) => (
@@ -191,7 +194,7 @@ function Version({ data: { post }, shown }: { data: VersionsData; shown: NonNull
             <div className="notice notice--warning">{restore.problem}.</div>
           ) : unsaved ? (
             <div className="notice notice--warning">
-              This browser has changes to the post that were not saved. <a href={adminLinks.edit(post.id)}>Save or discard them in the editor</a> before restoring.
+              This browser has changes to the {noun} that were not saved. <a href={adminLinks.edit(post.id)}>Save or discard them in the editor</a> before restoring.
             </div>
           ) : (
             <button type="button" className="btn" disabled={busy} onClick={bringBack}>
@@ -200,7 +203,7 @@ function Version({ data: { post }, shown }: { data: VersionsData; shown: NonNull
           )}
         </>
       ) : (
-        <p>The post says the same now.</p>
+        <p>The {noun} says the same now.</p>
       )}
       {error && (
         <div className="notice notice--danger" role="alert">

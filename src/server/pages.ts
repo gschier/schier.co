@@ -3,7 +3,7 @@
 import { setResponseStatus } from '@tanstack/react-start/server'
 import type { ListedView } from '#/lib/views'
 import { recentPosts } from '#/server/posts'
-import { card } from '#/server/views'
+import { cards } from '#/server/views'
 
 export type NotFoundData = { notFound: true; posts: ListedView[] }
 
@@ -11,7 +11,7 @@ export type NotFoundData = { notFound: true; posts: ListedView[] }
 /// newest posts, as Go's routeNotFound listed them.
 export async function notFoundData(): Promise<NotFoundData> {
   setResponseStatus(404)
-  return { notFound: true, posts: (await recentPosts(6)).map(card) }
+  return { notFound: true, posts: await cards(await recentPosts(6)) }
 }
 
 /// A redirect as Go's http.Redirect answered it, to a path on this site or

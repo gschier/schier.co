@@ -1,9 +1,11 @@
 // A post's media tray (BRIEF.md, Gallery, media tray and large view): the
 // images and videos kept with a post, whether or not its body shows them,
-// in the post_media table.
+// in the post_media table. A project has one too, in project_media, which is
+// the same in every way; whose is meant is told by the id, pst_... or
+// prj_....
 //
 // - Anything uploaded from the post's editor (the tray's Upload, paste, drop,
-//   Replace, the social image) or for the post through the MCP is attached.
+//   Replace, the featured image) or for the post through the MCP is attached.
 // - Whatever the body shows counts as in the tray with no backfill: it is
 //   attached when the post is saved and when its tray is listed, so taking
 //   a line out of the body later leaves the item in the tray.
@@ -17,10 +19,12 @@
 
 import { isTrayKey } from '#/lib/gallery'
 import { isVideoKey, mediaKey, mediaPath, type MediaInfo } from '#/lib/media'
+import { isProjectId } from '#/lib/projectIds'
 import { db } from '#/server/db'
 import { mediaKeysIn } from '#/server/markdown'
 import { mediaInfo } from '#/server/media'
 import { PostActionError } from '#/server/postActions'
+import type { Tx } from '#/server/postHistory'
 
 /// One item of a post's tray.
 export type TrayItem = {
@@ -50,19 +54,37 @@ export function trayKey(pathOrKey: string): string | null {
   return key && isTrayKey(key) ? key : null
 }
 
+/// The rows of the tray of the post or project [owner].
+function tray(tx: Tx, owner: string) {
+  type Items = { key: string; position: number }[]
+  const select = { key: true, position: true, createdAt: true }
+  const orderBy = { position: 'asc' } as const
+  return isProjectId(owner)
+    ? {
+        rows: () => tx.projectMedia.findMany({ where: { projectId: owner }, select, orderBy }),
+        add: (items: Items) => tx.projectMedia.createMany({ data: items.map((item) => ({ ...item, projectId: owner })), skipDuplicates: true }),
+        remove: (keys: string[]) => tx.projectMedia.deleteMany({ where: { projectId: owner, key: { in: keys } } }),
+      }
+    : {
+        rows: () => tx.postMedia.findMany({ where: { postId: owner }, select, orderBy }),
+        add: (items: Items) => tx.postMedia.createMany({ data: items.map((item) => ({ ...item, postId: owner })), skipDuplicates: true }),
+        remove: (keys: string[]) => tx.postMedia.deleteMany({ where: { postId: owner, key: { in: keys } } }),
+      }
+}
+
 /// Attaches [keys] to the post [postId] after what it has, in their order;
 /// one it has already keeps its place. Returns how many were new.
 export async function attachMedia(postId: string, keys: string[]): Promise<number> {
   const wanted = [...new Set(keys.filter(isTrayKey))]
   if (!wanted.length) return 0
   return db.$transaction(async (tx) => {
-    const had = await tx.postMedia.findMany({ where: { postId }, select: { key: true, position: true } })
+    const { rows, add } = tray(tx, postId)
+    const had = await rows()
     const have = new Set(had.map((r) => r.key))
     let next = had.reduce((n, r) => Math.max(n, r.position + 1), 0)
     const fresh = wanted.filter((k) => !have.has(k))
     if (!fresh.length) return 0
-    const made = await tx.postMedia.createMany({ data: fresh.map((key) => ({ postId, key, position: next++ })), skipDuplicates: true })
-    return made.count
+    return (await add(fresh.map((key) => ({ key, position: next++ })))).count
   })
 }
 
@@ -79,16 +101,16 @@ const shownBy = (content: string) => mediaKeysIn(content).filter(isTrayKey)
 export async function detachMedia(postId: string, keys: string[], content: string): Promise<number> {
   const used = new Set(shownBy(content))
   const shown = keys.filter((k) => used.has(k))
-  if (shown.length) throw new PostActionError(`The post shows ${shown.map(mediaPath).join(', ')}; take ${shown.length === 1 ? 'it' : 'them'} out of the post first`)
-  const gone = await db.postMedia.deleteMany({ where: { postId, key: { in: keys } } })
-  return gone.count
+  const noun = isProjectId(postId) ? 'project' : 'post'
+  if (shown.length) throw new PostActionError(`The ${noun} shows ${shown.map(mediaPath).join(', ')}; take ${shown.length === 1 ? 'it' : 'them'} out of the ${noun} first`)
+  return (await tray(db, postId).remove(keys)).count
 }
 
 /// The post's tray, attaching first what [content] (the post's own, or the
 /// editor's text as it is now) shows.
 export async function listPostMedia(post: { id: string; content: string }, content = post.content): Promise<TrayItem[]> {
   await attachBody(post.id, content)
-  const rows = await db.postMedia.findMany({ where: { postId: post.id }, orderBy: { position: 'asc' } })
+  const rows = await tray(db, post.id).rows()
   const keys = rows.map((r) => r.key)
   const [infos, files] = await Promise.all([mediaInfo(keys), db.media.findMany({ where: { key: { in: keys } }, select: { key: true, takenAt: true, bytes: true } })])
   const facts = new Map(files.map((f) => [f.key, f]))

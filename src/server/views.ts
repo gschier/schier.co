@@ -93,17 +93,36 @@ export function meta(post: BlogPost, now = Date.now()): MetaView {
 /// About two lines of words.
 const CARD_WORDS = 24
 
-/// A post in a short list (home, a post's recommended ones, the 404 page).
-export const card = (post: BlogPost): ListedView => ({ slug: post.slug, title: post.title, meta: meta(post), summary: post.summary || summarize(post.content, CARD_WORDS) })
+/// The width a small square picture is asked for at: enough for 96px on the
+/// sharpest screens.
+const THUMB_WIDTH = 320
 
-/// A post in the blog's own lists, with more of its opening and its tags.
-export const preview = (post: BlogPost): ListedView => ({
-  slug: post.slug,
-  title: post.title,
-  meta: meta(post),
-  summary: truncateChars(summarize(post.content), 340),
-  tags: post.tags,
-})
+/// The small picture of each featured image in [images], by the image: a
+/// copy of one the site keeps, any other as it is. None for an empty one.
+export async function thumbs(images: string[]): Promise<Map<string, string>> {
+  const keys = new Map(images.flatMap((image) => (image ? [[image, mediaKey(image)] as const] : [])))
+  const infos = await mediaInfo([...keys.values()].filter((key) => key !== null))
+  return new Map(
+    [...keys].map(([image, key]) => {
+      const info = key ? infos.get(key) : undefined
+      return [image, key && resizable(info) ? sizedPath(key, info, THUMB_WIDTH, 'webp') : image]
+    }),
+  )
+}
+
+/// [posts] in a list, each with its featured image if it has one, and what
+/// [more] says of it.
+async function listed(posts: BlogPost[], more: (post: BlogPost) => Pick<ListedView, 'summary' | 'tags'>): Promise<ListedView[]> {
+  const images = await thumbs(posts.map((post) => post.image))
+  return posts.map((post) => ({ slug: post.slug, title: post.title, meta: meta(post), thumb: images.get(post.image), ...more(post) }))
+}
+
+/// Posts in a short list (home, a post's recommended ones, a project's, the
+/// 404 page).
+export const cards = (posts: BlogPost[]) => listed(posts, (post) => ({ summary: post.summary || summarize(post.content, CARD_WORDS) }))
+
+/// Posts in the blog's own lists, with more of their openings and their tags.
+export const previews = (posts: BlogPost[]) => listed(posts, (post) => ({ summary: truncateChars(summarize(post.content), 340), tags: post.tags }))
 
 /// The width a social card's image is asked for at: near the 1200 that
 /// Open Graph cards want.

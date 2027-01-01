@@ -1,24 +1,22 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { isProjectId } from '#/lib/projectIds'
 import { isAdminRequest } from '#/server/admin'
 import { error, json } from '#/server/http'
 import { sameOrigin, textError } from '#/server/pages'
 import { BusyError } from '#/server/images'
-import { uploadImage, UploadRefusal } from '#/server/uploads'
+import { MAX_IMAGE_BYTES, uploadImage, UploadRefusal } from '#/server/uploads'
 
 // The editor's upload (Go's PUT /api/blog/assets), answering
-// { url: "/media/..." } for the post's markdown or social image:
+// { url: "/media/..." } for the post's markdown or featured image:
 // - an image as a multipart form, in a field named `file`, up to 25 MB,
 //   cleaned and kept as images/a/{unix}{ext} (src/server/uploads.ts);
 // - a video (MP4, MOV or WebM) as the request's body itself, with its type
 //   as Content-Type and its file name in `?name=`, up to 500 MB, streamed to
 //   disk rather than read into memory, and converted in the background
 //   (src/server/video.ts); its url is /media/video/{id}.mp4.
-// With `?post={id}`, the file goes in that post's media tray
-// (src/server/postMedia.ts).
+// With `?post={id}`, the file goes in the media tray of the post, or the
+// project, with that id (src/server/postMedia.ts).
 // Without a signed-in session this is a 404, like every admin page.
-
-/// The largest image taken.
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 export const Route = createFileRoute('/api/admin/upload')({
   server: {
@@ -27,7 +25,7 @@ export const Route = createFileRoute('/api/admin/upload')({
         if (!(await isAdminRequest(request))) return textError(404, 'Not Found')
         if (!sameOrigin(request)) return textError(403, 'Forbidden')
         const post = await postOf(request)
-        if (post === false) return error(404, 'No post has that id; save the post again')
+        if (post === false) return error(404, 'Nothing has that id; save it again')
         const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
         if (type !== 'multipart/form-data') return video(request, type, post)
         let form: FormData
@@ -54,14 +52,14 @@ export const Route = createFileRoute('/api/admin/upload')({
   },
 })
 
-/// The post `?post=` names, by id, whose media tray the upload goes in
-/// (src/server/postMedia.ts): undefined when none is named, false when no
-/// post has that id.
+/// The post or project `?post=` names, by id, whose media tray the upload
+/// goes in: undefined when none is named, false when nothing has that id.
 async function postOf(request: Request): Promise<string | undefined | false> {
-  const id = new URL(request.url).searchParams.get('post')
+  const id = new URL(request.url).searchParams.get('post')?.slice(0, 25)
   if (!id) return undefined
   const { db } = await import('#/server/db')
-  const found = await db.blogPost.findUnique({ where: { id: id.slice(0, 25) }, select: { id: true } })
+  const one = { where: { id }, select: { id: true } }
+  const found = isProjectId(id) ? await db.project.findUnique(one) : await db.blogPost.findUnique(one)
   return found?.id ?? false
 }
 

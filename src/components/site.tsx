@@ -12,12 +12,15 @@ import type { HeadView, ListedView } from '#/lib/views'
 
 /// Where the admin's links go. The admin pages live under /admin (BRIEF.md,
 /// Admin and auth); these are the Go site's edit, drafts and new links
-/// pointed there, and its logout link as it was.
+/// pointed there, and its logout link as it was. A project is edited, and its
+/// versions are, where a post's are: the id says which it is.
 export const adminLinks = {
   drafts: '/admin',
   newPost: '/admin/new',
   edit: (id: string) => `/admin/edit/${encodeURIComponent(id)}`,
   versions: (id: string) => `/admin/versions/${encodeURIComponent(id)}`,
+  projects: '/admin/projects',
+  newProject: '/admin/projects/new',
   logout: '/logout',
 }
 
@@ -176,7 +179,7 @@ function Header() {
       )}
       <nav className="plain-links" aria-label="Site">
         {link('/blog/page/1', 'Writing', !search && /^\/blog(\/|$)/.test(path))}
-        {link('/projects', 'Projects', path === '/projects')}
+        {link('/projects', 'Projects', /^\/projects(\/|$)/.test(path))}
         {link('/blog/search', 'Search', search)}
       </nav>
       <ThemeSwitch />
@@ -244,6 +247,29 @@ export function Tags({ tags }: { tags: string[] }) {
   )
 }
 
+/// One line of a list, a post's or a project's: its title, what it is about,
+/// what else there is to say of it ([children]), and its featured image,
+/// small, at the right. Without one the words have the whole width.
+export function Entry({ href, title, summary, thumb, children }: { href: string; title: string; summary: string; thumb?: string; children?: ReactNode }) {
+  return (
+    <li className={thumb && 'has-thumb'}>
+      <div>
+        <h3 className="plain-links">
+          <a href={href}>{title}</a>
+        </h3>
+        {summary && <p>{summary}</p>}
+        {children}
+      </div>
+      {/* The title is the link; this is the same one for a thumb. */}
+      {thumb && (
+        <a href={href} className="thumb" tabIndex={-1} aria-hidden="true">
+          <img src={thumb} width={96} height={96} alt="" loading="lazy" decoding="async" />
+        </a>
+      )}
+    </li>
+  )
+}
+
 /// A list of posts under a quiet heading: each one's title, what it is about
 /// and its date, and for the admin its votes and views.
 export function PostList({ posts, heading, children }: { posts: ListedView[]; heading?: string; children?: ReactNode }) {
@@ -252,28 +278,38 @@ export function PostList({ posts, heading, children }: { posts: ListedView[]; he
     <section className="post-list">
       {heading && <h2>{heading}</h2>}
       <ol>
-        {posts.map(({ slug, title, summary, tags, meta }) => (
-          <li key={slug}>
-            <div>
-              <h3 className="plain-links">
-                <a href={`/blog/${slug}`}>{title}</a>
-              </h3>
-              {summary && <p>{summary}</p>}
-              {tags && <Tags tags={tags} />}
-              {admin && (
-                <p className="post-list__counts" title={`${meta.score} score`}>
-                  {meta.votesTotal} votes{hotVotes(meta) && ' 🔥'}, {meta.views} views
-                </p>
-              )}
-            </div>
+        {posts.map(({ slug, title, summary, thumb, tags, meta }) => (
+          <Entry key={slug} href={`/blog/${slug}`} title={title} summary={summary} thumb={thumb}>
+            {tags && <Tags tags={tags} />}
+            {admin && (
+              <p className="post-list__counts" title={`${meta.score} score`}>
+                {meta.votesTotal} votes{hotVotes(meta) && ' 🔥'}, {meta.views} views
+              </p>
+            )}
             <time dateTime={meta.dateTime} title={meta.dateTime}>
               {meta.dateLabel}
             </time>
-          </li>
+          </Entry>
         ))}
       </ol>
       {children}
     </section>
+  )
+}
+
+/// The top of one of the admin's lists: the way to the other, and to a new
+/// one of these.
+export function AdminHead({ title, other, create }: { title: string; other: { href: string; name: string }; create: { href: string; name: string } }) {
+  return (
+    <div className="row-spaced admin__head">
+      <h1>{title}</h1>
+      <div className="row-spaced">
+        <a href={other.href}>{other.name}</a>
+        <a href={create.href} className="btn">
+          {create.name}
+        </a>
+      </div>
+    </div>
   )
 }
 

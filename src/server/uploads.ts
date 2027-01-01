@@ -43,6 +43,27 @@ export async function freshKey<T>(prefix: string, ext: string, use: (key: string
   }
 }
 
+/// The largest image taken.
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+
+const IMAGE_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.svg': 'image/svg+xml',
+}
+
+/// The type of the image named [name], by its extension, or null when that
+/// is not one the site takes.
+export const imageType = (name: string): string | null => IMAGE_TYPES[extension(name).toLowerCase()] ?? null
+
 /// An upload refused for what it is, with a reason to show.
 export class UploadRefusal extends Error {}
 

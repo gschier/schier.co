@@ -3,7 +3,8 @@
 // article holds its header, notices and content as siblings, which the
 // stylesheet's `.content > p` rules rely on, so it is drawn as one string.
 
-import type { MetaView, PostView } from '#/lib/views'
+import { madeLabel } from '#/lib/made'
+import type { MetaView, PostView, ProjectView } from '#/lib/views'
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&#34;', "'": '&#39;' }
 
@@ -42,4 +43,40 @@ export function articleInner(post: PostView, admin: boolean, editHref: string): 
     html += `<p class="notice notice--info">If you enjoyed this tutorial, please consider <a href="/blog/donate/${esc(post.slug)}">sponsoring my work on GitHub</a> 🤗 </p>`
   }
   return html
+}
+
+/// A link to [url] said as its site's name, or as [name]; nothing for
+/// anything but a web page.
+function outbound(url: string, name?: string): string {
+  let host: string
+  try {
+    const { protocol, hostname } = new URL(url)
+    if (!/^https?:$/.test(protocol)) return ''
+    host = hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+  return `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(name ?? host)}</a>`
+}
+
+/// Everything inside a project's <article class="content blog-post">: its
+/// title, what there is to say of it in a line, where else it is, and what it
+/// says. What it does not have is left out, but for when it was made, which
+/// is said not to be known.
+export function projectInner(project: ProjectView, editHref?: string): string {
+  const facts = [
+    `<span>${esc(madeLabel(project) || 'Date unknown')}</span>`,
+    ...[project.status, project.revenue].filter(Boolean).map((text) => `<span>${esc(text)}</span>`),
+    ...project.categories.map((name) => `<a href="/projects?category=${esc(encodeURIComponent(name.toLowerCase()))}">${esc(name)}</a>`),
+    ...(project.published ? [] : ['<span>Draft</span>']),
+  ]
+  const links = [outbound(project.website), outbound(project.sourceUrl, 'Source')].filter(Boolean)
+  let html = ''
+  if (editHref) html += `<div class="notice notice--warning"><a href="${esc(editHref)}" class="btn btn--warning btn--sm">Edit</a></div>`
+  html += `<header${project.thumb ? ' class="has-thumb"' : ''}><div><h1>${esc(project.title)}</h1><div class="meta plain-links">${facts.join(' ')}</div>`
+  if (links.length) html += `<div class="meta">${links.join(' ')}</div>`
+  html += '</div>'
+  if (project.thumb) html += `<div class="thumb"><img src="${esc(project.thumb)}" width="96" height="96" alt=""></div>`
+  html += '</header>'
+  return html + (project.html.trim() ? project.html : project.summary ? `<p>${esc(project.summary)}</p>` : '')
 }

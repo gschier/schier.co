@@ -101,22 +101,29 @@ test('every tool is listed with a title, a description and a schema', async () =
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     'attach_media',
     'create_post',
+    'create_project',
     'delete_post',
+    'delete_project',
     'detach_media',
     'get_post',
+    'get_project',
     'get_revision',
     'list_post_media',
     'list_posts',
+    'list_projects',
     'list_revisions',
     'list_widgets',
     'newsletter_status',
     'publish_post',
+    'publish_project',
     'render_preview',
     'restore_revision',
     'send_newsletter',
     'unlist_post',
     'unpublish_post',
+    'unpublish_project',
     'update_post',
+    'update_project',
     'upload_image',
     'upload_video',
     'video_status',
@@ -138,6 +145,8 @@ const HINTS: Record<string, object> = {
   get_post: reads,
   list_revisions: reads,
   get_revision: reads,
+  list_projects: reads,
+  get_project: reads,
   list_widgets: reads,
   video_status: reads,
   // These read as questions, but write on the way to the answer (see 'only
@@ -151,6 +160,11 @@ const HINTS: Record<string, object> = {
   unpublish_post: writes(true, true),
   unlist_post: writes(true, true),
   delete_post: writes(true, true),
+  create_project: writes(false, true),
+  update_project: writes(true, true),
+  publish_project: writes(false, true),
+  unpublish_project: writes(true, true),
+  delete_project: writes(true, true),
   restore_revision: writes(true, true),
   upload_image: writes(false, false),
   upload_video: writes(false, false),
@@ -165,7 +179,7 @@ test('every tool says what a call can do, and only publishing, restoring, deleti
 
   const ask = 'anthropic/requiresUserInteraction'
   const marked = tools.filter((t) => t._meta && ask in t._meta)
-  assert.deepEqual(marked.map((t) => t.name).sort(), ['delete_post', 'publish_post', 'restore_revision', 'send_newsletter'])
+  assert.deepEqual(marked.map((t) => t.name).sort(), ['delete_post', 'delete_project', 'publish_post', 'publish_project', 'restore_revision', 'send_newsletter'])
   // Claude Code ignores anything but the boolean.
   for (const t of marked) assert.strictEqual(t._meta![ask], true, t.name)
 })
@@ -199,6 +213,8 @@ test('only the tools marked read-only leave the database as it was', async () =>
   assert.deepEqual(await changes('get_post', { post: post.id }), [])
   assert.deepEqual(await changes('list_revisions', { post: post.id }), [])
   assert.deepEqual(await changes('get_revision', { post: post.id, revision: 1 }), [])
+  assert.deepEqual(await changes('list_projects', { query: 'yaak' }), [])
+  assert.deepEqual(await changes('get_project', { project: 'yaak' }), [])
   assert.deepEqual(await changes('list_widgets'), [])
   assert.deepEqual(await changes('video_status', { path: '/media/video/1.mp4' }), [])
 
@@ -463,10 +479,10 @@ describe('a post\'s media', () => {
     const made = await call('upload_video', { fileName: 'clip.mov', post: 'video-post' })
     const url = new URL(made.uploadUrl)
     assert.equal(url.searchParams.get('post'), post.id)
-    const { checkVideoUploadUrl } = await app.load<typeof import('../src/server/video.ts')>('/src/server/video.ts')
-    assert.deepEqual(checkVideoUploadUrl(url), { name: 'clip.mov', post: post.id })
+    const { checkUploadUrl } = await app.load<typeof import('../src/server/uploadUrls.ts')>('/src/server/uploadUrls.ts')
+    assert.deepEqual(checkUploadUrl('video', url), { name: 'clip.mov', post: post.id })
     url.searchParams.set('post', 'pst_someoneelse')
-    assert.equal(checkVideoUploadUrl(url), null, 'the post cannot be changed')
+    assert.equal(checkUploadUrl('video', url), null, 'the post cannot be changed')
   })
 })
 

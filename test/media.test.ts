@@ -523,14 +523,15 @@ describe('video', () => {
 
   test('the MCP\'s upload address takes a PUT within the hour, and nothing unsigned', async () => {
     const put = await handler(app.load, '/src/routes/api/upload/video.ts', 'PUT')
-    const made = video.videoUploadUrl('https://schier.test', 'clip.mov')
+    const { uploadUrl } = await app.load<typeof import('../src/server/uploadUrls.ts')>('/src/server/uploadUrls.ts')
+    const made = uploadUrl('video', 'https://schier.test', 'clip.mov')
     assert.ok(made)
     const send = (url: string) => put({ request: new Request(url, { method: 'PUT', body: new Blob([new Uint8Array(clip)]).stream(), duplex: 'half' } as RequestInit), params: {} })
     const res = await send(made.url)
     assert.equal(res.status, 200)
     assert.match(((await res.json()) as { path: string }).path, /^\/media\/video\/.+\.mp4$/)
     assert.equal((await send(made.url.replace('clip.mov', 'other.mov'))).status, 404)
-    const old = video.videoUploadUrl('https://schier.test', 'clip.mov', Date.now() - 2 * 60 * 60 * 1000)!
+    const old = uploadUrl('video', 'https://schier.test', 'clip.mov', Date.now() - 2 * 60 * 60 * 1000)!
     assert.equal((await send(old.url)).status, 404)
     await video.videosIdle()
   })
