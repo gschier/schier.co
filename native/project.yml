@@ -12,7 +12,7 @@ settings:
   SWIFT_VERSION: "6.0"
   SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
   MARKETING_VERSION: "1.0"
-  CURRENT_PROJECT_VERSION: "1"
+  CURRENT_PROJECT_VERSION: "2"
 packages:
   SchierKit: { path: SchierKit }
 targets:
@@ -28,6 +28,7 @@ targets:
         CFBundleDisplayName: schier.co
         # What the system calls it when it asks about signing in.
         CFBundleName: schier.co
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # What is copied in the app, to be pasted in it whole.
         UTExportedTypeDeclarations:

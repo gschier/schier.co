@@ -72,8 +72,24 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
             summary: details.summary.trimmingCharacters(in: .whitespacesAndNewlines),
             tags: details.tags,
             image: details.image.flatMap { path(MediaBlock(kind: .image, asset: $0.asset, path: $0.path)) } ?? "",
-            unlisted: details.unlisted
+            unlisted: details.unlisted,
+            accent: accentToSave
         )
+    }
+
+    /// The color its page is drawn in: the one chosen here, else the site's
+    /// copy's. Nil when it is not known, for a post kept here before the app
+    /// knew of colors and not looked at since.
+    public var accent: String? { details.accent ?? sitesAccent }
+
+    /// The site's copy's: none when there is no copy.
+    private var sitesAccent: String? { if let link { link.post.accent } else { "" } }
+
+    /// Like the address, only said when it should change, so that one chosen
+    /// on the web is never cleared by a save that knows nothing of it.
+    private var accentToSave: String? {
+        guard let chosen = details.accent, chosen != sitesAccent else { return nil }
+        return chosen
     }
 
     private var slugToSave: String? {
@@ -148,6 +164,9 @@ public struct PostDetails: Codable, Hashable, Sendable {
     public var image: Cover?
     /// Out, but only for whoever has the link.
     public var unlisted: Bool
+    /// The color chosen for its page (Accent), empty for the site's own. Nil
+    /// says nothing of it, as what was kept before there were colors does.
+    public var accent: String?
 
     public struct Cover: Codable, Hashable, Sendable {
         public var asset: UUID?
@@ -158,12 +177,13 @@ public struct PostDetails: Codable, Hashable, Sendable {
         }
     }
 
-    public init(slug: String = "", summary: String = "", tags: [String] = [], image: Cover? = nil, unlisted: Bool = false) {
+    public init(slug: String = "", summary: String = "", tags: [String] = [], image: Cover? = nil, unlisted: Bool = false, accent: String? = nil) {
         self.slug = slug
         self.summary = summary
         self.tags = tags
         self.image = image
         self.unlisted = unlisted
+        self.accent = accent
     }
 
     /// Tags typed with commas between them, as the site saves them.

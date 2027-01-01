@@ -462,7 +462,7 @@ export type ListOptions = {
 }
 
 /// A post without its content, for lists.
-export type PostSummary = Pick<BlogPost, 'id' | 'slug' | 'title' | 'published' | 'unlisted' | 'stage' | 'date' | 'editedAt' | 'tags' | 'image' | 'views'> & {
+export type PostSummary = Pick<BlogPost, 'id' | 'slug' | 'title' | 'published' | 'unlisted' | 'stage' | 'date' | 'editedAt' | 'tags' | 'image' | 'accent' | 'views'> & {
   /// The post's summary, else the opening of its content.
   summary: string
 }
@@ -481,6 +481,7 @@ export function summaryOf(post: BlogPost): PostSummary {
     editedAt: post.editedAt,
     tags: post.tags,
     image: post.image,
+    accent: post.accent,
     views: post.views,
     summary: post.summary.trim() || summarize(post.content, SUMMARY_WORDS),
   }

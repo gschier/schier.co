@@ -216,6 +216,39 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         #expect(back.content == read.content && back.published && back.date == read.date && back.slug == read.slug)
     }
 
+    /// A color by itself, through the real API: chosen, taken off, left out,
+    /// told in the versions and brought back.
+    @Test func aColorIsSavedByItselfAndRestored() async throws {
+        let library = try await library()
+        let id = library.newPost()
+        library.edit(id) { $0.document = LibraryTests.document("In Color", "Words."); $0.details.accent = LibraryTests.blue }
+        try await library.save(id)
+        let post = library.records[id]!.link!.post.id
+        #expect(try await library.api.post(post).accent == LibraryTests.blue)
+        library.edit(id) { $0.details.accent = "" }
+        try await library.save(id)
+        #expect(try await library.api.post(post).accent == "")
+        library.edit(id) { $0.document = LibraryTests.document("In Color", "More words.") }
+        try await library.save(id)
+        #expect(try await library.revisions(post).revisions.map(\.whatItDid) == ["Changed the text", "Changed the accent color", "Created"])
+
+        let first = try await library.revision(post, 1)
+        #expect(first.accent == LibraryTests.blue && first.restore.changes == ["content", "accent"])
+        try await library.restore(first, of: post)
+        #expect(library.records[id]?.accent == LibraryTests.blue && library.records[id]?.standing == .saved)
+        // Chosen somewhere else, the list alone is enough to notice.
+        let now = library.records[id]!
+        var fields = now.fields
+        fields.accent = LibraryTests.amber
+        _ = try await library.api.update(post, fields, expectedUpdatedAt: now.link!.post.updatedAt)
+        await library.refresh()
+        try await until("taken in") { library.records[id]?.accent == LibraryTests.amber }
+        #expect(library.records[id]?.standing == .saved)
+        fields.accent = "red"
+        await #expect(throws: SiteError.self) { try await library.api.update(post, fields, expectedUpdatedAt: library.records[id]!.link!.post.updatedAt) }
+        try await library.deleteEverywhere(id)
+    }
+
     @Test func anOlderSiteIsToldApart() async throws {
         struct Nothing: Decodable {}
         let access = try await signIn()
@@ -312,14 +345,13 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
     /// The colours widgets are given are still the site's.
     @Test func matchesTheSitesStylesheet() throws {
         let css = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../src/styles.css"), encoding: .utf8)
-        let light = try #require(css.firstMatch(of: /(?s):root, \[theme="light"\][^{]*\{(.*?)\n\}/)).1
-        let dark = try #require(css.firstMatch(of: /(?s)\n\[theme="dark"\], [^{]*\{(.*?)\n\}/)).1
-        let ours = SiteStyle.variables.split(separator: "\n")
-        for (mine, theirs) in [(ours[0], light), (ours[1], dark)] {
-            let declared = mine.matches(of: /(--[a-z0-9-]+): ([^;]+);/)
-            #expect(declared.count > 15)
-            for m in declared { #expect(theirs.contains("\(m.1): \(m.2);"), "\(m.1)") }
-        }
+        let palette = try #require(css.firstMatch(of: /(?s)\n:root \{(\n  --paper.*?)\n\}/)).1
+        let rest = try #require(css.firstMatch(of: /(?s)\n:root,\n\[data-palette\] \{(.*?)\n\}/)).1
+        let declared = SiteStyle.variables.matches(of: /(--[a-z0-9-]+): ([^;]+);/)
+        #expect(declared.count > 30)
+        for m in declared { #expect((palette + rest).contains("\n  \(m.1): \(m.2);"), "\(m.1)") }
+        // All seven, the site's own.
+        #expect(palette.matches(of: /--[a-z]+: [^;]+;/).map { String($0.0) }.joined(separator: " ") == Palette.site.css)
     }
 
     @Test func findsTheSitesStylesheets() {

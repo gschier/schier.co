@@ -205,6 +205,7 @@ extension PostFields {
     var arguments: [String: Argument] {
         var out: [String: Argument] = ["title": .string(title), "content": .string(content), "summary": .string(summary), "image": .string(image), "unlisted": .bool(unlisted), "tags": .strings(tags)]
         if let slug { out["slug"] = .string(slug) }
+        if let accent { out["accent"] = .string(accent) }
         return out
     }
 }

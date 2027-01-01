@@ -67,6 +67,7 @@ const FIELDS = {
     .describe('The post\'s date, ISO 8601 (2026-10-13T09:00:00Z). Without it a draft is dated now on each save; publish_post dates the post now'),
   stage: z.number().int().min(-1000).max(1000).optional().describe('How far along a draft is; drafts are listed furthest along first'),
   unlisted: z.boolean().optional().describe('Unlisted: published at its URL but left out of the blog\'s lists, tags, search and feed'),
+  accent: z.string().max(100).optional().describe('The color the post\'s page is drawn in, light and dark, as #rrggbb (for example #3b6ea5); empty goes back to the site\'s own'),
 }
 
 // Every tool says in its annotations what a call can do, for the client to
@@ -100,7 +101,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       title: 'List posts',
       annotations: { readOnlyHint: true, openWorldHint: false },
       description:
-        'Posts as summaries without their content, newest first by date: id, slug, title, published, unlisted, stage, date, editedAt, tags, image, views and summary (its own, else the opening of the content). Drafts and unlisted posts are included unless asked otherwise; drafts alone (drafts "only") are sorted furthest along (stage), then last edited, first. total counts every match before limit and offset. Use get_post for a post\'s markdown.',
+        'Posts as summaries without their content, newest first by date: id, slug, title, published, unlisted, stage, date, editedAt, tags, image, accent, views and summary (its own, else the opening of the content). Drafts and unlisted posts are included unless asked otherwise; drafts alone (drafts "only") are sorted furthest along (stage), then last edited, first. total counts every match before limit and offset. Use get_post for a post\'s markdown.',
       inputSchema: {
         drafts: INCLUDING.default('include').describe('Unpublished posts: include, exclude, or only them'),
         unlisted: INCLUDING.default('include').describe('Unlisted posts: include, exclude, or only them'),
@@ -118,7 +119,7 @@ export function createAdminServer(access: Access | null = null): McpServer {
       title: 'Get a post',
       annotations: { readOnlyHint: true, openWorldHint: false },
       description:
-        'One post in full, with its markdown content: id, slug, title, content, summary, tags, image, date, editedAt, published, unlisted, stage, accent (the color its page is drawn in, #rrggbb, set in the web editor; empty for the site\'s own), and its counters (views, shares, votes, donations). Its page is /blog/{slug} once published.',
+        'One post in full, with its markdown content: id, slug, title, content, summary, tags, image, date, editedAt, published, unlisted, stage, accent (the color its page is drawn in, #rrggbb; empty for the site\'s own), and its counters (views, shares, votes, donations). Its page is /blog/{slug} once published.',
       inputSchema: { post: POST },
     },
     async ({ post }) => text(await getPost(post)),

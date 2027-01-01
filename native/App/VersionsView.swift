@@ -121,6 +121,7 @@ private struct CopyPage: View {
         let unlisted = then.details.unlisted
         then.details = copy.details
         if then.isPublished { then.details.unlisted = unlisted }
+        then.details.accent = copy.details.accent ?? now?.details.accent
         then.assets.merge(copy.assets) { have, _ in have }
         return then
     }
@@ -194,7 +195,7 @@ private struct RevisionPage: View {
                 Section { action(version, compared) } footer: { footer(version, compared) }
                 Section {
                     NavigationLink("Read It") {
-                        PostPage(model: model, post: SitePost(id: "version-\(post)-\(version.revision)", slug: version.slug, title: version.title, content: version.content, updatedAt: "\(version.revision)"))
+                        PostPage(model: model, post: SitePost(id: "version-\(post)-\(version.revision)", slug: version.slug, title: version.title, content: version.content, updatedAt: "\(version.revision)", accent: version.accent))
                     }
                 }
                 CompareSections(compared: compared, removed: "In the post now", added: "In this version")
@@ -321,8 +322,13 @@ struct CompareSections: View {
                 ForEach(compared.fields) { field in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(field.name).font(.footnote).foregroundStyle(.secondary)
-                        if !field.from.isEmpty { mark(.init(kind: .removed, text: field.from)) }
-                        if field.to.isEmpty { Text("None").foregroundStyle(.secondary) } else { mark(.init(kind: .added, text: field.to)) }
+                        if field.isAccent {
+                            accent(.removed, field.from)
+                            accent(.added, field.to)
+                        } else {
+                            if !field.from.isEmpty { mark(.init(kind: .removed, text: field.from)) }
+                            if field.to.isEmpty { Text("None").foregroundStyle(.secondary) } else { mark(.init(kind: .added, text: field.to)) }
+                        }
                     }
                 }
             }
@@ -335,6 +341,14 @@ struct CompareSections: View {
             }
             .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
             .environment(\.defaultMinListRowHeight, 1)
+        }
+    }
+
+    /// A color by its name, and beside it the color.
+    private func accent(_ kind: TextDiff.Kind, _ accent: String) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(Color(UIColor(hex: accent.isEmpty ? Accent.rust : accent))).frame(width: 14, height: 14).accessibilityHidden(true)
+            mark(.init(kind: kind, text: accent.isEmpty ? "The site’s own" : accent))
         }
     }
 

@@ -15,6 +15,9 @@ actor FakeSite: SiteAPI {
     /// The next call of that name happens, and its answer is lost.
     var loses: Set<String> = []
     var sent = 0
+    /// False for a site from before its API took colors: it passes over one
+    /// in a save, and its list says nothing of them.
+    var takesColors = true
     var catalogue = [CatalogueEntry(name: "hello", title: "Hello shapes", description: "", versions: [1], latest: 1, props: helloDefinition.props)]
     var statuses: [VideoStatus.Status] = [.processing, .ready]
     /// Every save of each post, oldest first.
@@ -52,6 +55,7 @@ actor FakeSite: SiteAPI {
 
     private func stamp(_ post: SitePost, _ action: String = "update", restored: Int? = nil) -> SitePost {
         var post = post
+        post.accent = post.accent ?? ""
         clock += 1
         post.updatedAt = String(format: "2026-12-28T10:00:00.%03dZ", clock)
         if post.editedAt.isEmpty || held[post.id]?.content != post.content { post.editedAt = post.updatedAt }
@@ -80,11 +84,12 @@ actor FakeSite: SiteAPI {
         }
         post.title = f.title.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
         (post.content, post.summary, post.tags, post.image, post.unlisted) = (f.content, f.summary, f.tags, f.image, f.unlisted)
+        if takesColors, let accent = f.accent { post.accent = accent }
     }
 
     func posts(offset: Int, limit: Int) throws -> PostList {
         try called("posts") {
-            let all = held.values.sorted { $0.id < $1.id }.map { PostSummary(id: $0.id, slug: $0.slug, title: $0.title, published: $0.published, unlisted: $0.unlisted, date: Date(timeIntervalSince1970: 0), editedAt: try! Date($0.editedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true))) }
+            let all = held.values.sorted { $0.id < $1.id }.map { PostSummary(id: $0.id, slug: $0.slug, title: $0.title, published: $0.published, unlisted: $0.unlisted, date: Date(timeIntervalSince1970: 0), editedAt: try! Date($0.editedAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)), accent: takesColors ? $0.accent : nil) }
             return PostList(total: all.count, posts: Array(all.dropFirst(offset).prefix(limit)))
         }
     }
@@ -123,7 +128,7 @@ actor FakeSite: SiteAPI {
             let now = try found(id)
             guard let all = history[now.id], all.indices.contains(number - 1) else { throw SiteError.refused("no version \(number)") }
             let old = all[number - 1].post
-            return Revision(revision: number, title: old.title, slug: old.slug, content: old.content, summary: old.summary, tags: old.tags, image: old.image, unlisted: old.unlisted, restore: .init(expectedUpdatedAt: now.updatedAt, changes: old.saysTheSame(as: now) ? [] : ["content"]))
+            return Revision(revision: number, title: old.title, slug: old.slug, content: old.content, summary: old.summary, tags: old.tags, image: old.image, unlisted: old.unlisted, accent: old.accent, restore: .init(expectedUpdatedAt: now.updatedAt, changes: old.saysTheSame(as: now) ? [] : ["content"]))
         }
     }
 

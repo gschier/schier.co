@@ -234,8 +234,11 @@ public final class Library {
             $0.document = snapshot.document
             // Who can find a published post is its readers' already.
             let unlisted = $0.isPublished ? $0.details.unlisted : snapshot.details.unlisted
+            // A copy from before there were colors says nothing of this one.
+            let accent = snapshot.details.accent ?? $0.details.accent
             $0.details = snapshot.details
             $0.details.unlisted = unlisted
+            $0.details.accent = accent
             // A photo that has gone up since has its address.
             $0.assets.merge(snapshot.assets) { have, _ in have }
             $0.modified = Date()
@@ -311,7 +314,7 @@ public final class Library {
         }
         for record in records.values where record.shelved != true {
             let summary = record.link.flatMap { link in remote.first { $0.id == link.post.id } }
-            let isStale = record.link.map { link in summary == nil || summary!.published != link.post.published || summary!.unlisted != link.post.unlisted || summary!.title != link.post.title || summary!.slug != link.post.slug || summary!.tags != link.post.tags || !Self.same(summary!.editedAt, link.post.editedAt) } ?? false
+            let isStale = record.link.map { link in summary == nil || summary!.published != link.post.published || summary!.unlisted != link.post.unlisted || summary!.title != link.post.title || summary!.slug != link.post.slug || summary!.tags != link.post.tags || !Self.same(summary!.editedAt, link.post.editedAt) || link.post.accent == nil || (summary!.accent != nil && summary!.accent != link.post.accent) } ?? false
             if isStale || record.attempt != nil { check(record.id) }
             if !record.unready.isEmpty { Task { await checkVideos(record.id) } }
         }
@@ -398,10 +401,20 @@ public final class Library {
 
     private func commit(_ id: UUID, publicly: Bool) async throws {
         guard let record = records[id], record.conflict == nil else { return }
+        let color = record.fields.accent
         if record.link == nil { try await create(id) } else { try await look(id) }
         guard let record = records[id], record.conflict == nil, publicly || !record.isPublished else { return }
         try await upload(id)
         try await update(id)
+        try seeColor(id, color)
+    }
+
+    /// Stops at a [color] that was asked for and passed over: a site from
+    /// before its API took them saves the rest and says nothing of it, and
+    /// its answer has the color it had.
+    private func seeColor(_ id: UUID, _ color: String?) throws {
+        guard let color, let record = records[id], record.conflict == nil, record.accent == color, record.fields.accent != nil else { return }
+        throw SiteError.refused("The accent color was not saved. The site is older than this app, and cannot take one from it yet.")
     }
 
     /// Makes the post on the site, as a draft.
@@ -447,7 +460,11 @@ public final class Library {
     private func settle(_ id: UUID, _ post: SitePost, _ fields: PostFields) {
         var sent = fields
         sent.slug = nil
+        sent.accent = nil
         note(id) {
+            // A color that was not changed here is the site's, whatever that
+            // is by now.
+            if fields.accent == nil, $0.details.accent == $0.link?.post.accent { $0.details.accent = post.accent }
             $0.link = SiteLink(post: post, sent: sent)
             $0.attempt = nil
             $0.refusal = nil
@@ -459,7 +476,7 @@ public final class Library {
     /// Shows [post] in the site's list as it is now.
     private func list(_ post: SitePost) {
         func date(_ s: String) -> Date { (try? JSONDecoder.site.decode([Date].self, from: Data("[\"\(s)\"]".utf8)))?.first ?? Date() }
-        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary.isEmpty ? opening(post.content) : post.summary)
+        let summary = PostSummary(id: post.id, slug: post.slug, title: post.title, published: post.published, unlisted: post.unlisted, date: date(post.date), editedAt: date(post.editedAt), tags: post.tags, summary: post.summary.isEmpty ? opening(post.content) : post.summary, accent: post.accent)
         if let i = remote.firstIndex(where: { $0.id == post.id }) { remote[i] = summary } else { remote.insert(summary, at: 0) }
         store.cache(remote, "posts")
     }
@@ -477,7 +494,11 @@ public final class Library {
             return
         }
         guard let record = records[id], let link = record.link else { return }
-        if now.updatedAt == link.post.updatedAt { return }
+        if now.updatedAt == link.post.updatedAt {
+            // Nothing is new but what this app did not know to keep.
+            if link.post.accent == nil { note(id) { $0.link!.post.accent = now.accent } }
+            return
+        }
         if let attempt = record.attempt, attempt.creating == nil, attempt.fields.isSaved(in: now) {
             // This device's own save, whose answer never came.
             return settle(id, now, attempt.fields)
@@ -532,7 +553,7 @@ public final class Library {
             m.asset = asset
             return .media(m)
         }
-        var record = PostRecord(id: id, document: document, details: PostDetails(summary: post.summary, tags: post.tags, image: post.image.isEmpty ? nil : .init(asset: byPath[post.image], path: post.image), unlisted: post.unlisted))
+        var record = PostRecord(id: id, document: document, details: PostDetails(summary: post.summary, tags: post.tags, image: post.image.isEmpty ? nil : .init(asset: byPath[post.image], path: post.image), unlisted: post.unlisted, accent: post.accent))
         record.assets = assets
         record.link = SiteLink(post: post, sent: PostFields(title: "", content: ""))
         if record.fields.slug != nil { record.details.slug = post.slug }
@@ -612,6 +633,7 @@ public final class Library {
             $0.refusal = nil
             $0.newsletterAsked = nil
             if record.link != nil, !$0.details.slug.isEmpty { $0.details.slug = "" }
+            $0.details.accent = record.accent
         }
         failures[id] = nil
         flush()
@@ -652,7 +674,9 @@ public final class Library {
             try await self.look(id)
             guard self.records[id]?.conflict == nil else { return }
             try await self.upload(id)
+            let color = self.records[id]?.fields.accent
             try await self.update(id)
+            try self.seeColor(id, color)
         }
         if records[id]?.conflict != nil { throw SiteError.refused("It changed on the site again just now.") }
         failures[id] = nil
@@ -677,7 +701,7 @@ public final class Library {
 
     /// Whether this app can edit the version exactly as it is.
     public func canEdit(_ version: Revision) -> Bool {
-        opened(SitePost(id: "", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, unlisted: version.unlisted), id: UUID()) != nil
+        opened(SitePost(id: "", slug: version.slug, title: version.title, content: version.content, summary: version.summary, tags: version.tags, image: version.image, unlisted: version.unlisted, accent: version.accent), id: UUID()) != nil
     }
 
     /// Brings a version of the post back, on the site and here, because its

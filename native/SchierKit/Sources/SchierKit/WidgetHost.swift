@@ -128,8 +128,9 @@ public actor WidgetHost {
 /// still what the site has.
 public enum SiteStyle {
     static let variables = """
-    :root { --hue: 212; --bg: hsl(var(--hue), 10%, 100%); --txt-link: hsl(var(--hue), 97%, 43%); --txt-syntax-1: hsl(258, 100%, 70%); --txt-syntax-2: hsl(204, 99%, 44%); --txt-syntax-3: hsl(294, 90%, 61%); --txt-syntax-4: #8e9dad; --gray-100: hsl(var(--hue), 80%, 98%); --gray-200: hsl(var(--hue), 62%, 93%); --gray-300: hsl(var(--hue), 52%, 91%); --gray-400: hsl(var(--hue), 42%, 84%); --gray-500: hsl(var(--hue), 32%, 69%); --gray-600: hsl(var(--hue), 25%, 52%); --gray-700: hsl(var(--hue), 20%, 42%); --gray-800: hsl(var(--hue), 18%, 23%); --gray-900: hsl(var(--hue), 12%, 14%); --danger-500: #F56565FF; --warning-500: #ED8936FF; --info-500: #4299E1FF; --primary-050: hsla(var(--hue), 62%, 50%, 0.07); --primary-100: hsla(var(--hue), 62%, 50%, 0.33); --primary-200: hsla(var(--hue), 62%, 50%, 0.53); --primary-300: hsla(var(--hue), 62%, 50%, 0.67); --primary-400: hsla(var(--hue), 62%, 50%, 0.87); --primary-500: hsla(var(--hue), 62%, 50%, 1); }
-    [theme="dark"] { --bg: hsl(var(--hue), 45%, 12%); --txt-link: hsl(var(--hue), 100%, 68%); --txt-syntax-1: hsl(251, 100%, 78%); --txt-syntax-2: hsl(204, 100%, 67%); --txt-syntax-3: hsl(298, 65%, 70%); --txt-syntax-4: hsl(214, 24%, 62%); --gray-100: hsl(var(--hue), 49%, 13%); --gray-200: hsl(var(--hue), 49%, 20%); --gray-300: hsl(var(--hue), 49%, 27%); --gray-400: hsl(var(--hue), 49%, 40%); --gray-500: hsl(var(--hue), 49%, 50%); --gray-600: hsl(var(--hue), 49%, 57%); --gray-700: hsl(var(--hue), 49%, 62%); --gray-800: hsl(var(--hue), 49%, 78%); --gray-900: hsl(var(--hue), 49%, 90%); --danger-500: #FC8181FF; --warning-500: #F6AD55FF; --info-500: #569CCFFF; --primary-100: hsla(var(--hue), 62%, 50%, 0.25); }
+    :root { color-scheme: light; \(Palette.site.css) }
+    [theme="dark"] { color-scheme: dark; }
+    :root { --bg: var(--paper); --gray-100: var(--plate); --gray-200: color-mix(in oklab, var(--ink) 9%, var(--paper)); --gray-300: color-mix(in oklab, var(--ink) 16%, var(--paper)); --gray-400: color-mix(in oklab, var(--ink) 30%, var(--paper)); --gray-500: color-mix(in oklab, var(--ink) 66%, var(--paper)); --gray-600: var(--quiet); --gray-700: color-mix(in oklab, var(--ink) 82%, var(--paper)); --gray-800: var(--ink); --gray-900: var(--ink); --primary-050: color-mix(in srgb, var(--link) 7%, transparent); --primary-100: color-mix(in srgb, var(--link) 28%, transparent); --primary-200: color-mix(in srgb, var(--link) 53%, transparent); --primary-300: color-mix(in srgb, var(--link) 67%, transparent); --primary-400: color-mix(in srgb, var(--link) 87%, transparent); --primary-500: var(--link); --txt-link: var(--link); --txt-syntax-1: var(--link); --txt-syntax-2: light-dark(#1f6a9a, #7db8de); --txt-syntax-3: light-dark(#8a3f8f, #d59ad8); --txt-syntax-4: var(--quiet); --danger-500: light-dark(#b3261e, #f29a90); --warning-500: light-dark(#8a5300, #e9b667); --info-500: light-dark(#2b6187, #93bfdf); }
     """
 }
 
@@ -138,11 +139,13 @@ public enum SiteStyle {
 /// (src/routes/blog/$slug.tsx): captions, widgets and galleries.
 public enum PreviewPage {
     /// [stylesheets] are the site's, from its home page.
-    public static func html(title: String, body: String, stylesheets: [String], isDark: Bool) -> String {
+    /// [accent] is the post's own, if it has one.
+    public static func html(title: String, body: String, stylesheets: [String], isDark: Bool, accent: String = "") -> String {
+        let palette = Palette(accent: accent)
         let escaped = title.replacing("&", with: "&amp;").replacing("<", with: "&lt;")
         return """
         <!doctype html>
-        <html lang="en" theme="\(isDark ? "dark" : "light")">
+        <html lang="en" theme="\(isDark ? "dark" : "light")"\(palette == .site ? "" : " style=\"\(palette.css)\"")>
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">

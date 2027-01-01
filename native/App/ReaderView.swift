@@ -14,17 +14,17 @@ struct PostPage: View {
     var body: some View {
         SitePage(html: html, site: model.library.site)
             .ignoresSafeArea()
-            .background(Color(Look.sitePaper))
+            .background(Color(Look.sitePaper(post.accent)))
             .overlay {
                 if let problem {
                     ContentUnavailableView("Can’t show it right now", systemImage: "wifi.slash", description: Text(problem))
                 } else if html == nil { ProgressView() }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .task(id: [post.content, "\(scheme)"]) {
+            .task(id: [post.content, post.accent ?? "", "\(scheme)"]) {
                 do {
                     let body = try await model.library.rendered(post)
-                    html = PreviewPage.html(title: post.title, body: body, stylesheets: await SiteLook.stylesheets(model.library), isDark: scheme == .dark)
+                    html = PreviewPage.html(title: post.title, body: body, stylesheets: await SiteLook.stylesheets(model.library), isDark: scheme == .dark, accent: post.accent ?? "")
                     problem = nil
                 } catch { if html == nil { problem = error.localizedDescription } }
             }
@@ -105,7 +105,7 @@ struct ReaderScreen: View {
             else { ProgressView() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(Look.sitePaper))
+        .background(Color(Look.sitePaper(post?.accent)))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -151,7 +151,7 @@ struct PreviewScreen: View {
     private var post: SitePost? {
         guard let record else { return nil }
         let fields = record.fields
-        return SitePost(id: "preview-\(record.id)", slug: record.wantedSlug, title: fields.title, content: fields.content, updatedAt: "\(fields.content.hashValue)")
+        return SitePost(id: "preview-\(record.id)", slug: record.wantedSlug, title: fields.title, content: fields.content, updatedAt: "\(fields.content.hashValue)", accent: record.accent)
     }
 
     var body: some View {
@@ -172,7 +172,7 @@ struct PreviewScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(Look.sitePaper))
+            .background(Color(Look.sitePaper(record?.accent)))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { dismiss() }.accessibilityIdentifier("preview.done") } }
         }
     }

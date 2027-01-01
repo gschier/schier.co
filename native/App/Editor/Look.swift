@@ -6,8 +6,12 @@ import UIKit
 enum Look {
     static let accent = UIColor(named: "AccentColor")!
     static let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.082, green: 0.094, blue: 0.114, alpha: 1) : .white }
-    /// The site's own page (--bg in src/styles.css), behind its posts.
-    static let sitePaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.066, green: 0.118, blue: 0.174, alpha: 1) : .white }
+    /// The page the site draws a post of this accent on, behind it while it
+    /// loads.
+    static func sitePaper(_ accent: String?) -> UIColor {
+        let palette = Palette(accent: accent ?? "")
+        return UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? palette.dark.paper : palette.light.paper) }
+    }
     static let ink = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1) : UIColor(red: 0.11, green: 0.13, blue: 0.16, alpha: 1) }
     static let faded = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.60, green: 0.65, blue: 0.72, alpha: 1) : UIColor(red: 0.41, green: 0.46, blue: 0.53, alpha: 1) }
     /// Marks and rules: there, and no more.
@@ -122,6 +126,19 @@ enum Look {
 
 extension UIColor {
     var color: Color { Color(self) }
+
+    /// From #rrggbb.
+    convenience init(hex: String) {
+        let all = Int(hex.dropFirst(), radix: 16) ?? 0
+        self.init(red: CGFloat(all >> 16) / 255, green: CGFloat(all >> 8 & 255) / 255, blue: CGFloat(all & 255) / 255, alpha: 1)
+    }
+
+    /// As #rrggbb, the nearest the web can say.
+    var hex: String {
+        var (r, g, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        getRed(&r, green: &g, blue: &b, alpha: nil)
+        return Accent.hex(red: r, green: g, blue: b)
+    }
 }
 
 /// An object's place in the text: a line as tall as the view laid over it.

@@ -113,6 +113,23 @@ describe('an accent', () => {
     assert.equal((await call('get_post', { post: post.id })).accent, '#3b6ea5')
   })
 
+  test('is chosen, changed by itself and cleared over the MCP, as the app does', async () => {
+    const post = await call('create_post', { title: 'From the app', content: 'Words.', accent: '#3B6EA5' })
+    assert.equal(post.accent, '#3b6ea5')
+    const changed = await call('update_post', { post: post.id, accent: '#8a5a2b', expectedUpdatedAt: post.updatedAt })
+    assert.deepEqual([changed.accent, changed.content, changed.title], ['#8a5a2b', 'Words.', 'From the App'])
+    assert.deepEqual((await call('list_posts', {})).posts.map((p: { accent: string }) => p.accent), ['#8a5a2b'])
+    assert.equal((await call('update_post', { post: post.id, content: 'More words.' })).accent, '#8a5a2b', 'left out is left alone')
+    assert.equal((await call('update_post', { post: post.id, accent: '' })).accent, '', 'and empty goes back to the site’s own')
+    const { revisions } = await call('list_revisions', { post: post.id })
+    assert.deepEqual(revisions.map((r: { changed: string[] }) => r.changed), [['accent'], ['content'], ['accent'], []])
+
+    const refused = (await agent.callTool({ name: 'update_post', arguments: { post: post.id, content: 'Lost?', accent: 'red' } })) as { isError?: boolean; content: { text: string }[] }
+    assert.ok(refused.isError)
+    assert.match(refused.content[0]!.text, /is not a color/)
+    assert.deepEqual(await s.rows('SELECT content, accent FROM blog_posts'), [{ content: 'More words.', accent: '' }])
+  })
+
   test('is a color or refused, and then nothing is saved', async () => {
     const post = ok(await save({ accent: '#3b6ea5' }))
     for (const accent of ['red', '#abc', '#3b6ea5; --paper: red', 'url(https://example.com)']) {

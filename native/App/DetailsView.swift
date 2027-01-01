@@ -64,6 +64,7 @@ struct DetailsView: View {
                     if record.details.image != nil {
                         LabeledContent("Social card") { Button("Remove Picture") { library.edit(id) { $0.details.image = nil } } }
                     }
+                    AccentRow(accent: record.accent ?? "") { accent in library.edit(id) { $0.details.accent = accent } }
                 } header: {
                     Text("Details")
                 } footer: {
@@ -190,6 +191,48 @@ struct DetailsView: View {
                 problem = "The connection was lost before the site answered. Refresh the list to see whether it happened before trying again."
             } catch { problem = error.localizedDescription }
         }
+    }
+}
+
+/// The post's accent color: the system's picker, what the site makes of the
+/// color in light and in dark, and the way back to the site's own.
+private struct AccentRow: View {
+    let accent: String
+    let choose: (String) -> Void
+
+    private var shown: String { accent.isEmpty ? Accent.rust : accent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ColorPicker("Accent color", selection: Binding(get: { Color(UIColor(hex: shown)) }, set: pick), supportsOpacity: false)
+                .accessibilityIdentifier("details.accent")
+            HStack(spacing: 8) {
+                let palette = Palette(accent: accent)
+                sample("Light", palette.light)
+                sample("Dark", palette.dark)
+                Spacer(minLength: 0)
+                if accent.isEmpty {
+                    Text("The site’s own").font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Button("Reset") { choose("") }.buttonStyle(.borderless).accessibilityIdentifier("details.accent.reset")
+                }
+            }
+        }
+    }
+
+    private func pick(_ color: Color) {
+        let hex = UIColor(color).hex
+        // A picker may say again what it was given.
+        if hex != shown { choose(hex) }
+    }
+
+    /// A link on the page, as the site draws it.
+    private func sample(_ name: String, _ theme: Palette.Theme) -> some View {
+        Text(name).font(.subheadline).underline(color: Color(UIColor(hex: theme.rule))).foregroundStyle(Color(UIColor(hex: theme.link)))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Color(UIColor(hex: theme.paper)), in: .rect(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(UIColor(hex: theme.line))) }
+            .accessibilityLabel("\(name) page, \(accent.isEmpty ? "the site’s own color" : accent)")
     }
 }
 

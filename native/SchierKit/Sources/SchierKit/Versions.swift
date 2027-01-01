@@ -41,7 +41,7 @@ public struct RevisionSummary: Codable, Hashable, Sendable, Identifiable {
         self.unlisted = unlisted
     }
 
-    private static let names = ["title": "title", "content": "text", "slug": "address", "summary": "summary", "tags": "tags", "image": "social card", "stage": "stage", "unlisted": "listing", "date": "date"]
+    private static let names = ["title": "title", "content": "text", "slug": "address", "summary": "summary", "tags": "tags", "image": "social card", "stage": "stage", "unlisted": "listing", "accent": "accent color", "date": "date"]
 
     /// What the save did, as src/lib/versions.ts says it.
     public var whatItDid: String {
@@ -59,7 +59,8 @@ public struct RevisionSummary: Codable, Hashable, Sendable, Identifiable {
 
     private var said: String {
         let names = changed.compactMap { Self.names[$0] }
-        guard let last = names.last else { return "Saved with nothing changed" }
+        // A field newer than this app is still a change.
+        guard let last = names.last else { return changed.isEmpty ? "Saved with nothing changed" : "Changed something this app does not show" }
         return "Changed the \(names.count > 1 ? "\(names.dropLast().joined(separator: ", ")) and \(last)" : last)"
     }
 
@@ -111,9 +112,11 @@ public struct Revision: Codable, Hashable, Sendable {
     public var tags: [String]
     public var image: String
     public var unlisted: Bool
+    /// Nil from a site that does not say.
+    public var accent: String?
     public var restore: Restore
 
-    public init(revision: Int, title: String, slug: String, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, restore: Restore) {
+    public init(revision: Int, title: String, slug: String, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil, restore: Restore) {
         self.revision = revision
         self.title = title
         self.slug = slug
@@ -122,6 +125,7 @@ public struct Revision: Codable, Hashable, Sendable {
         self.tags = tags
         self.image = image
         self.unlisted = unlisted
+        self.accent = accent
         self.restore = restore
     }
 }
@@ -154,11 +158,16 @@ public struct Snapshot: Codable, Hashable, Sendable, Identifiable {
         self.reason = reason
         document = record.document
         details = record.details
+        details.accent = record.accent
         let used = Set(record.document.media.compactMap(\.asset) + [record.details.image?.asset].compactMap { $0 })
         assets = record.assets.filter { used.contains($0.key) }
     }
 
-    func saysTheSame(as record: PostRecord) -> Bool { document == record.document && details == record.details }
+    func saysTheSame(as record: PostRecord) -> Bool {
+        var mine = details, theirs = record.details
+        (mine.accent, theirs.accent) = (mine.accent ?? "", record.accent ?? "")
+        return document == record.document && mine == theirs
+    }
 
     /// Which of a post's copies to let go of. Kept are the newest five
     /// whatever their age, all from the last hour, then the last of each
@@ -188,8 +197,10 @@ public struct Said: Hashable, Sendable {
     public var tags: [String]
     public var image: String
     public var unlisted: Bool
+    /// Nil when it is not known, which is told as no difference.
+    public var accent: String?
 
-    private init(_ title: String, _ slug: String, _ content: String, _ summary: String, _ tags: [String], _ image: String, _ unlisted: Bool) {
+    private init(_ title: String, _ slug: String, _ content: String, _ summary: String, _ tags: [String], _ image: String, _ unlisted: Bool, _ accent: String?) {
         self.title = title
         self.slug = slug
         self.content = content
@@ -197,16 +208,17 @@ public struct Said: Hashable, Sendable {
         self.tags = tags
         self.image = image
         self.unlisted = unlisted
+        self.accent = accent
     }
 
-    public init(_ post: SitePost) { self.init(post.title, post.slug, post.content, post.summary, post.tags, post.image, post.unlisted) }
-    public init(_ r: Revision) { self.init(r.title, r.slug, r.content, r.summary, r.tags, r.image, r.unlisted) }
+    public init(_ post: SitePost) { self.init(post.title, post.slug, post.content, post.summary, post.tags, post.image, post.unlisted, post.accent) }
+    public init(_ r: Revision) { self.init(r.title, r.slug, r.content, r.summary, r.tags, r.image, r.unlisted, r.accent) }
 
     /// As it is on this device. A photo not on the site yet has no address,
     /// and is said to be one.
     public init(_ record: PostRecord) {
         let fields = record.fields, content = MarkdownWriter { record.path($0) ?? "not-uploaded-yet" }.write(record.document)
-        self.init(fields.title, fields.slug ?? record.link?.post.slug ?? record.wantedSlug, content, fields.summary, fields.tags, fields.image, fields.unlisted)
+        self.init(fields.title, fields.slug ?? record.link?.post.slug ?? record.wantedSlug, content, fields.summary, fields.tags, fields.image, fields.unlisted, record.accent)
     }
 }
 
@@ -217,6 +229,9 @@ public struct Comparison: Hashable, Sendable {
         public var from: String
         public var to: String
         public var id: String { name }
+        /// A color, so it can be shown as one; empty is the site's own.
+        public var isAccent: Bool { name == Self.accent }
+        static let accent = "Accent color"
     }
     public var fields: [Field]
     public var rows: [TextDiff.Row]
@@ -234,6 +249,7 @@ public struct Comparison: Hashable, Sendable {
             Field(name: "Tags", from: from.tags.joined(separator: ", "), to: to.tags.joined(separator: ", ")),
             Field(name: "Social card", from: from.image, to: to.image),
             Field(name: "Who can find it", from: finding(from.unlisted), to: finding(to.unlisted)),
+            Field(name: Field.accent, from: from.accent ?? to.accent ?? "", to: to.accent ?? from.accent ?? ""),
         ].filter { $0.from != $0.to }
         // The newlines after the last line mean nothing.
         let a = String(MarkdownReader.trimmedEnd(from.content)), b = String(MarkdownReader.trimmedEnd(to.content))

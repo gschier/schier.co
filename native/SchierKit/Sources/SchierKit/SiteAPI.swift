@@ -15,8 +15,11 @@ public struct SitePost: Codable, Hashable, Sendable, Identifiable {
     public var date: String
     public var editedAt: String
     public var updatedAt: String
+    /// The color its page is drawn in (Accent). Nil when it is not known: one
+    /// kept here before the app knew of colors.
+    public var accent: String?
 
-    public init(id: String, slug: String, title: String, content: String, summary: String = "", tags: [String] = [], image: String = "", published: Bool = false, unlisted: Bool = false, date: String = "", editedAt: String = "", updatedAt: String = "") {
+    public init(id: String, slug: String, title: String, content: String, summary: String = "", tags: [String] = [], image: String = "", published: Bool = false, unlisted: Bool = false, date: String = "", editedAt: String = "", updatedAt: String = "", accent: String? = nil) {
         self.id = id
         self.slug = slug
         self.title = title
@@ -29,12 +32,14 @@ public struct SitePost: Codable, Hashable, Sendable, Identifiable {
         self.date = date
         self.editedAt = editedAt
         self.updatedAt = updatedAt
+        self.accent = accent
     }
 
     /// Whether [other] says the same things, whatever its times and whether
-    /// it is out.
+    /// it is out. A color not known is no difference.
     public func saysTheSame(as other: SitePost) -> Bool {
         title == other.title && slug == other.slug && content == other.content && summary == other.summary && tags == other.tags && image == other.image
+            && (accent == nil || other.accent == nil || accent == other.accent)
     }
 }
 
@@ -49,8 +54,10 @@ public struct PostSummary: Codable, Hashable, Sendable, Identifiable {
     public var editedAt: Date
     public var tags: [String]
     public var summary: String
+    /// Nil from a site whose list does not say.
+    public var accent: String?
 
-    public init(id: String, slug: String, title: String, published: Bool, unlisted: Bool = false, date: Date, editedAt: Date, tags: [String] = [], summary: String = "") {
+    public init(id: String, slug: String, title: String, published: Bool, unlisted: Bool = false, date: Date, editedAt: Date, tags: [String] = [], summary: String = "", accent: String? = nil) {
         self.id = id
         self.slug = slug
         self.title = title
@@ -60,6 +67,7 @@ public struct PostSummary: Codable, Hashable, Sendable, Identifiable {
         self.editedAt = editedAt
         self.tags = tags
         self.summary = summary
+        self.accent = accent
     }
 }
 
@@ -82,8 +90,10 @@ public struct PostFields: Codable, Hashable, Sendable {
     public var tags: [String]
     public var image: String
     public var unlisted: Bool
+    /// Nil leaves it as it is; empty goes back to the site's own.
+    public var accent: String?
 
-    public init(title: String, slug: String? = nil, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false) {
+    public init(title: String, slug: String? = nil, content: String, summary: String = "", tags: [String] = [], image: String = "", unlisted: Bool = false, accent: String? = nil) {
         self.title = title
         self.slug = slug
         self.content = content
@@ -91,13 +101,14 @@ public struct PostFields: Codable, Hashable, Sendable {
         self.tags = tags
         self.image = image
         self.unlisted = unlisted
+        self.accent = accent
     }
 
     /// Whether [post] is this, saved. The site capitalises titles its own
     /// way, and lower-cases tags.
     func isSaved(in post: SitePost) -> Bool {
         func words(_ s: String) -> [String] { s.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) }
-        return words(title) == words(post.title) && content == post.content && summary == post.summary && Set(tags.map { $0.lowercased() }) == Set(post.tags) && image == post.image && unlisted == post.unlisted && (slug == nil || slug == post.slug)
+        return words(title) == words(post.title) && content == post.content && summary == post.summary && Set(tags.map { $0.lowercased() }) == Set(post.tags) && image == post.image && unlisted == post.unlisted && (slug == nil || slug == post.slug) && (accent == nil || accent == post.accent)
     }
 }
 

@@ -105,6 +105,12 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   (`list_revisions`), and restoring one keeps what is unsaved here as a copy
   first. Anything that takes the place of unsaved work goes through
   `protect`, and does not happen if that fails.
+- **A post's color** (`Accent.swift`) is one accent, and the page's palette
+  is made from it here just as `src/lib/palette.ts` makes it: both are tested
+  against `test/palettes.json`, so changing one means changing the other. A
+  save says a color only when it changed here, empty to go back to the site's
+  own; one that says nothing leaves it. What was kept before the app knew of
+  colors has none written down, which means not known, never none.
 - **Signing in** (`OAuth.swift`) comes back to `http://127.0.0.1`, on
   whatever port the app is listening on, since the site takes no app's own
   scheme. The token is in the keychain, for this device alone, and lasts

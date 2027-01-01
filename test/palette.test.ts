@@ -7,7 +7,7 @@
 // restored is in test/accent.test.ts.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { RUST, cleanAccent, contrast, paletteOf } from '../src/lib/palette.ts'
 
@@ -77,6 +77,18 @@ test('the tints are as slight as the site’s own, and gray for a gray', () => {
     }
   }
   assert.ok(spread(shown('#808080', 'light').paper!) <= 1)
+})
+
+// The app makes the same palettes for itself (native/SchierKit, Accent.swift)
+// and its tests read the same file. After changing what an accent makes,
+// write it again with UPDATE_PALETTES=1 and change the app to match.
+test('the palettes are the ones the app makes too', () => {
+  const file = new URL('./palettes.json', import.meta.url)
+  const level = ['00', '55', 'aa', 'ff']
+  const accents = [RUST, '#3b6ea5', '#8a5a2b', '#97c39f', '#164abe', ...level.flatMap((r) => level.flatMap((g) => level.map((b) => `#${r}${g}${b}`)))]
+  const made = Object.fromEntries(accents.map((accent) => [accent, paletteOf(accent)]))
+  if (process.env.UPDATE_PALETTES) writeFileSync(file, `{\n${accents.map((accent) => `  ${JSON.stringify(accent)}: ${JSON.stringify(made[accent])}`).join(',\n')}\n}\n`)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), made)
 })
 
 test('an accent that reads well as it is stays as it was chosen', () => {
