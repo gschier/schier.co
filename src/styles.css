@@ -2262,7 +2262,7 @@ form input#i-title {
 .editor__fields .f-stage { grid-column: span 2; }
 .editor__fields .f-unlisted { grid-column: span 2; }
 .editor__fields .f-accent { grid-column: span 5; }
-.editor__fields .f-links { grid-column: span 12; }
+.editor__fields .f-links { grid-column: span 7; }
 .editor__fields :is(.f-started, .f-ended) { grid-column: span 3; }
 .editor__fields :is(.f-ongoing, .f-status, .f-revenue) { grid-column: span 2; }
 .editor__fields :is(.f-website, .f-sourceUrl) { grid-column: span 6; }
@@ -4009,7 +4009,7 @@ form .wpicker__search input {
 
   .editor__fields .f-slug { grid-column: span 5; }
   .editor__fields .f-summary { grid-column: span 7; }
-  .editor__fields .f-image { grid-column: span 6; }
+  .editor__fields :is(.f-image, .f-links) { grid-column: span 6; }
   .editor__fields .f-date { grid-column: span 3; }
   .editor__fields .f-stage { grid-column: span 3; }
   .editor__fields .f-accent { grid-column: span 6; }

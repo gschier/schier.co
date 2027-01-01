@@ -49,6 +49,7 @@ final class ProjectsTests: AppTestCase {
         XCTAssertFalse(app.staticTexts["A Workbench in a Weekend"].exists, "no post is among them")
         shot("projects-library")
 
+        let files = ask("/files")?["files"] as? Int ?? 0
         compose()
         let (title, slug) = newTitle("Shelf")
         app.typeText("\(title)\nA shelf for the hall.\n")
@@ -126,7 +127,7 @@ final class ProjectsTests: AppTestCase {
         XCTAssertTrue(image.hasPrefix("/media/images/a/"))
         XCTAssertNotNil(content.wholeMatch(of: /A shelf for the hall\.\n\n!\[\]\((\S+)\)\n\nIt is made of ash\.\n\nThe brackets were the hard part\.\n\n```gallery\n(!\[\]\(\S+\)\n){3}```\n/), content)
         XCTAssertTrue(content.contains("![](\(image))\n\nIt is made"), "the featured photo is the main one's file")
-        XCTAssertEqual(draft?["files"] as? Int, 4, "four photos, four files")
+        XCTAssertEqual(ask("/files")?["files"] as? Int, files + 4, "four photos, four files")
         XCTAssertEqual(draft?["started"] as? String, "2024-12")
         XCTAssertEqual(draft?["categories"] as? [String], ["Woodworking", "Home"])
         XCTAssertEqual(draft?["posts"] as? [String], ["a-workbench-in-a-weekend"])

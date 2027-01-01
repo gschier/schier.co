@@ -396,7 +396,10 @@ describe('what readers are shown', () => {
     await post('First story', '2025-02-01')
     await post('Hidden story', '2025-03-01', { unlisted: true })
     await post('Unfinished story', '2025-04-01', { published: false })
-    await s.rows(`UPDATE blog_posts SET image = '/media/images/a/gone.jpg' WHERE slug = 'second-story'`)
+    await post('Third story', '2026-03-01')
+    const featured = await send('second.jpg', await photo(800, 600, '#555'))
+    await s.rows(`UPDATE blog_posts SET image = $1 WHERE slug = 'second-story'`, [featured])
+    await s.rows(`UPDATE blog_posts SET image = '/media/images/a/gone.jpg' WHERE slug = 'third-story'`)
     server = await devServer({ DATABASE_URL: s.url, ASSETS_DIR: assets, ASSETS_FALLBACK_URL: '', RESEND_API_KEY: '' })
   })
   after(() => server?.stop())
@@ -429,7 +432,7 @@ describe('what readers are shown', () => {
     const { html, main } = await page('/projects/atv-cutting-board')
     assert.match(main, /Dec 2022/)
     assert.match(main, /href="\/projects\?category=woodworking"/)
-    assert.deepEqual([...main.matchAll(/<h3[^>]*><a[^>]*>([^<]+)/g)].map((m) => m[1]), ['First Story', 'Second Story'])
+    assert.deepEqual([...main.matchAll(/<h3[^>]*><a[^>]*>([^<]+)/g)].map((m) => m[1]), ['First Story', 'Second Story', 'Third Story'])
     assert.doesNotMatch(html, /Hidden Story|hidden-story|Unfinished|unfinished-story|putting-an-atv/)
     const yaak = (await page('/projects/yaak')).main
     assert.match(yaak, /href="https:\/\/yaak\.app"[^>]*>yaak\.app</)
@@ -456,11 +459,11 @@ describe('what readers are shown', () => {
     assert.doesNotMatch(html, /secret-build|Secret build/)
   })
 
-  test('a post with a featured image has it in lists, and one without has no place for one', async () => {
+  test('a post with a featured image has it in lists, and one without, or whose file is gone, has no place for one', async () => {
     const { main } = await page('/blog/page/1')
     const items = [...main.matchAll(/<li[\s\S]*?<\/li>/g)].map((m) => m[0])
-    assert.match(items.find((li) => li.includes('Second Story'))!, /class="has-thumb"[\s\S]*src="\/media\/images\/a\/gone\.jpg"/)
-    assert.doesNotMatch(items.find((li) => li.includes('First Story'))!, /has-thumb|<img/)
+    assert.match(items.find((li) => li.includes('Second Story'))!, /class="has-thumb"[\s\S]*src="\/media\/variants\/images\/a\/[\w-]+\.jpg\/320\.webp"/)
+    for (const title of ['First Story', 'Third Story']) assert.doesNotMatch(items.find((li) => li.includes(title))!, /has-thumb|<img/)
     assert.doesNotMatch(main, /cutting board|Yaak API/i)
     assert.doesNotMatch((await page('/blog/rss.xml')).html, /cutting board|\/projects\//i)
     assert.doesNotMatch((await page('/')).main, /\/projects\//)

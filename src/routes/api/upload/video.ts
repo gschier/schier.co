@@ -5,9 +5,9 @@ import { checkUploadUrl } from '#/server/uploadUrls'
 
 // Where the MCP's upload_video sends a video: PUT the file as the body to the
 // signed address it gave (src/server/uploadUrls.ts), within the hour
-// (curl -T clip.mov '<url>'). Kept by src/server/video.ts: streamed to disk, up to
-// 500 MB, then converted in the background like the editor's uploads, and
-// put in the media tray of the post the address was made for, if any.
+// (curl -T clip.mov '<url>'). Streamed to disk, up to 500 MB, then converted
+// in the background like the editor's uploads (src/server/video.ts), and put
+// in the media tray of the post or project the address was made for, if any.
 // Answers { path: "/media/video/{id}.mp4" }. Anything without a good
 // signature is a 404.
 

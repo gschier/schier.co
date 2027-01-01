@@ -57,8 +57,8 @@ const WIDE = 480
 /// when it is a photo the body does not show itself; beside the title when it
 /// is small; and nowhere else when the body has it, so it is never there
 /// twice.
-export async function projectBody(content: string, image: string): Promise<{ html: string; thumb?: string }> {
-  const render = (markdown: string) => renderMarkdown(markdown, { media: mediaInfo, admin: isKnownAdmin() })
+export async function projectBody(content: string, image: string, url?: string): Promise<{ html: string; thumb?: string }> {
+  const render = (markdown: string) => renderMarkdown(markdown, { url, media: mediaInfo, admin: isKnownAdmin() })
   const key = mediaKey(image)
   if (!image || (key ? mediaKeysIn(content).includes(key) : content.includes(`](${image}`))) return { html: await render(content) }
   const info = key ? (await mediaInfo([key])).get(key) : undefined
@@ -68,7 +68,7 @@ export async function projectBody(content: string, image: string): Promise<{ htm
 
 /// A project's own page.
 export async function projectView(project: Project): Promise<ProjectView> {
-  const body = await projectBody(project.content, project.image)
+  const body = await projectBody(project.content, project.image, `/projects/${project.slug}`)
   return {
     id: project.id,
     slug: project.slug,

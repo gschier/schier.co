@@ -36,10 +36,11 @@ import { catalog } from '#/server/widgets'
 // (BRIEF.md, Gallery, media tray and large view), the widgets a post can
 // embed (BRIEF.md, Widgets), a post's saved versions (BRIEF.md, Saves and
 // versions), sending a post to the newsletter, and the projects on
-// /projects (BRIEF.md, Things I've made), for agents and the app. Served at /mcp (src/routes/mcp.ts)
-// behind the MCP_TOKEN bearer or an app's access token. Every tool answers
-// in JSON text; what it refuses (a duplicate slug, a post that does not
-// exist, a second send) comes back as a tool error with a plain message.
+// /projects (BRIEF.md, Things I've made), for agents and the app. Served at
+// /mcp (src/routes/mcp.ts) behind the MCP_TOKEN bearer or an app's access
+// token. Every tool answers in JSON text; what it refuses (a duplicate slug,
+// a post that does not exist, a second send) comes back as a tool error with
+// a plain message.
 //
 // A project's tools are its own. Its media and versions are kept as a
 // post's are, so the tools for those take either, `post` or `project`.
@@ -132,8 +133,8 @@ const PROJECT_FIELDS = {
       'The featured image, small and square beside it in lists. There is one only when it is given here: none is taken from the content. To use the main photo, give the very /media/... path the content shows; it is not uploaded again, and the page shows it once, where the content does. One the content does not show goes at the top of the page. Empty for none',
     ),
   categories: z.array(z.string().max(60)).max(20).optional().describe('What kind of thing it is, for example ["Woodworking", "Electronics"]: all of them, in place of what it has. Use the ones list_projects shows where they fit'),
-  started: z.string().max(10).optional().describe(`When it was made, or when work on it began, ${DATE}. It goes on the timeline under this year, whenever it is written down or published`),
-  ended: z.string().max(10).optional().describe(`When it was finished, when that took a while, ${DATE}`),
+  started: z.string().max(100).optional().describe(`When it was made, or when work on it began, ${DATE}. It goes on the timeline under this year, whenever it is written down or published`),
+  ended: z.string().max(100).optional().describe(`When it was finished, when that took a while, ${DATE}`),
   ongoing: z.boolean().optional().describe('Still being worked on or kept going, so it has no end'),
   status: z.string().max(60).optional().describe('Where it stands, in a word or two and only when it is worth saying: In progress, Acquired, Retired'),
   website: z.string().max(2000).optional().describe('Its own website, if it has one'),

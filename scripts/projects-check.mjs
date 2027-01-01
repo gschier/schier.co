@@ -43,6 +43,23 @@ function headlessShell() {
 
 const step = (what) => console.log(`ok  ${what}`)
 const photo = async (name, width, height, background) => ({ name, mimeType: 'image/jpeg', buffer: await sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer() })
+/// The main photo in [root] opens full screen by itself, and one of the
+/// gallery's with the rest of it.
+async function opensLarge(page, root) {
+  const box = page.locator('.lightbox')
+  for (const [photo, count] of [
+    [page.locator(`${root} img[role=button]`).first(), ''],
+    [page.locator(`${root} .gallery img[role=button]`).first(), '1 of 2'],
+  ]) {
+    await photo.scrollIntoViewIfNeeded()
+    await photo.click()
+    await box.waitFor()
+    assert.equal((await box.innerText()).includes('1 of 2'), count !== '', `${root}: ${count || 'alone'}`)
+    await page.keyboard.press('Escape')
+    await box.waitFor({ state: 'detached' })
+  }
+}
+
 const media = mkdtempSync(join(tmpdir(), 'schier-projects-check-'))
 let database
 let server
@@ -129,6 +146,9 @@ try {
   const shown = () => page.locator(`.editor__preview img[src*="${main.slice('/media'.length)}"]`).count()
   assert.equal(await shown(), 1, 'the page would show it once')
   await shot('projects-editor')
+  await page.locator('.editor__other > summary').click()
+  await opensLarge(page, '.editor__preview')
+  await page.locator('.editor__other > summary').click()
   let row = await project()
   assert.deepEqual([row.image, row.started, row.categories, row.published], [main, '2024-03', ['Furniture'], false])
   assert.match(row.content, new RegExp(`^A shelf for the hall\\.\\n\\n!\\[[^\\]]*\\]\\(${main}\\)\\n{2,}It is made of ash\\.\\n\\nThe brackets were the hard part\\.\\n\\n\`\`\`gallery\\n!\\[.*\\n!\\[.*\\n\`\`\``))
@@ -221,11 +241,14 @@ try {
   await reader.locator('.post-list .thumb').click()
   await reader.waitForURL(/\/projects\/a-shelf$/)
   assert.equal(await reader.locator('.gallery__item').count(), 2)
-  await reader.waitForFunction(() => document.querySelector('.blog-post.has-large-view'))
-  await reader.locator('.blog-post img').first().click()
-  await reader.locator('.lightbox').waitFor()
+  await opensLarge(reader, '.blog-post')
+  // Some of the gallery's next photo shows at the side.
+  const [first, next] = await reader.locator('.gallery__item').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()))
+  assert.ok(first.width < 375 - 40 && next.left < 375 - 15, `the next photo shows: ${first.width} wide, the next at ${next.left}`)
+  await reader.goto(`${server.base}/projects/yaak`, { waitUntil: 'networkidle' })
+  assert.equal(await reader.locator('.thumb img[role=button]').count(), 0, 'an icon does not open large')
   await visitor.close()
-  step('a category, then a project by its thumb, its gallery, and its photo large')
+  step('a category, then a project by its thumb, its photo large alone, and its gallery large together')
 } finally {
   await browser?.close()
   server?.stop()

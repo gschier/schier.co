@@ -98,14 +98,17 @@ const CARD_WORDS = 24
 const THUMB_WIDTH = 320
 
 /// The small picture of each featured image in [images], by the image: a
-/// copy of one the site keeps, any other as it is. None for an empty one.
+/// copy of one the site keeps, any other as it is. None for an empty one, or
+/// one the site has no file for, rather than a broken picture.
 export async function thumbs(images: string[]): Promise<Map<string, string>> {
   const keys = new Map(images.flatMap((image) => (image ? [[image, mediaKey(image)] as const] : [])))
   const infos = await mediaInfo([...keys.values()].filter((key) => key !== null))
   return new Map(
-    [...keys].map(([image, key]) => {
-      const info = key ? infos.get(key) : undefined
-      return [image, key && resizable(info) ? sizedPath(key, info, THUMB_WIDTH, 'webp') : image]
+    [...keys].flatMap(([image, key]) => {
+      if (!key) return [[image, image] as const]
+      const info = infos.get(key)
+      if (!info || info.kind === 'video') return []
+      return [[image, resizable(info) ? sizedPath(key, info, THUMB_WIDTH, 'webp') : image] as const]
     }),
   )
 }
