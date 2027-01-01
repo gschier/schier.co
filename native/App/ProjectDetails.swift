@@ -150,6 +150,7 @@ struct ProjectSections: View {
                         ForEach(["In progress", "Finished", "Acquired", "Retired"], id: \.self) { status in Button(status) { fact(\.status).wrappedValue = status } }
                     } label: { Image(systemName: "chevron.up.chevron.down").font(.footnote) }
                         .accessibilityLabel("Usual statuses")
+                        .accessibilityIdentifier("details.status.usual")
                 }
             }
             field("Website", \.website, "None", .URL, "website")

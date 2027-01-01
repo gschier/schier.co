@@ -547,6 +547,16 @@ hr {
   font-variant-numeric: tabular-nums;
 }
 
+/* In the app's preview a project's comes in the body, under the header
+ * (native/SchierKit, Project.swift), and looks as it does here. */
+.content > header:has(+ .meta) {
+  margin-bottom: 0;
+}
+
+.content > .meta {
+  margin-block: 0.4lh 1.5lh;
+}
+
 .content > :is(h1, h2, h3, h4, h5, h6) {
   margin-top: 2.25lh;
   scroll-margin-top: 1lh;
