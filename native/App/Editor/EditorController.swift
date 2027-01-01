@@ -21,8 +21,19 @@ final class EditorState {
     /// The widget being used in place rather than written around.
     var trying: UUID?
 
+    /// Where photos that are chosen go.
+    enum Place: Hashable {
+        case caret
+        /// In place of one of an object's, by which it is.
+        case replacing(UUID, Int)
+        /// After an object's last.
+        case after(UUID)
+    }
+
     enum Sheet: Identifiable, Hashable {
-        case media(replacing: UUID?)
+        case media(Place)
+        /// A photo's or a gallery's photos.
+        case photos(UUID)
         case widgets
         case widget(UUID)
         case link(address: String, words: String?)
@@ -36,6 +47,11 @@ final class EditorState {
     @ObservationIgnored var wasWriting = false
     /// Something that could not be added, and why.
     var problem: String?
+    /// Counts up at every change to the post, for a sheet over it to follow.
+    var changes = 0
+    /// How many times over photos are being read in, which takes a while
+    /// for ones that are not on the device.
+    var adding = 0
 }
 
 /// The page: one text view holding the title and the body, with photos,
@@ -231,7 +247,7 @@ final class EditorController: UIViewController {
 
     private func makeView(_ id: UUID) -> BlockView? {
         switch text.objects[id] {
-        case .media: MediaBlockView(id, self)
+        case .media, .gallery: MediaBlockView(id, self)
         case .widget: WidgetBlockView(id, self)
         case .divider: RuleBlockView(id, self, isSummary: false)
         case .summaryBreak: RuleBlockView(id, self, isSummary: true)
@@ -347,6 +363,7 @@ final class EditorController: UIViewController {
         let document = text.document
         library.edit(id) { $0.document = document }
         for (id, view) in views where text.objects[id] != nil { view.refresh() }
+        state.changes += 1
     }
 
     /// What is typed next looks as it should, and the bar shows it.
@@ -394,7 +411,7 @@ final class EditorController: UIViewController {
         case .undo: edit { text.undo() }
         case .redo: edit { text.redo() }
         case .insert(let object): edit { text.insert(object) }
-        case .media: state.sheet = .media(replacing: nil)
+        case .media: state.sheet = .media(.caret)
         case .widget: state.sheet = .widgets
         case .hideKeyboard: view.endEditing(true)
         case .link:
@@ -411,22 +428,57 @@ final class EditorController: UIViewController {
 
     // MARK: Photos and videos
 
-    /// Adds what was picked or pasted, in order, or puts the first in place
-    /// of [replacing].
-    func add(_ intakes: [MediaIntake], replacing: UUID? = nil) {
-        do {
-            for (n, intake) in intakes.enumerated() {
+    /// Puts what was picked or pasted where it was asked for, in order: at
+    /// the caret, several photos are a gallery.
+    func add(_ intakes: [MediaIntake], to place: EditorState.Place = .caret) {
+        var added: [MediaBlock] = []
+        for intake in intakes {
+            do {
                 let asset = try library.add(intake, to: id)
-                if n == 0, let replacing {
-                    edit { text.update(replacing) { if case .media(var m) = $0 { m.asset = asset.id; m.path = nil; m.kind = asset.kind; $0 = .media(m) } } }
-                    measure(replacing)
-                } else {
-                    edit { text.insert(.media(MediaBlock(kind: asset.kind, asset: asset.id))) }
-                }
-            }
-        } catch {
-            state.problem = error.localizedDescription
+                added.append(MediaBlock(kind: asset.kind, asset: asset.id))
+            } catch { state.problem = error.localizedDescription }
         }
+        guard let first = added.first else { return }
+        switch place {
+        case .replacing(let object, let n) where items(of: object).indices.contains(n):
+            var items = items(of: object)
+            (items[n].kind, items[n].asset, items[n].path) = (first.kind, first.asset, nil)
+            setItems(items, of: object)
+        case .after(let object) where !items(of: object).isEmpty:
+            let had = items(of: object)
+            setItems(had + added, of: object)
+            (views[object] as? MediaBlockView)?.show(had.count)
+        // What they were for may be gone by the time they are read.
+        default: edit { text.insert(added) }
+        }
+    }
+
+    /// The photos of an object in the text, or none.
+    func items(of object: UUID) -> [MediaBlock] { text.location(of: object) == nil ? [] : text.objects[object]?.items ?? [] }
+
+    /// Changes an object's photos, leaving the caret and the page where they
+    /// are unless none are left and it goes.
+    func setItems(_ items: [MediaBlock], of object: UUID, change: EditorText.Change = .command) {
+        if items.isEmpty { return edit { text.setItems(items, of: object, change: change) } }
+        text.setItems(items, of: object, change: change)
+        settle()
+    }
+
+    func asset(of media: MediaBlock) -> MediaAsset? { media.asset.flatMap { library.records[id]?.assets[$0] } }
+
+    /// Width over height, once it is known: a file here says its own, and
+    /// one only the site has is known when it has been seen.
+    func shape(of media: MediaBlock) -> CGFloat? { asset(of: media).map { CGFloat($0.aspectRatio) } ?? media.path.flatMap { shapes[$0] } }
+    private var shapes: [String: CGFloat] = [:]
+
+    /// The picture, from the file here or the site's small copy.
+    func picture(of media: MediaBlock, pixels: Int) async -> UIImage? {
+        if let asset = asset(of: media), let image = await MediaIntake.picture(of: library.store.url(of: asset, in: id), kind: asset.kind, pixels: pixels) { return UIImage(cgImage: image) }
+        guard var path = library.records[id]?.path(media) else { return nil }
+        if media.kind == .video { path = path.replacing(/\.\w+$/, with: ".jpg") }
+        guard let url = URL(string: MediaPath.thumbnail(path, width: min(pixels, 1280)), relativeTo: library.site), let (data, _) = try? await URLSession(configuration: .site).data(from: url), let image = UIImage(data: data) else { return nil }
+        if let path = media.path, image.size.height > 0 { shapes[path] = image.size.width / image.size.height }
+        return image
     }
 
     /// Back to writing, where it was left.
@@ -914,24 +966,30 @@ extension EditorController {
         if clip.post != id {
             let from = library.records[clip.post]
             blocks = blocks.compactMap { block in
-                guard case .media(var m) = block, let asset = m.asset.flatMap({ from?.assets[$0] }) else { return block }
-                if let path = asset.path { m.path = path }
-                let new = MediaAsset(kind: asset.kind, file: "\(UUID().uuidString).\((asset.file as NSString).pathExtension)", contentType: asset.contentType, width: asset.width, height: asset.height)
-                m.asset = try? library.add(MediaIntake(file: library.store.url(of: asset, in: clip.post), asset: new, path: asset.path, video: asset.video), to: id).id
-                return m.asset == nil && m.path == nil ? nil : .media(m)
+                guard !block.items.isEmpty else { return block }
+                return block.with(block.items.compactMap { media in
+                    var m = media
+                    guard let asset = m.asset.flatMap({ from?.assets[$0] }) else { return m }
+                    if let path = asset.path { m.path = path }
+                    let new = MediaAsset(kind: asset.kind, file: "\(UUID().uuidString).\((asset.file as NSString).pathExtension)", contentType: asset.contentType, width: asset.width, height: asset.height)
+                    m.asset = try? library.add(MediaIntake(file: library.store.url(of: asset, in: clip.post), asset: new, path: asset.path, video: asset.video), to: id).id
+                    return m.asset == nil && m.path == nil ? nil : m
+                })
             }
         }
         edit { text.paste(blocks) }
     }
 
     /// Takes photos and videos from the clipboard or the picker.
-    func take(_ providers: [NSItemProvider], replacing: UUID? = nil) {
+    func take(_ providers: [NSItemProvider], to place: EditorState.Place = .caret) {
         Task {
+            state.adding += 1
+            defer { state.adding -= 1 }
             var intakes: [MediaIntake] = []
             for provider in providers {
                 do { intakes.append(try await provider.intake()) } catch { state.problem = error.localizedDescription }
             }
-            if !intakes.isEmpty { add(intakes, replacing: replacing) }
+            if !intakes.isEmpty { add(intakes, to: place) }
         }
     }
 }

@@ -10,7 +10,7 @@ public final class BlockMark: NSObject, Sendable {
         /// A line of a code block; the lines of one share its group.
         case code(group: UUID, language: String)
         /// A paragraph of one attachment character: a photo, a video, a
-        /// widget, a divider or the summary break.
+        /// gallery of them, a widget, a divider or the summary break.
         case object(UUID)
     }
 
@@ -40,6 +40,7 @@ extension NSAttributedString.Key {
 /// What an attachment character stands for.
 public enum EditorObject: Hashable, Sendable {
     case media(MediaBlock)
+    case gallery([MediaBlock])
     case widget(WidgetBlock)
     case divider
     case summaryBreak
@@ -47,11 +48,26 @@ public enum EditorObject: Hashable, Sendable {
     var block: Block {
         switch self {
         case .media(let m): .media(m)
+        case .gallery(let all): .gallery(all)
         case .widget(let w): .widget(w)
         case .divider: .divider
         case .summaryBreak: .summaryBreak
         }
     }
+
+    init?(_ block: Block) {
+        switch block {
+        case .media(let m): self = .media(m)
+        case .gallery(let all): self = .gallery(all)
+        case .widget(let w): self = .widget(w)
+        case .divider: self = .divider
+        case .summaryBreak: self = .summaryBreak
+        case .paragraph, .code: return nil
+        }
+    }
+
+    /// Its photos and videos: one, a gallery's, or none.
+    public var items: [MediaBlock] { block.items }
 }
 
 /// The post being edited, as one run of text: its title, then its body,
@@ -170,10 +186,7 @@ public final class EditorText {
             case .code(let c):
                 let mark = BlockMark(.code(group: UUID(), language: c.language))
                 for text in c.text.split(separator: "\n", omittingEmptySubsequences: false) { out.append(line(String(text), mark)) }
-            case .media(let m): add(.media(m))
-            case .widget(let w): add(.widget(w))
-            case .divider: add(.divider)
-            case .summaryBreak: add(.summaryBreak)
+            case .media, .gallery, .widget, .divider, .summaryBreak: if let object = EditorObject(block) { add(object) }
             }
         }
         return out
@@ -318,8 +331,10 @@ public final class EditorText {
 
     public enum Change: Equatable {
         case typing, deleting, command
-        /// Edits to one object that belong together, such as a caption's.
+        /// Edits to one object that belong together, such as a widget's.
         case object(UUID)
+        /// And to the caption of one of its photos.
+        case caption(UUID, Int)
     }
 
     private var undoStack: [Snapshot] = []
@@ -966,6 +981,30 @@ public final class EditorText {
         if at + 2 == storage.length { storage.append(line("", .body)) }
         finish(NSRange(location: at, length: 3))
         return id
+    }
+
+    /// Puts [media], chosen together, at the caret, to be undone together:
+    /// photos that follow each other are a gallery, one by itself a photo,
+    /// and a video stands alone.
+    public func insert(_ media: [MediaBlock]) {
+        guard !media.isEmpty else { return }
+        checkpoint(.command)
+        for block in Self.grouped(media) { if let object = EditorObject(block) { put(object) } }
+    }
+
+    static func grouped(_ media: [MediaBlock]) -> [Block] {
+        media.reduce(into: []) { out, next in
+            if next.kind == .image, let last = out.last, last.items.allSatisfy({ $0.kind == .image }) { out[out.count - 1] = .gallery(last.items + [next]) }
+            else { out.append(.media(next)) }
+        }
+    }
+
+    /// Gives the object [id] these photos: one is a photo, more are a
+    /// gallery, and with none it goes. The caret stays, but for that.
+    public func setItems(_ items: [MediaBlock], of id: UUID, change: Change = .command) {
+        guard let object = objects[id], location(of: id) != nil else { return }
+        guard let next = object.block.with(items).flatMap(EditorObject.init) else { return remove(id) }
+        update(id, change: change) { $0 = next }
     }
 
     public var summaryBreak: UUID? {

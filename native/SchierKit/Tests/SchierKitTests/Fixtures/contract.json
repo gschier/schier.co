@@ -922,6 +922,45 @@
 
         ],
         "marks" : "0000000",
+        "text" : "Before."
+      },
+      {
+        "kind" : "gallery",
+        "links" : [
+          "/media/images/a/1.jpg",
+          "/media/images/a/2.jpg",
+          "/media/images/a/3.jpg"
+        ],
+        "text" : "A [bench], *half* built_ with `glue` & 3 < 4 \\ &amp; | Two | "
+      },
+      {
+        "kind" : "gallery",
+        "links" : [
+          "/media/images/a/4.jpg",
+          "/media/images/a/5.jpg"
+        ],
+        "text" : "Clamps | Off"
+      },
+      {
+        "kind" : "p",
+        "links" : [
+
+        ],
+        "marks" : "000000",
+        "text" : "After."
+      }
+    ],
+    "markdown" : "Before.\n\n```gallery\n![A \\[bench\\], *half* built_ with `glue` & 3 < 4 \\\\ &amp;](/media/images/a/1.jpg)\n![Two](/media/images/a/2.jpg)\n![](/media/images/a/3.jpg)\n```\n\n```gallery\n![Clamps](/media/images/a/4.jpg)\n![Off](/media/images/a/5.jpg)\n```\n\nAfter.\n",
+    "name" : "galleries"
+  },
+  {
+    "blocks" : [
+      {
+        "kind" : "p",
+        "links" : [
+
+        ],
+        "marks" : "0000000",
         "text" : "Try it:"
       },
       {

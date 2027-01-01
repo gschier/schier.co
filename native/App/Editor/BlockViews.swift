@@ -39,12 +39,13 @@ class BlockView: UIView, UIGestureRecognizerDelegate {
     func nearChanged() {}
     func selectionChanged() {}
     var canBeHeld: Bool { true }
+    var deleteTitle: String { "Delete" }
 
     func menu() -> [UIMenuElement] {
         [UIMenu(options: .displayInline, children: [
             UIAction(title: "Move Up", image: UIImage(systemName: "arrow.up")) { [weak self] _ in self?.step(-1) },
             UIAction(title: "Move Down", image: UIImage(systemName: "arrow.down")) { [weak self] _ in self?.step(1) },
-        ]), UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.remove() }]
+        ]), UIAction(title: deleteTitle, image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.remove() }]
     }
 
     private func step(_ by: Int) { editor.edit { editor.text.move(id, by: by) } }
@@ -125,43 +126,53 @@ final class RuleBlockView: BlockView {
     }
 }
 
-/// A photo or video, its caption under it, and how it is getting to the
-/// site.
+/// A photo or video, or several in one frame to swipe through, with the
+/// caption of the one shown under it and how it is getting to the site. One
+/// photo and a gallery are the same view, so one becomes the other where it
+/// is. A tap opens its photos (PhotosEditor).
 final class MediaBlockView: BlockView, UITextViewDelegate {
-    private let picture = UIImageView()
-    private let play = UIImageView(image: UIImage(systemName: "play.fill"))
+    private let strip = PhotoStrip()
+    private var slides: [SlideView] = []
     private let caption = CaptionView()
+    /// Measures the captions that are not shown.
+    private static let sizer = CaptionView()
     private let hint = UILabel()
     private let status = UIButton(configuration: .plain())
-    private let bar = UIProgressView(progressViewStyle: .bar)
-    private var shown: MediaBlock?
-    private var loaded: String?
-    private var loading: Task<Void, Never>?
+    /// Which of how many is shown.
+    private let count = UIButton(configuration: .plain())
+    private let back = UIButton(configuration: .filled()), forward = UIButton(configuration: .filled())
+    private var shown: [MediaBlock] = []
+    /// Which of them is shown.
+    private var index = 0
+    private var pictures: [String: UIImage] = [:]
+    private var loading: [String: Task<Void, Never>] = [:]
+    /// Asked for since it was last far away, so what cannot be had is not
+    /// asked for at every key.
+    private var asked: Set<String> = []
+    /// The strip is being moved from here, not by a finger.
+    private var isPlacing = false, isStepping = false
     private let gap: CGFloat = 6
 
     var isEditingCaption: Bool { caption.isFirstResponder }
 
     override init(_ id: UUID, _ editor: EditorController) {
         super.init(id, editor)
-        picture.contentMode = .scaleAspectFill
-        picture.clipsToBounds = true
-        picture.layer.cornerRadius = 8
-        picture.backgroundColor = Look.codeGround
-        picture.isAccessibilityElement = true
-        addSubview(picture)
-        play.tintColor = .white
-        play.contentMode = .center
-        play.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-        play.layer.cornerRadius = 26
-        addSubview(play)
+        strip.delegate = self
+        strip.step = { [weak self] in self?.step($0) }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.delegate = self
+        strip.addGestureRecognizer(tap)
+        addSubview(strip)
 
+        for field in [caption, Self.sizer] {
+            field.isScrollEnabled = false
+            field.textContainerInset = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        }
         caption.editor = editor
         caption.delegate = self
-        caption.isScrollEnabled = false
         caption.backgroundColor = .clear
         caption.textAlignment = .center
         caption.textColor = Look.faded
-        caption.textContainerInset = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
         caption.returnKeyType = .done
         caption.smartQuotesType = .no
         caption.smartDashesType = .no
@@ -173,82 +184,192 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         hint.isAccessibilityElement = false
         addSubview(hint)
 
-        status.configuration?.contentInsets = .init(top: 5, leading: 10, bottom: 5, trailing: 10)
-        status.configuration?.baseForegroundColor = .white
-        status.configuration?.background.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        status.configuration?.cornerStyle = .capsule
-        status.configuration?.imagePadding = 5
-        status.configuration?.titleTextAttributesTransformer = .init { var a = $0; a.font = Look.fonts.small; return a }
+        for pill in [status, count] {
+            pill.configuration?.contentInsets = .init(top: 5, leading: 10, bottom: 5, trailing: 10)
+            pill.configuration?.baseForegroundColor = .white
+            pill.configuration?.background.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+            pill.configuration?.cornerStyle = .capsule
+            pill.configuration?.imagePadding = 5
+            pill.configuration?.titleLineBreakMode = .byTruncatingTail
+            pill.configuration?.titleTextAttributesTransformer = .init { var a = $0; a.font = Look.fonts.small; return a }
+            addSubview(pill)
+        }
         status.addAction(UIAction { [weak self] _ in self?.explain() }, for: .touchUpInside)
-        addSubview(status)
+        // Only to be read; a tap on it is one on the photo.
+        count.isUserInteractionEnabled = false
+        count.isAccessibilityElement = false
 
         more.configuration = .filled()
-        more.configuration?.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
-        more.configuration?.baseBackgroundColor = UIColor.black.withAlphaComponent(0.45)
-        more.configuration?.baseForegroundColor = .white
-        more.configuration?.cornerStyle = .capsule
-        addSubview(more)
+        for (button, symbol) in [(more, "ellipsis"), (back, "chevron.left"), (forward, "chevron.right")] {
+            button.configuration?.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+            button.configuration?.baseBackgroundColor = UIColor.black.withAlphaComponent(0.45)
+            button.configuration?.baseForegroundColor = .white
+            button.configuration?.cornerStyle = .capsule
+            addSubview(button)
+        }
+        for (button, step, name) in [(back, -1, "Previous photo"), (forward, 1, "Next photo")] {
+            button.addAction(UIAction { [weak self] _ in self?.step(step) }, for: .touchUpInside)
+            button.accessibilityLabel = name
+        }
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
         refresh()
     }
 
-    private var media: MediaBlock? { if case .media(let m)? = object { m } else { nil } }
-    private var asset: MediaAsset? { media?.asset.flatMap { editor.library.records[editor.id]?.assets[$0] } }
+    private var media: MediaBlock? { shown.indices.contains(index) ? shown[index] : nil }
+    private var asset: MediaAsset? { media.flatMap(editor.asset) }
+    private var isGallery: Bool { shown.count > 1 }
 
-    private var ratio: CGFloat { asset.map { CGFloat($0.aspectRatio) } ?? picture.image.map { $0.size.width / max($0.size.height, 1) } ?? 4 / 3 }
+    // MARK: Its shape
 
-    private func pictureSize(for width: CGFloat) -> CGSize {
+    /// A gallery's frame is shaped by its tallest photo, within reason, and
+    /// each is fitted whole inside it, as on the site (frameRatio in
+    /// src/server/markdown.ts), so nothing moves from one to the next.
+    private var ratio: CGFloat {
+        let known = shown.compactMap(editor.shape)
+        return isGallery ? min(2, max(0.75, known.min() ?? 4 / 3)) : known.first ?? 4 / 3
+    }
+
+    private func frameSize(for width: CGFloat) -> CGSize {
         let tallest = min(560, max(240, (editor.view.window?.bounds.height ?? 800) * 0.55))
         let height = min(width / max(ratio, 0.1), tallest)
-        return CGSize(width: min(width, height * ratio), height: height)
+        return CGSize(width: isGallery ? width : min(width, height * ratio), height: height)
     }
 
+    /// Room for the longest caption, for the same reason.
     private func captionHeight(for width: CGFloat) -> CGFloat {
-        max(ceil(caption.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height), Look.fonts.caption.lineHeight + 8)
+        Self.sizer.font = Look.fonts.caption
+        return shown.indices.reduce(Look.fonts.caption.lineHeight + 8) { most, n in
+            let field = n == index ? caption : Self.sizer
+            if n != index { field.text = shown[n].caption }
+            return max(most, ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+        }
     }
 
-    override func height(for width: CGFloat) -> CGFloat { pictureSize(for: width).height + gap + captionHeight(for: width) }
+    override func height(for width: CGFloat) -> CGFloat { frameSize(for: width).height + gap + captionHeight(for: width) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = pictureSize(for: bounds.width)
-        picture.frame = CGRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
-        play.frame = CGRect(x: picture.frame.midX - 26, y: picture.frame.midY - 26, width: 52, height: 52)
+        let size = frameSize(for: bounds.width)
+        isPlacing = true
+        strip.frame = CGRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
+        strip.contentSize = CGSize(width: size.width * CGFloat(slides.count), height: size.height)
+        for (n, slide) in slides.enumerated() { slide.frame = CGRect(x: size.width * CGFloat(n), y: 0, width: size.width, height: size.height) }
+        if !strip.isDragging, !strip.isDecelerating, !isStepping { strip.contentOffset = CGPoint(x: size.width * CGFloat(index), y: 0) }
+        isPlacing = false
         caption.frame = CGRect(x: 0, y: size.height + gap, width: bounds.width, height: bounds.height - size.height - gap)
         hint.sizeToFit()
         hint.center = CGPoint(x: bounds.midX, y: caption.frame.minY + 4 + hint.bounds.height / 2)
-        more.frame = CGRect(x: picture.frame.maxX - 44, y: 8, width: 36, height: 30)
-        status.sizeToFit()
-        status.frame.origin = CGPoint(x: picture.frame.minX + 8, y: picture.frame.maxY - status.frame.height - 8)
+        more.frame = CGRect(x: strip.frame.maxX - 44, y: 8, width: 36, height: 30)
+        back.frame = CGRect(x: strip.frame.minX + 8, y: strip.frame.midY - 18, width: 36, height: 36)
+        forward.frame = CGRect(x: strip.frame.maxX - 44, y: strip.frame.midY - 18, width: 36, height: 36)
+        // As wide as their words, not as wide as they last were.
+        for pill in [count, status] { pill.bounds.size = pill.sizeThatFits(bounds.size) }
+        count.frame.origin = CGPoint(x: strip.frame.maxX - count.frame.width - 8, y: strip.frame.maxY - count.frame.height - 8)
+        status.frame.origin = CGPoint(x: strip.frame.minX + 8, y: strip.frame.maxY - status.frame.height - 8)
     }
 
-    // The button is smaller than a finger; what is around it counts.
+    // The buttons are smaller than a finger; what is around them counts.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if more.frame.insetBy(dx: -8, dy: -8).contains(point) { return more }
+        for button in [more, back, forward] where !button.isHidden && button.alpha > 0 && button.isEnabled && button.frame.insetBy(dx: -8, dy: -8).contains(point) { return button }
         return super.hitTest(point, with: event)
     }
 
+    // MARK: What it shows
+
     override func refresh() {
-        guard let media else { return }
+        guard let items = object?.items, !items.isEmpty else { return }
         caption.font = Look.fonts.caption
         hint.font = Look.fonts.caption
-        if media != shown {
-            shown = media
-            if caption.text != media.caption { caption.text = media.caption }
-            hint.isHidden = !media.caption.isEmpty
-            let kind = media.kind == .video ? "Video" : "Photo"
-            picture.accessibilityLabel = media.caption.isEmpty ? kind : "\(kind): \(media.caption)"
-            more.accessibilityLabel = "\(kind) options"
+        if items != shown {
+            shown = items
+            index = min(index, items.count - 1)
+            while slides.count > items.count { slides.removeLast().removeFromSuperview() }
+            while slides.count < items.count {
+                slides.append(SlideView())
+                strip.addSubview(slides.last!)
+            }
+            strip.isScrollEnabled = isGallery
+            showOne()
+            editor.measure(id)
         }
-        play.isHidden = media.kind != .video
         showStatus()
         load()
         setNeedsLayout()
     }
 
+    /// Puts what is around the photo right for the one shown.
+    private func showOne() {
+        guard let media else { return }
+        if caption.text != media.caption {
+            if caption.markedTextRange != nil { caption.unmarkText() }
+            caption.text = media.caption
+        }
+        hint.isHidden = !media.caption.isEmpty
+        let kind = media.kind == .video ? "Video" : "Photo", place = isGallery ? " \(index + 1) of \(shown.count)" : ""
+        strip.accessibilityLabel = "\(kind)\(place)\(media.caption.isEmpty ? "" : ": \(media.caption)")"
+        strip.accessibilityHint = canOpen ? "Opens its photos, to caption, order, add to or take out." : nil
+        strip.accessibilityTraits = isGallery ? [.image, .button, .adjustable] : canOpen ? [.image, .button] : .image
+        caption.accessibilityLabel = isGallery ? "Caption of \(kind.lowercased())\(place)" : "Caption"
+        more.accessibilityLabel = isGallery ? "Gallery options" : "\(kind) options"
+        count.isHidden = !isGallery
+        count.configuration?.title = "\(index + 1) of \(shown.count)"
+        showArrows()
+    }
+
+    /// Goes to another of its photos.
+    func show(_ next: Int, animated: Bool = false) {
+        guard shown.indices.contains(next) else { return }
+        isStepping = animated && next != index && strip.window != nil
+        index = next
+        showOne()
+        showStatus()
+        load()
+        if isStepping { strip.setContentOffset(CGPoint(x: strip.bounds.width * CGFloat(next), y: 0), animated: true) } else { setNeedsLayout() }
+    }
+
+    private func step(_ by: Int) { show(index + by, animated: true) }
+
+    // MARK: A pointer's arrows
+
+    #if targetEnvironment(macCatalyst)
+    private let isMac = true
+    #else
+    private let isMac = false
+    #endif
+    private var isPointedAt = false
+
+    /// Always there on a Mac, and under a pointer on an iPad. A finger
+    /// swipes.
+    private func showArrows() {
+        for (button, isEnd) in [(back, index == 0), (forward, index == shown.count - 1)] {
+            button.isHidden = !isGallery || !(isMac || isPointedAt)
+            button.isEnabled = !isEnd
+            button.alpha = isEnd ? 0 : 1
+        }
+    }
+
+    @objc private func hovered(_ gesture: UIHoverGestureRecognizer) {
+        isPointedAt = gesture.state == .began || gesture.state == .changed
+        showArrows()
+    }
+
+    // MARK: Opening it
+
+    /// A video by itself is not a photo to add photos to.
+    private var canOpen: Bool { isGallery || media?.kind == .image }
+
+    @objc private func tapped() { if canOpen { editor.state.sheet = .photos(id) } }
+
+    // MARK: How it is getting to the site
+
     private func showStatus() {
         let library = editor.library
         var words: String?, symbol: String?
-        if let asset {
+        let failed = shown.compactMap(editor.asset).filter { $0.failure != nil && $0.path == nil && library.progress[$0.id] == nil }
+        if isGallery, !failed.isEmpty {
+            words = "\(failed.count) not uploaded"
+            symbol = "exclamationmark.triangle.fill"
+        } else if let asset {
             if let share = library.progress[asset.id] {
                 words = share < 1 ? "Uploading \(Int(share * 100))%" : "Finishing…"
                 symbol = "arrow.up"
@@ -276,55 +397,76 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
     }
 
     private func explain() {
-        guard let asset, let failure = asset.failure, asset.path == nil else { return }
+        guard let failure = (isGallery ? shown.compactMap(editor.asset).first { $0.failure != nil && $0.path == nil } : asset.flatMap { $0.path == nil ? $0 : nil })?.failure else { return }
         editor.state.problem = "\(failure) Saving tries it again."
     }
 
-    /// The picture, from the file here or the site's small copy, let go of
-    /// when it is far away.
+    // MARK: The pictures
+
+    private func source(_ media: MediaBlock) -> String { media.asset?.uuidString ?? media.path ?? "" }
+
+    /// The picture shown and those either side of it, let go of when they
+    /// are far away. A gallery's other shapes are asked for too, since the
+    /// frame is made by all of them.
     private func load() {
-        guard isNear, let media else { return }
-        let source = media.asset?.uuidString ?? media.path ?? ""
-        guard loaded != source, loading == nil else { return }
-        let scale = editor.traitCollection.displayScale, pixels = Int(max(bounds.width, 320) * scale)
-        let library = editor.library, record = editor.id
-        loading = Task { [weak self] in
-            var image: UIImage?
-            if let asset = media.asset.flatMap({ library.records[record]?.assets[$0] }) {
-                image = await MediaIntake.picture(of: library.store.url(of: asset, in: record), kind: asset.kind, pixels: pixels).map { UIImage(cgImage: $0) }
-            }
-            if image == nil, var path = media.path {
-                if media.kind == .video { path = path.replacing(/\.\w+$/, with: ".jpg") }
-                if let url = URL(string: MediaPath.thumbnail(path), relativeTo: library.site), let (data, _) = try? await URLSession(configuration: .site).data(from: url) { image = UIImage(data: data) }
-            }
+        guard isNear else { return }
+        let near = shown.indices.filter { abs($0 - index) <= 1 }, kept = Set(near.map { source(shown[$0]) })
+        for (source, task) in loading where !kept.contains(source) && !source.hasPrefix("shape ") {
+            task.cancel()
+            loading[source] = nil
+            asked.remove(source)
+        }
+        for source in pictures.keys where !kept.contains(source) {
+            pictures[source] = nil
+            asked.remove(source)
+        }
+        for n in near { get(shown[n], as: source(shown[n]), pixels: Int(max(bounds.width, 320) * editor.traitCollection.displayScale)) }
+        for (n, media) in shown.enumerated() where !near.contains(n) && editor.shape(of: media) == nil { get(media, as: "shape " + source(media), pixels: 320) }
+        for (slide, media) in zip(slides, shown) { slide.show(pictures[source(media)], of: media, isWhole: isGallery) }
+    }
+
+    private func get(_ media: MediaBlock, as name: String, pixels: Int) {
+        guard loading[name] == nil, asked.insert(name).inserted else { return }
+        let editor = editor
+        loading[name] = Task { [weak self] in
+            let image = await editor.picture(of: media, pixels: pixels)
             guard let self, !Task.isCancelled else { return }
-            loading = nil
-            loaded = source
-            picture.image = image
-            if image != nil { editor.measure(id); setNeedsLayout() }
+            loading[name] = nil
+            guard let image else { return }
+            if name == source(media) {
+                pictures[name] = image
+                for (slide, media) in zip(slides, shown) where source(media) == name { slide.show(image, of: media, isWhole: isGallery) }
+            }
+            editor.measure(id)
+            setNeedsLayout()
         }
     }
 
     override func nearChanged() {
-        if isNear { load() } else {
-            loading?.cancel()
-            loading = nil
-            loaded = nil
-            picture.image = nil
-        }
+        if isNear { return load() }
+        for task in loading.values { task.cancel() }
+        loading = [:]
+        pictures = [:]
+        asked = []
+        isStepping = false
+        for slide in slides { slide.picture.image = nil }
     }
 
     override func selectionChanged() {
-        picture.layer.borderWidth = isSelected ? 3 : 0
-        picture.layer.borderColor = Look.accent.resolvedColor(with: traitCollection).cgColor
+        strip.layer.borderWidth = isSelected ? 3 : 0
+        strip.layer.borderColor = Look.accent.resolvedColor(with: traitCollection).cgColor
     }
+
+    override var deleteTitle: String { isGallery ? "Delete All \(shown.count)" : "Delete" }
 
     override func menu() -> [UIMenuElement] {
         guard let media else { return [] }
-        var own: [UIMenuElement] = [UIAction(title: "Replace…", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+        var own: [UIMenuElement] = []
+        if canOpen { own.append(UIAction(title: isGallery ? "Edit Photos…" : "Add or Edit Photos…", image: UIImage(systemName: "photo.on.rectangle.angled")) { [weak self] _ in self?.tapped() }) }
+        own.append(UIAction(title: isGallery ? "Replace This One…" : "Replace…", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
             guard let self else { return }
-            editor.state.sheet = .media(replacing: id)
-        }]
+            editor.state.sheet = .media(.replacing(id, index))
+        })
         if media.kind == .video {
             own.append(UIAction(title: "Loop Silently", subtitle: "Plays by itself with no controls", image: UIImage(systemName: "repeat"), state: media.loops ? .on : .off) { [weak self] _ in self?.change { $0.loops.toggle() } })
         } else {
@@ -339,8 +481,11 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
 
     private var cover: PostDetails.Cover? { media.map { .init(asset: $0.asset, path: $0.asset == nil ? $0.path : nil) } }
 
+    /// Changes the one shown.
     private func change(_ edit: (inout MediaBlock) -> Void, as change: EditorText.Change = .command) {
-        editor.text.update(id, change: change) { if case .media(var m) = $0 { edit(&m); $0 = .media(m) } }
+        guard var items = object?.items, items.indices.contains(index) else { return }
+        edit(&items[index])
+        editor.setItems(items, of: id, change: change)
     }
 
     // MARK: The caption
@@ -380,9 +525,90 @@ final class MediaBlockView: BlockView, UITextViewDelegate {
         hint.isHidden = !textView.text.isEmpty
         guard textView.markedTextRange == nil else { return }
         let words = textView.text ?? ""
-        shown?.caption = words
-        change({ $0.caption = words }, as: .object(id))
+        guard shown.indices.contains(index) else { return }
+        shown[index].caption = words
+        showOne()
+        change({ $0.caption = words }, as: .caption(id, index))
         editor.measure(id)
+    }
+}
+
+extension MediaBlockView: UIScrollViewDelegate {
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { if scrollView === strip { isStepping = false } }
+
+    /// The caption and the count follow the finger, from half way.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === strip, !isPlacing, !isStepping, strip.bounds.width > 0 else { return }
+        let at = min(max(Int((strip.contentOffset.x / strip.bounds.width).rounded()), 0), shown.count - 1)
+        guard at != index else { return }
+        index = at
+        showOne()
+        showStatus()
+        load()
+        setNeedsLayout()
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        guard scrollView === strip else { return }
+        isStepping = false
+        setNeedsLayout()
+    }
+}
+
+/// The frame photos are swiped through in. To VoiceOver it is one thing,
+/// turned up and down.
+private final class PhotoStrip: UIScrollView {
+    var step: (Int) -> Void = { _ in }
+
+    init() {
+        super.init(frame: .zero)
+        isPagingEnabled = true
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        scrollsToTop = false
+        contentInsetAdjustmentBehavior = .never
+        clipsToBounds = true
+        layer.cornerRadius = 8
+        backgroundColor = Look.codeGround
+        isAccessibilityElement = true
+        accessibilityIdentifier = "photos"
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func accessibilityIncrement() { step(1) }
+    override func accessibilityDecrement() { step(-1) }
+}
+
+/// One photo or video of a strip.
+private final class SlideView: UIView {
+    let picture = UIImageView()
+    private let play = UIImageView(image: UIImage(systemName: "play.fill"))
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        picture.clipsToBounds = true
+        addSubview(picture)
+        play.tintColor = .white
+        play.contentMode = .center
+        play.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        play.layer.cornerRadius = 26
+        addSubview(play)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ image: UIImage?, of media: MediaBlock, isWhole: Bool) {
+        if picture.image !== image { picture.image = image }
+        picture.contentMode = isWhole ? .scaleAspectFit : .scaleAspectFill
+        play.isHidden = media.kind != .video
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        picture.frame = bounds
+        play.frame = CGRect(x: bounds.midX - 26, y: bounds.midY - 26, width: 52, height: 52)
     }
 }
 

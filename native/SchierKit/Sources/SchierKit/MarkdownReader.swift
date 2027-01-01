@@ -41,7 +41,11 @@ public enum MarkdownReader {
                     let known = definitions.first { $0.name == pin.name && $0.version == pin.version }
                     blocks.append(.widget(known.flatMap { WidgetBlock.read(body: body, definition: $0) } ?? WidgetBlock(name: pin.name, version: pin.version, body: body)))
                 } else if info == "gallery" {
-                    return nil
+                    // One line that is not a photo of the site's, which the
+                    // app would leave out, and the post is the web's.
+                    let items = lines[(i + 1)..<end].map(media)
+                    guard !items.isEmpty, !items.contains(nil) else { return nil }
+                    blocks.append(.gallery(items.compactMap { $0 }))
                 } else {
                     blocks.append(.code(CodeBlock(language: info, text: body)))
                 }
@@ -51,9 +55,8 @@ public enum MarkdownReader {
             }
             if line == "<!--more-->" { blocks.append(.summaryBreak); indents = []; i += 1; continue }
             if line == "---" { blocks.append(.divider); indents = []; i += 1; continue }
-            if let m = line.wholeMatch(of: /!\[((?:[^\]\\]|\\.)*)\]\((\/media\/[^\s)]+)( "loop")?\)/) {
-                let path = String(m.2)
-                blocks.append(.media(MediaBlock(kind: MediaPath.isVideo(path) ? .video : .image, path: path, caption: unescaped(String(m.1)), loops: m.3 != nil)))
+            if let media = media(line) {
+                blocks.append(.media(media))
                 indents = []
                 i += 1
                 continue
@@ -85,6 +88,13 @@ public enum MarkdownReader {
             i += 1
         }
         return blocks
+    }
+
+    /// A line that is one photo or video the site keeps, and nothing else.
+    private static func media(_ line: String) -> MediaBlock? {
+        guard let m = line.wholeMatch(of: /!\[((?:[^\]\\]|\\.)*)\]\((\/media\/[^\s)]+)( "loop")?\)/) else { return nil }
+        let path = String(m.2)
+        return MediaBlock(kind: MediaPath.isVideo(path) ? .video : .image, path: path, caption: unescaped(String(m.1)), loops: m.3 != nil)
     }
 
     /// Inline Markdown as spans. Anything misread here is written back

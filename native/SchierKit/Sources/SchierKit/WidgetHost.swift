@@ -168,6 +168,23 @@ public enum PreviewPage {
           figure.append(target, caption)
         })
         article.querySelectorAll('.gallery__item').forEach((item) => item.classList.add('gallery__item--near'))
+        // Arrows for a mouse, and which is shown (src/lib/galleryView.ts).
+        for (const gallery of article.querySelectorAll('.gallery')) {
+          const [track, prev, next, count] = ['track', 'prev', 'next', 'count'].map((part) => gallery.querySelector('.gallery__' + part))
+          if (!track || !count) continue
+          const total = track.children.length, at = () => Math.round(track.scrollLeft / Math.max(1, track.clientWidth))
+          const update = () => {
+            count.textContent = `${at() + 1} of ${total}`
+            prev.disabled = at() <= 0
+            next.disabled = at() >= total - 1
+          }
+          const go = (to) => track.scrollTo({ left: to * track.clientWidth, behavior: 'smooth' })
+          prev.addEventListener('click', () => go(at() - 1))
+          next.addEventListener('click', () => go(at() + 1))
+          track.addEventListener('scroll', update, { passive: true })
+          gallery.classList.add('gallery--live')
+          update()
+        }
         for (const place of article.querySelectorAll('div.widget[data-widget-src]')) {
           const kept = [...place.childNodes], host = document.createElement('div')
           host.className = 'widget__host'

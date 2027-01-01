@@ -548,10 +548,12 @@ public final class Library {
         guard var document = MarkdownReader.read(post.content, title: post.title, definitions: definitions) else { return nil }
         // Files already here are used again.
         let byPath = Dictionary(assets.values.compactMap { a in a.path.map { ($0, a.id) } }, uniquingKeysWith: { a, _ in a })
-        document.blocks = document.blocks.map {
-            guard case .media(var m) = $0, let asset = m.path.flatMap({ byPath[$0] }) else { return $0 }
-            m.asset = asset
-            return .media(m)
+        document.blocks = document.blocks.map { block in
+            block.with(block.items.map {
+                var m = $0
+                m.asset = m.path.flatMap { byPath[$0] }
+                return m
+            }) ?? block
         }
         var record = PostRecord(id: id, document: document, details: PostDetails(summary: post.summary, tags: post.tags, image: post.image.isEmpty ? nil : .init(asset: byPath[post.image], path: post.image), unlisted: post.unlisted, accent: post.accent))
         record.assets = assets

@@ -90,6 +90,14 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   each paragraph says what it is, an object is one character on a line of
   its own, and undo is the document's. The text view types; everything else
   is done there.
+- **Photos** (`Block.media` and `.gallery`) are one thing in the editor: an
+  object with one photo or several (`EditorText.setItems`), one view
+  (`MediaBlockView`) and one sheet (`App/Editor/PhotosEditor.swift`). One is
+  written as an image and several as the site's gallery fence
+  (`src/lib/gallery.ts`), byte for byte as the web editor's card writes it. A
+  gallery with a line in it that is not a photo or video of the site's leaves
+  the post to the web, as anything else does. While some of a gallery is not
+  uploaded, the site has the ones that are.
 - **Saving** (`Library.swift`) happens on this device by itself, within half
   a second, and on the site only when asked: `save` for a draft, and
   `showChanges` for a published post, which the screen confirms first. It

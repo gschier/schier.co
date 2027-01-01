@@ -79,12 +79,14 @@ private struct EditorSheets: ViewModifier {
 
     @ViewBuilder private func sheet(_ sheet: EditorState.Sheet) -> some View {
         switch sheet {
-        case .media(let replacing):
-            MediaPicker(isOne: replacing != nil) { providers in
+        case .media(let place):
+            MediaPicker(place: place) { providers in
                 state.sheet = nil
-                if !providers.isEmpty { controller.take(providers, replacing: replacing) }
+                if !providers.isEmpty { controller.take(providers, to: place) }
             }
             .ignoresSafeArea()
+        case .photos(let object):
+            PhotosEditor(controller: controller, state: state, object: object)
         case .widgets:
             WidgetPicker(model: model) { widget in controller.edit { controller.text.insert(.widget(widget)) } }
         case .widget(let object):
@@ -229,14 +231,19 @@ private struct SaveSteps: ViewModifier {
 
 /// The system's own photo picker, which needs no permission: the app sees
 /// only what is picked.
-private struct MediaPicker: UIViewControllerRepresentable {
-    let isOne: Bool
+struct MediaPicker: UIViewControllerRepresentable {
+    let place: EditorState.Place
     let picked: ([NSItemProvider]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration()
         configuration.filter = .any(of: [.images, .videos])
-        configuration.selectionLimit = isOne ? 1 : 0
+        switch place {
+        case .caret: configuration.selectionLimit = 0
+        case .replacing: configuration.selectionLimit = 1
+        // What a gallery is made of here.
+        case .after: (configuration.selectionLimit, configuration.filter) = (0, .images)
+        }
         configuration.selection = .ordered
         // As they are: the site reads HEIC and turns HDR video itself.
         configuration.preferredAssetRepresentationMode = .current

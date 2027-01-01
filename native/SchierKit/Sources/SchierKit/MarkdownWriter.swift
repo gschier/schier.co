@@ -60,8 +60,13 @@ public struct MarkdownWriter {
             case .code(let code): add(Self.fence(code))
             case .media(let media):
                 guard let path = path(media) else { continue }
-                let title = media.kind == .video && media.loops ? " \"loop\"" : ""
-                add("![\(InlineWriter.alt(media.caption))](\(InlineWriter.destination(path))\(title))")
+                add(Self.image(media, InlineWriter.alt(media.caption), path))
+            case .gallery(let items):
+                let there = items.compactMap { item in path(item).map { (item, $0) } }
+                guard let first = there.first else { continue }
+                // While only one of several is on the site, it is a photo.
+                if there.count == 1, items.count > 1 { add(Self.image(first.0, InlineWriter.alt(first.0.caption), first.1)) }
+                else { add((["```gallery"] + there.map { Self.image($0, InlineWriter.galleryAlt($0.caption), $1) } + ["```"]).joined(separator: "\n")) }
             case .widget(let widget): add(widget.fence)
             case .divider: add("---")
             case .summaryBreak:
@@ -100,6 +105,11 @@ public struct MarkdownWriter {
             levels[level].content = indent + marker.count
             return (indent, marker, levels[level].content, isFirst || (changed && level == 0))
         }
+    }
+
+    /// A photo's line, or a video's, which is written as one.
+    private static func image(_ media: MediaBlock, _ alt: String, _ path: String) -> String {
+        "![\(alt)](\(InlineWriter.destination(path))\(media.kind == .video && media.loops ? " \"loop\"" : ""))"
     }
 
     /// A code block, fenced with whatever its text does not hold: tildes when
@@ -202,6 +212,16 @@ enum InlineWriter {
         trim(&line.cells)
         markEscapes(&line, heading: true, tables: false)
         return line.cells.map { ($0.escape || $0.ch == "]" ? "\\" : "") + String($0.ch) }.joined()
+    }
+
+    /// A caption in a gallery, which the site reads as it is but for these
+    /// three (escapeAlt in src/lib/gallery.ts). Anything more would be seen,
+    /// and would not be what the web editor writes.
+    static func galleryAlt(_ caption: String) -> String {
+        caption.split(whereSeparator: \.isNewline).joined(separator: " ").unicodeScalars.reduce(into: "") {
+            if "\\[]".unicodeScalars.contains($1) { $0 += "\\" }
+            $0.unicodeScalars.append($1)
+        }
     }
 
     /// A link's address with nothing in it that would end it early.

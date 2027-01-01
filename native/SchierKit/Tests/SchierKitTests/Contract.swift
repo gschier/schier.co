@@ -59,6 +59,8 @@ extension ContractCase.Seen {
             kind = "code"; text = c.text; of = CodeBlock.cleanLanguage(c.language)
         case .media(let m):
             kind = m.kind.rawValue + (m.loops ? "-loop" : ""); text = m.caption; of = m.path
+        case .gallery(let all):
+            kind = "gallery"; text = all.map(\.caption).joined(separator: " | "); links = all.compactMap(\.path)
         case .widget(let w):
             kind = "widget"; text = w.fence; of = w.pin
         case .divider: kind = "hr"; text = ""
@@ -141,6 +143,15 @@ let contractCases: [ContractCase] = [
         .media(MediaBlock(kind: .image, path: "/media/images/a/2.jpg")),
         .media(MediaBlock(kind: .video, path: "/media/video/1-ab.mp4", caption: "Sawing")),
         .media(MediaBlock(kind: .video, path: "/media/video/2-cd.mp4", loops: true)),
+        t("After."),
+    ]),
+    .init("galleries", [
+        t("Before."),
+        .gallery([
+            MediaBlock(kind: .image, path: "/media/images/a/1.jpg", caption: "A [bench], *half* built_ with `glue` & 3 < 4 \\ &amp;"),
+            MediaBlock(kind: .image, path: "/media/images/a/2.jpg", caption: "Two"), MediaBlock(kind: .image, path: "/media/images/a/3.jpg"),
+        ]),
+        .gallery([MediaBlock(kind: .image, path: "/media/images/a/4.jpg", caption: "Clamps"), MediaBlock(kind: .image, path: "/media/images/a/5.jpg", caption: "Off")]),
         t("After."),
     ]),
     .init("a widget", [

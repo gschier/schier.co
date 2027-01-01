@@ -22,7 +22,7 @@ public struct PostDocument: Codable, Hashable, Sendable {
             switch block {
             case .paragraph(let p): p.text
             case .code(let c): c.text
-            case .media(let m): m.caption
+            case .media, .gallery: block.items.map(\.caption).filter { !$0.isEmpty }.joined(separator: "\n")
             case .widget, .divider, .summaryBreak: nil
             }
         }
@@ -31,21 +31,20 @@ public struct PostDocument: Codable, Hashable, Sendable {
     }
 
     /// Roughly how much there is, to notice when a good part of it goes. An
-    /// object is a paragraph's worth.
+    /// object is a paragraph's worth, and so is each photo of a gallery.
     var weight: Int {
         blocks.reduce(title.utf8.count) {
             switch $1 {
             case .paragraph(let p): $0 + p.spans.reduce(0) { $0 + $1.text.utf8.count }
             case .code(let c): $0 + c.text.utf8.count
-            case .media, .widget: $0 + 200
+            case .media, .gallery, .widget: $0 + 200 * max($1.items.count, 1)
             case .divider, .summaryBreak: $0 + 1
             }
         }
     }
 
-    public var media: [MediaBlock] {
-        blocks.compactMap { if case .media(let m) = $0 { m } else { nil } }
-    }
+    /// Every photo and video in it, by itself or in a gallery, in order.
+    public var media: [MediaBlock] { blocks.flatMap(\.items) }
 
     public var widgets: [WidgetBlock] {
         blocks.compactMap { if case .widget(let w) = $0 { w } else { nil } }
@@ -56,6 +55,10 @@ public enum Block: Codable, Hashable, Sendable {
     case paragraph(Paragraph)
     case code(CodeBlock)
     case media(MediaBlock)
+    /// Several to swipe through, each with its caption: the site's gallery
+    /// (src/lib/gallery.ts). One photo is .media; a gallery of one is only
+    /// ever the site's, kept as it was written.
+    case gallery([MediaBlock])
     case widget(WidgetBlock)
     case divider
     /// Where the post's summary ends: the site's `<!--more-->`.
@@ -64,6 +67,24 @@ public enum Block: Codable, Hashable, Sendable {
     var isBlank: Bool {
         if case .paragraph(let p) = self { return p.text.allSatisfy(\.isWhitespace) }
         return false
+    }
+
+    /// Its photos and videos: one, a gallery's, or none for anything else.
+    public var items: [MediaBlock] {
+        switch self {
+        case .media(let m): [m]
+        case .gallery(let all): all
+        default: []
+        }
+    }
+
+    /// The same with [items] for its photos: one is a photo, several are a
+    /// gallery, and with none there is nothing left. A gallery of one that
+    /// still has one stays as the site wrote it.
+    public func with(_ items: [MediaBlock]) -> Block? {
+        guard let first = items.first else { return nil }
+        if case .gallery(let had) = self, had.count == 1 { return .gallery(items) }
+        return items.count == 1 ? .media(first) : .gallery(items)
     }
 }
 
@@ -156,7 +177,7 @@ public struct CodeBlock: Codable, Hashable, Sendable {
     }
 }
 
-/// A photo or video on a line of its own. [asset] names its file on this
+/// A photo or video, by itself or in a gallery. [asset] names its file on this
 /// device and how its upload is going (PostRecord.assets); one that came
 /// from the site has only [path].
 public struct MediaBlock: Codable, Hashable, Sendable {

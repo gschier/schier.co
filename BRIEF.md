@@ -803,8 +803,9 @@ Later. In `native/`; `native/README.md` says how it is built and why.
 - Widgets run in the page from their published files, set with native
   controls made from their schema, and stay on the version they were added
   at.
-- Not in this round: galleries (a post with one is read), the camera, social
-  image picking outside the post, a send to one address, and the App Store.
+- Not in this round: galleries (they came on 2026-12-31; see below), the
+  camera, social image picking outside the post, a send to one address, and
+  the App Store.
 
 ## Saves and versions (2026-12-28)
 
@@ -849,6 +850,25 @@ This replaces "Drafts save themselves to the site" above.
   by itself every few seconds of typing, and each of those is a version, so
   update it soon after. The new app on the old site saves as it should and
   says that versions are not there yet.
+
+## Galleries in the app (2026-12-31)
+
+"Should the gallery and single image be the same component in the app? Like
+you should be able to add images to a single and remove images to make
+single."
+
+- A photo and a gallery are one thing. Several photos chosen together from
+  the system's picker are a gallery to swipe through, in the order they were
+  chosen; one is a photo. Nobody makes or converts a gallery.
+- A tap or click on either opens its photos: captions, order, more, fewer.
+  A second makes it a gallery, and the last one left is a photo again with its
+  caption. On a Mac there are arrows over it too.
+- On the site it is what it was: an image line, or the gallery fence. A post
+  with a gallery is now edited in the app, and one with something in it the
+  app would lose is still read.
+- Taking a photo out never deletes a file on the site.
+- Not in this round: a drawer of a post's photos in the app, or uploading now
+  to use later ("Not even sure it's a good idea").
 
 ## Mono and post colors (2026-12-31)
 

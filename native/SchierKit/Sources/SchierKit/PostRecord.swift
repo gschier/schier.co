@@ -119,11 +119,13 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
     /// Whether Save has anything to do.
     public var isUnsaved: Bool { isChanged || !waiting.isEmpty }
 
-    /// Photos and videos in the post that are not on the site yet.
+    /// Photos and videos in the post that are not on the site yet, each
+    /// once, however many places it is in.
     public var waiting: [MediaAsset] {
         var used = document.media.compactMap(\.asset)
         if let cover = details.image?.asset { used.append(cover) }
-        return used.compactMap { assets[$0] }.filter { $0.path == nil }
+        var seen: Set<UUID> = []
+        return used.filter { seen.insert($0).inserted }.compactMap { assets[$0] }.filter { $0.path == nil }
     }
 
     /// Videos the site has and is still converting, or could not convert.

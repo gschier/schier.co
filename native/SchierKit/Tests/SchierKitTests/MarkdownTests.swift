@@ -59,7 +59,7 @@ import Testing
     /// Anything the app would change by saving it is the web editor's.
     @Test(arguments: [
         "<div>html</div>\n", "* star bullets\n", "Setext\n===\n", "# A first-level heading\n", "one\nsoft wrapped\n", "a  b\n\n\n\nextra blank lines\n",
-        "```gallery\n![a](/media/images/a/1.jpg)\n```\n", "| a |\n|---|\n", "note[^1]\n\n[^1]: here\n", "![a](https://elsewhere.example/x.png)\n", "__bold__\n",
+        "| a |\n|---|\n", "note[^1]\n\n[^1]: here\n", "![a](https://elsewhere.example/x.png)\n", "__bold__\n",
         "```widget hello@dev\n```\n", "```widget\n```\n", "text ![inline](/media/images/a/1.jpg)\n", "- a\n\n- loose\n", "\\\"odd\\\" escapes\n", "windows\r\n", "a\ttab at the end\t\n",
     ])
     func refusesWhatItWouldChange(markdown: String) {

@@ -117,6 +117,17 @@ function blocksOf(html: string): Block[] {
         out.push({ kind: 'hr', text: '' })
         break
       case 'div':
+        if ((node.properties?.className as string[] | undefined)?.includes('gallery')) {
+          const all: El[] = []
+          const find = (el: El, tag: string) => {
+            if (el.tagName === tag) all.push(el)
+            for (const child of el.children ?? []) find(child, tag)
+          }
+          find(node, 'img')
+          // Each caption as it is read, under its photo and for who cannot see it.
+          out.push({ kind: 'gallery', text: all.map((img) => String(img.properties?.alt ?? '')).join(' | '), links: all.map((img) => String(img.properties?.src)) })
+          break
+        }
         assert.ok(node.properties?.dataWidget, 'a <div> that is not a widget')
         assert.equal(node.properties?.dataWidgetError, undefined)
         out.push({ kind: 'widget', text: String(node.properties.dataWidgetProps), of: String(node.properties.dataWidget) })
@@ -184,6 +195,24 @@ test('the site shows every document the app writes as the app shows it', async (
     }
   }
   assert.equal(wrong, 0, `${wrong} of ${cases.length} look different on the site`)
+})
+
+test("the app's galleries are the web editor's, to the letter", async () => {
+  const { findGalleries, galleryFence, parseGallery } = await app.load<typeof import('../src/lib/gallery.ts')>('/src/lib/gallery.ts')
+  let seen = 0
+  for (const c of cases) {
+    const wanted = c.blocks.filter((b) => b.kind === 'gallery')
+    const found = findGalleries(c.markdown)
+    assert.equal(found.length, wanted.length, c.name)
+    for (const [i, fence] of found.entries()) {
+      const { items, problems } = parseGallery(fence.body)
+      assert.deepEqual(problems, [])
+      assert.equal(items.map((item) => item.alt).join(' | '), wanted[i]!.text)
+      assert.equal(galleryFence(items), c.markdown.slice(fence.from, fence.to))
+      seen++
+    }
+  }
+  if (!process.env.CONTRACT) assert.ok(seen >= 2)
 })
 
 test('the app makes the address from a title that the site would', async () => {
