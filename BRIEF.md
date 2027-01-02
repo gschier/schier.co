@@ -881,9 +881,17 @@ strip with round buttons and "1 of 3" under it:
 
 - **A slice of the next photo shows**, which says there is more without dots
   or a count. Photos hang from the left of the column with small gaps, each
-  drawn whole at its own shape in a strip as tall as the tallest, its caption
-  right under it as under any photo. On a phone the strip runs to the
-  screen's edges. The last stops with a slice of the one before it showing.
+  with its caption right under it as under any photo. On a phone the strip
+  runs to the screen's edges. The last stops with a slice of the one before
+  it showing.
+- **A gallery's photos are all one height** (2027-01-01, "Gallery thumbs need
+  to be the same height"; each was as tall as its shape made it, in a strip
+  as tall as the tallest). It is the height the widest has with a slice of
+  the next one beside it, at most 70% of the window's, and each is as wide as
+  its own shape makes it, so an upright one is narrower. Two limits: with
+  nothing as wide as 4:3 they are as tall as beside a photo that is, and a
+  panorama wider than 2.4:1 shows its middle, so it does not make the rest
+  tiny. Full screen, every photo is whole.
 - **Arrows are for whoever does not swipe**: two scraps of the page's paper
   over the photos in the post's color, the next one on the slice it goes to,
   always in the same place. Where there is only a finger they are for a

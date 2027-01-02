@@ -245,15 +245,10 @@ export function bodyKeys(markdown: string, key: (url: string) => string | null):
 /// site keeps, not a variant, a widget's file or a video's private upload.
 export const isTrayKey = (key: string) => /^(images|video|avatar|other)\//.test(key) && !/^video\/.*\.jpg$/i.test(key)
 
-/// The shape of a gallery's strip on a page, from its items' shapes (width
-/// over height) where they are known. [tall] is what its height is made from:
-/// the tallest item's, kept between 3:4 and 2:1, and 4:3 when none is known.
-/// [wide] is its widest item's, the least tall, which an arrow is level with
-/// the middle of, so it is over every photo and never moves.
-export function stripShape(ratios: number[]): { tall: number; wide: number } {
-  const tall = ratios.length ? Math.min(2, Math.max(0.75, Math.min(...ratios))) : 4 / 3
-  return { tall, wide: Math.max(tall, ...ratios) }
-}
+/// The shape (width over height) of a gallery's widest item, of those known,
+/// or 4:3 when none is: what the stylesheet makes the one height of all its
+/// items from, within reason (src/styles.css, Galleries).
+export const widest = (ratios: number[]): number => (ratios.length ? Math.max(...ratios) : 4 / 3)
 
 /// "11 more photos", "1 more video", "3 more photos and videos".
 export function moreLine(rest: { video: boolean }[]): string {

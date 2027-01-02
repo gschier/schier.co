@@ -42,14 +42,10 @@
 	}
 	//#endregion
 	//#region src/lib/gallery.ts
-	function stripShape(ratios) {
-		const tall = ratios.length ? Math.min(2, Math.max(.75, Math.min(...ratios))) : 4 / 3;
-		return {
-			tall,
-			wide: Math.max(tall, ...ratios)
-		};
-	}
-	var init_gallery = __esmMin((() => {}));
+	var widest;
+	var init_gallery = __esmMin((() => {
+		widest = (ratios) => ratios.length ? Math.max(...ratios) : 4 / 3;
+	}));
 	//#endregion
 	//#region src/lib/galleryView.ts
 	var galleryView_exports = __exportAll({
@@ -85,8 +81,7 @@
 			if (width && height) item.style.setProperty("--ar", (width / height).toFixed(4));
 		}
 		if (!unknown.length) return false;
-		const { tall, wide } = stripShape(items.flatMap((item) => parseFloat(item.style.getPropertyValue("--ar")) || []));
-		gallery.style.setProperty("--gallery-ar", tall.toFixed(4));
+		const wide = widest(items.flatMap((item) => parseFloat(item.style.getPropertyValue("--ar")) || []));
 		gallery.style.setProperty("--gallery-wide", wide.toFixed(4));
 		return true;
 	}

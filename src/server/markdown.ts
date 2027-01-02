@@ -15,7 +15,7 @@ import { unified } from 'unified'
 // Relative, with the extension: test/markdown.test.ts loads this file with
 // Node alone, not through Vite.
 import { fallbackFormat, isVideoKey, mediaKey, mediaPath, resizable, sizedPath, srcset, type MediaInfo } from '../lib/media.ts'
-import { moreLine, parseGallery, stripShape } from '../lib/gallery.ts'
+import { moreLine, parseGallery, widest } from '../lib/gallery.ts'
 import { parsePin, readProps, sizeStyle, type Pin } from '../lib/widgets.ts'
 import type { Target } from './widgets.ts'
 
@@ -730,13 +730,13 @@ const isGallery = (node: Code) => node.lang === 'gallery' && !node.meta
 
 /// A gallery fence: on a page, a strip of its items with a slice of the next
 /// one showing, swiped with the browser's own scroll snapping (so it works
-/// before any script runs), each item drawn whole at the size it has in the
-/// strip, which is known from the items' sizes (stripShape), so nothing moves
-/// as they load, with its caption under it. The post page's script adds the
-/// arrows (src/lib/galleryView.ts). Images are drawn as anywhere else in a
-/// post; the first counts as the post's next image, so it is lazy unless it
-/// is the post's first, and every other is lazy. A video plays in place. In a
-/// feed: the first item (a video's poster), and a line saying how many more
+/// before any script runs), its items all one height, which is known from
+/// their sizes (the widest's), so nothing moves as they load, each as wide as
+/// its own shape makes it, with its caption under it. The post page's script
+/// adds the arrows (src/lib/galleryView.ts). Images are drawn as anywhere else
+/// in a post; the first counts as the post's next image, so it is lazy unless
+/// it is the post's first, and every other is lazy. A video plays in place. In
+/// a feed: the first item (a video's poster), and a line saying how many more
 /// there are, linked to the post. Lines that are not images are left out, and
 /// the admin told which.
 function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
@@ -768,7 +768,7 @@ function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
   }
 
   const ratios = shown.map(({ info }) => (info?.width && info.height ? info.width / info.height : null))
-  const shape = stripShape(ratios.filter((r) => r !== null))
+  const wide = widest(ratios.filter((r) => r !== null))
   const n = shown.length
   const noun = shown.every((s) => s.video) ? (n === 1 ? 'video' : 'videos') : shown.some((s) => s.video) ? (n === 1 ? 'item' : 'photos and videos') : n === 1 ? 'photo' : 'photos'
   const slides = shown.map(({ item }, i) => {
@@ -779,7 +779,7 @@ function gallery(node: Code, sp: Smartypants, page: Context['page']): Html {
     return `<figure class="gallery__item" aria-label="${i + 1} of ${n}"${style}><div class="gallery__frame">${drawn}</div>${caption}</figure>`
   })
   return raw(
-    `<div class="gallery" style="--gallery-ar:${shape.tall.toFixed(4)};--gallery-wide:${shape.wide.toFixed(4)}">${notice}<div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, ${n} ${noun}">${slides.join('')}</div></div>`,
+    `<div class="gallery" style="--gallery-wide:${wide.toFixed(4)}">${notice}<div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, ${n} ${noun}">${slides.join('')}</div></div>`,
   )
 }
 

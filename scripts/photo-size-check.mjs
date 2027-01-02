@@ -13,7 +13,8 @@
 // - is in the middle of its column, its caption as wide as it is and right
 //   under its left edge, and nothing is wider than the page;
 // - opens larger than that in the large view, or, as a link, is one only
-//   where it is drawn. A gallery's photos are as tall as they ever were.
+//   where it is drawn. A gallery's photos have a height of their own
+//   (scripts/gallery-heights-check.mjs).
 //
 // Screenshots go to SHOTS_DIR (default shots/, gitignored). The server, the
 // browsers, the database and the files are removed however the run ends.
@@ -202,13 +203,14 @@ try {
       assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${label}: nothing is wider than the page`)
       step(`${label}: 15 photos at most ${Math.round(cap)}px tall, whole, in the middle, their captions at their left edges`)
 
-      // A gallery's are measured by its own rule: 70% of the window.
+      // A gallery's are measured by its own rule: as tall as its widest, here
+      // one past the 2.4:1 that counts, at most 70% of the window.
       const strip = await page.evaluate(() => {
         const track = document.querySelector('.gallery__track')
         const [first, next] = [...track.querySelectorAll('.gallery__item')].map((item) => item.getBoundingClientRect())
         return { height: track.querySelector('img').getBoundingClientRect().height, slide: next.width, next: next.left < innerWidth && next.left > first.left }
       })
-      assert.ok(near(strip.height, Math.min(height * 0.7, (strip.slide * 4) / 3)), `${label}: a gallery's upright photo is ${strip.height}px tall`)
+      assert.ok(near(strip.height, Math.min(height * 0.7, strip.slide / 2.4)), `${label}: a gallery's upright photo is ${strip.height}px tall`)
       assert.ok(strip.next, `${label}: some of the gallery's next photo shows`)
       await page.locator('.gallery').scrollIntoViewIfNeeded()
       await page.locator('.gallery__next').evaluate((button) => button.click())
@@ -234,7 +236,7 @@ try {
         await page.goto(`${server.base}/blog/photo-sizes`, { waitUntil: 'domcontentloaded' })
         await page.locator('.has-large-view').waitFor()
       }
-      step(`${label}: the chart and an upright photo open larger, two links are followed, the gallery is as it was`)
+      step(`${label}: the chart and an upright photo open larger, two links are followed, the gallery has its own height`)
       await context.close()
     }
 

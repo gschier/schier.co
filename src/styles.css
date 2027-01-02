@@ -1218,12 +1218,14 @@ form .checkbox-buttons input {
 
 /* A gallery (src/server/markdown.ts): a strip of photos hung from the left,
  * a slice of the next one showing, swiped with the browser's own scroll
- * snapping. --slide is the most one may take of it. The strip is as tall as
- * its tallest photo (--gallery-ar) is at that width, or 70% of the window;
- * every photo is drawn whole in that, its corners its own, as wide as its
- * shape (--ar) makes it, its caption right under it. All of that is known
- * before they load, so nothing moves. On a phone the strip runs to the
- * screen's edges, as code does (--bleed). */
+ * snapping. --slide is the most one may take of it. Every photo in it is as
+ * tall as its widest (--gallery-wide) is at that width, or 70% of the window,
+ * and as wide as its own shape (--ar) then makes it, its caption right under
+ * it. A gallery with nothing as wide as 4:3 is as tall as one that has, so an
+ * upright photo never fills the screen, and a panorama past 2.4:1 does not
+ * make the rest small: it loses its ends here, and is whole in the large
+ * view. All of that is known before they load, so nothing moves. On a phone
+ * the strip runs to the screen's edges, as code does (--bleed). */
 .content .gallery {
   --bleed: 1.25rem;
   --peek: 1.5rem;
@@ -1240,7 +1242,7 @@ form .checkbox-buttons input {
 
 .gallery > * {
   --slide: calc(100cqw - 2 * var(--bleed) - var(--peek));
-  --tall: min(var(--slide) / var(--gallery-ar, 1.3333), 70vh);
+  --tall: min(var(--slide) / clamp(1.3333, var(--gallery-wide, 1.3333), 2.4), 70vh);
 }
 
 .gallery__track {
@@ -1270,13 +1272,11 @@ form .checkbox-buttons input {
   outline-offset: -2px;
 }
 
-/* One of unknown shape has the strip's until it is known. A narrow one keeps
- * the room a caption needs. */
+/* One of unknown shape is 4:3 until it is known. */
 .content .gallery__item {
-  --shape: var(--ar, var(--gallery-ar, 1.3333));
-  --wide: min(var(--slide), var(--tall) * var(--shape));
+  --wide: min(var(--slide), var(--tall) * var(--ar, 1.3333));
   flex: none;
-  width: max(var(--wide), min(9rem, var(--slide)));
+  width: var(--wide);
   margin: 0;
   scroll-snap-align: start;
   scroll-snap-stop: always;
@@ -1290,7 +1290,7 @@ form .checkbox-buttons input {
 
 .gallery__frame {
   width: var(--wide);
-  height: calc(var(--wide) / var(--shape));
+  height: var(--tall);
   display: flex;
   align-items: center;
 }
@@ -1308,12 +1308,19 @@ form .checkbox-buttons input {
   background: none;
 }
 
+/* A panorama's middle. One of unknown shape, without script, is whole. */
+.content .gallery__item[style*='--ar'] img {
+  object-fit: cover;
+  object-position: center;
+}
+
 .content .gallery__frame video.sized {
   background-color: var(--gray-200);
 }
 
 .content .gallery__item figcaption {
-  max-width: max(var(--wide), 9rem);
+  max-width: var(--wide);
+  overflow-wrap: anywhere;
 }
 
 /* With script, on a post's page (not the editor's preview, which is drawn
@@ -1330,9 +1337,7 @@ form .checkbox-buttons input {
 }
 
 /* The arrows src/lib/galleryView.ts adds: a scrap of the page's paper at
- * either end, level with the middle of the least tall photo, so they are over
- * every one and stay where they are. The next one lies on the slice of the
- * photo it goes to. */
+ * either end, level with the middle of the photos. */
 .gallery__prev,
 .gallery__next {
   grid-area: 2 / 1;
@@ -1340,7 +1345,7 @@ form .checkbox-buttons input {
   z-index: 1;
   width: 2.25rem;
   height: 2.75rem;
-  margin: calc(min(var(--tall), var(--slide) / var(--gallery-wide, var(--gallery-ar, 1.3333))) / 2 - 1.375rem) 0.75rem 0;
+  margin: calc(var(--tall) / 2 - 1.375rem) 0.75rem 0;
   display: flex;
   align-items: center;
   justify-content: center;

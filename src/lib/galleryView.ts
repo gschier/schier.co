@@ -16,7 +16,7 @@
 //   elsewhere, or only on the phone that is previewing it), once it is known.
 // Loaded only for a post with a gallery (src/lib/postPhotos.ts).
 
-import { stripShape } from '#/lib/gallery'
+import { widest } from '#/lib/gallery'
 
 /// Brings every gallery in [root] to life, once each. Returns a function
 /// that lets them go.
@@ -43,8 +43,8 @@ function leftOf(track: HTMLElement, item: HTMLElement): number {
   return Math.max(0, Math.min(left, track.scrollWidth - track.clientWidth))
 }
 
-/// Gives each item its shape where the page did not, and the strip the shape
-/// of them all. Says whether anything was still missing.
+/// Gives each item its shape where the page did not, and the strip the
+/// widest's. Says whether anything was still missing.
 function shape(gallery: HTMLElement, items: HTMLElement[]): boolean {
   const unknown = items.filter((item) => !item.style.getPropertyValue('--ar'))
   for (const item of unknown) {
@@ -55,8 +55,7 @@ function shape(gallery: HTMLElement, items: HTMLElement[]): boolean {
     if (width && height) item.style.setProperty('--ar', (width / height).toFixed(4))
   }
   if (!unknown.length) return false
-  const { tall, wide } = stripShape(items.flatMap((item) => parseFloat(item.style.getPropertyValue('--ar')) || []))
-  gallery.style.setProperty('--gallery-ar', tall.toFixed(4))
+  const wide = widest(items.flatMap((item) => parseFloat(item.style.getPropertyValue('--ar')) || []))
   gallery.style.setProperty('--gallery-wide', wide.toFixed(4))
   return true
 }

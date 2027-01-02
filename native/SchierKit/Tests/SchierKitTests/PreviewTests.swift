@@ -68,7 +68,7 @@ import WebKit
     /// What the site makes of a gallery, and of a photo, whose files it has
     /// never seen.
     private func gallery(_ items: [(String, String)]) -> String {
-        #"<div class="gallery" style="--gallery-ar:1.3333;--gallery-wide:1.3333"><div class="gallery__track" tabindex="0" role="group">"# + items.map { #"<figure class="gallery__item"><div class="gallery__frame"><img src="\#($0.0)" alt="\#($0.1)" /></div>"# + ($0.1.isEmpty ? "" : "<figcaption>\($0.1)</figcaption>") + "</figure>" }.joined() + "</div></div>"
+        #"<div class="gallery" style="--gallery-wide:1.3333"><div class="gallery__track" tabindex="0" role="group">"# + items.map { #"<figure class="gallery__item"><div class="gallery__frame"><img src="\#($0.0)" alt="\#($0.1)" /></div>"# + ($0.1.isEmpty ? "" : "<figcaption>\($0.1)</figcaption>") + "</figure>" }.joined() + "</div></div>"
     }
 
     private func page(_ body: String, _ files: PreviewFiles) async throws -> WKWebView {
@@ -106,9 +106,10 @@ import WebKit
         try await until(web, "[...document.images].length === 3 && [...document.images].every((i) => i.complete && i.naturalWidth > 0)")
         #expect(try await ask(web, "[...document.images].map((i) => i.naturalWidth + 'x' + i.naturalHeight).join()") == "400x200,300x400,300x400")
         try await until(web, "!!document.querySelector('.gallery--live')")
-        // Each its own shape, and the strip's from both.
+        // Each its own shape, and both one height, from the wider.
         #expect(try await ask(web, "[...document.querySelectorAll('.gallery__item')].map((i) => i.style.getPropertyValue('--ar')).join()") == "2.0000,0.7500")
-        #expect(try await ask(web, "document.querySelector('.gallery').style.getPropertyValue('--gallery-ar')") == "0.7500")
+        #expect(try await ask(web, "document.querySelector('.gallery').style.getPropertyValue('--gallery-wide')") == "2.0000")
+        #expect(try await ask(web, "(() => { const [a, b] = [...document.querySelectorAll('.gallery img')].map((i) => i.getBoundingClientRect()); return Math.abs(a.height - b.height) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(b.width / b.height - 0.75) < 0.02 })()") == true)
         #expect(try await ask(web, "(() => { const b = document.querySelector('.gallery img').getBoundingClientRect(); return b.width > 300 && Math.abs(b.width / b.height - 2) < 0.02 })()") == true)
         #expect(try await ask(web, "document.querySelector('p figure figcaption').textContent") == "Alone")
 

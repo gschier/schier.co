@@ -18,8 +18,9 @@
 // upright (touch) and a desktop:
 // - the post: each gallery holds its space before its photos load (they are
 //   held back a moment) and nothing under it moves when they do; each photo
-//   is whole, its own shape, its caption right under it, and a slice of the
-//   next one shows; its arrows (to a mouse) and the arrow keys step it, two
+//   is whole, its own shape, as tall as the rest (gallery-heights-check.mjs
+//   has more of that), its caption right under it, and a slice of the next
+//   one shows; its arrows (to a mouse) and the arrow keys step it, two
 //   presses going two; a swipe (Chromium's own touch scroll gesture; in
 //   WebKit, the strip scrolled) snaps to the next item, the last included,
 //   and opens nothing; a video playing stops when swiped away; a tap on a
@@ -516,6 +517,7 @@ try {
         })
       })
       assert.ok(fit.every((f) => Math.abs(f.shape) < 0.02), `${label}: each photo is whole: ${JSON.stringify(fit)}`)
+      assert.ok(fit.every((f) => f.media[1] === fit[0].media[1]), `${label}: they are all one height: ${JSON.stringify(fit)}`)
       assert.ok(fit.every((f) => f.under > 4 && f.under < 20), `${label}: each caption is right under its photo: ${JSON.stringify(fit)}`)
       assert.ok(fit.slice(0, -1).every((f) => f.gap > 4 && f.gap < 14), `${label}: small gaps: ${JSON.stringify(fit)}`)
       assert.ok(fit[0].slice > 24, `${label}: some of the next one shows (${fit[0].slice}px)`)

@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import sharp from 'sharp'
-import { addItems, bodyKeys, findGalleries, galleryFence, itemLine, mediaInDoc, moreLine, moveItem, parseGallery, removeItem, setCaption, stripShape } from '../src/lib/gallery.ts'
+import { addItems, bodyKeys, findGalleries, galleryFence, itemLine, mediaInDoc, moreLine, moveItem, parseGallery, removeItem, setCaption, widest } from '../src/lib/gallery.ts'
 import { mediaKey, type MediaInfo } from '../src/lib/media.ts'
 import { mediaKeysIn, renderMarkdown, summarize } from '../src/server/markdown.ts'
 import { exifTakenAt, videoTakenAt } from '../src/server/takenAt.ts'
@@ -82,12 +82,10 @@ describe('the fence', () => {
     )
   })
 
-  test("has the shape of its tallest item, within reason, and its widest item's", () => {
-    assert.deepEqual(stripShape([1.5, 0.8, 1.9]), { tall: 0.8, wide: 1.9 })
-    assert.deepEqual(stripShape([0.4, 1]), { tall: 0.75, wide: 1 }, 'a very tall one does not make the strip taller than 3:4')
-    assert.deepEqual(stripShape([3, 4]), { tall: 2, wide: 4 })
-    assert.deepEqual(stripShape([0.5]), { tall: 0.75, wide: 0.75 })
-    assert.deepEqual(stripShape([]), { tall: 4 / 3, wide: 4 / 3 })
+  test('has the shape of its widest item, or 4:3 while none is known', () => {
+    assert.equal(widest([1.5, 0.8, 1.9]), 1.9)
+    assert.equal(widest([0.5]), 0.5)
+    assert.equal(widest([]), 4 / 3)
   })
 
   test('says how many more there are', () => {
@@ -109,9 +107,9 @@ describe('the renderer', () => {
   const lookup = async (keys: string[]) => new Map(keys.flatMap((k) => (known.has(k) ? [[k, known.get(k)!] as const] : [])))
   const POST = ['Before.', '', '```gallery', '![Wide "one"](/media/images/a/1.jpg)', '![The clip](/media/video/1-ab.mp4)', 'not an image', '![Upright](/media/images/a/2.jpg)', '![Still converting](/media/video/2-ab.mp4)', '```', '', 'After.'].join('\n')
 
-  test('on a page: one strip shaped by its tallest and widest, each item its own shape with its caption, sized, lazy after the first', async () => {
+  test('on a page: one strip as tall as its widest makes it, each item its own shape with its caption, sized, lazy after the first', async () => {
     const html = await renderMarkdown(POST, { media: lookup, url: '/blog/a-post' })
-    assert.match(html, /^<p>Before\.<\/p>\n<div class="gallery" style="--gallery-ar:0\.7500;--gallery-wide:1\.7778"><div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, 3 photos and videos">/)
+    assert.match(html, /^<p>Before\.<\/p>\n<div class="gallery" style="--gallery-wide:1\.7778"><div class="gallery__track" tabindex="0" role="group" aria-label="Gallery, 3 photos and videos">/)
     const items = html.split('<figure class="gallery__item"').slice(1)
     assert.equal(items.length, 3, 'the converting video is left out for a reader')
     assert.match(items[0]!, /^ aria-label="1 of 3" style="--ar:1\.3333"><div class="gallery__frame"><picture><source type="image\/webp" srcset="[^"]+320\.webp 320w/)
@@ -156,7 +154,7 @@ describe('the renderer', () => {
 
   test('without what is known of the media, the items are plain images in the same strip', async () => {
     const html = await renderMarkdown('```gallery\n![A](/media/images/a/1.jpg)\n![B](https://example.com/b.jpg)\n```')
-    assert.match(html, /<div class="gallery" style="--gallery-ar:1\.3333;--gallery-wide:1\.3333">.*<figure class="gallery__item" aria-label="1 of 2"><div class="gallery__frame"><img src="\/media\/images\/a\/1\.jpg" alt="A" \/><\/div><figcaption>A<\/figcaption>.*<img src="https:\/\/example\.com\/b\.jpg" alt="B" \/>/s)
+    assert.match(html, /<div class="gallery" style="--gallery-wide:1\.3333">.*<figure class="gallery__item" aria-label="1 of 2"><div class="gallery__frame"><img src="\/media\/images\/a\/1\.jpg" alt="A" \/><\/div><figcaption>A<\/figcaption>.*<img src="https:\/\/example\.com\/b\.jpg" alt="B" \/>/s)
   })
 
   test("the app's own addresses for files not uploaded yet are drawn in their places, as they are", async () => {
