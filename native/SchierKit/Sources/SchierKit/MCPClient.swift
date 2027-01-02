@@ -99,35 +99,54 @@ public struct MCPClient: SiteAPI {
 
     public func widgets() async throws -> [CatalogueEntry] { try await call("list_widgets", [:]) }
 
+    /// The file is sent by itself to an address the site signs for it, never
+    /// inside a call: /mcp answers 413 to anything over 4 MB, which a phone's
+    /// photo passes once it is written out in base64.
     public func uploadImage(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
-        struct Uploaded: Decodable { var path: String }
-        let data = try Data(contentsOf: file, options: .mappedIfSafe).base64EncodedString()
-        var arguments: [String: Argument] = ["data": .string(data), "contentType": .string(contentType), "fileName": .string(name)]
-        if let post { arguments.merge(naming(post)) { $1 } }
-        let uploaded: Uploaded = try await call("upload_image", arguments, timeout: 180, progress: progress)
-        return uploaded.path
+        let sent = try await put(file, with: "upload_image", to: "/api/upload/image", contentType: contentType, name: name, post: post, timeout: 300, progress: progress)
+        switch sent.status {
+        case 200: return try decode(Uploaded.self, sent.data).path
+        case 400, 415, 422: throw SiteError.refused("\(sent.why ?? "The site did not take the photo"). Export it again as a JPEG, and put that in its place.")
+        case 413: throw SiteError.tooLarge(Self.tooLarge)
+        case 503 where sent.why != nil: throw SiteError.trouble("it is busy with other photos")
+        default: throw SiteError.trouble("status \(sent.status)")
+        }
     }
 
     public func uploadVideo(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
-        struct Address: Decodable { var uploadUrl: String }
-        struct Uploaded: Decodable { var path: String }
+        let sent = try await put(file, with: "upload_video", to: "/api/upload/video", contentType: contentType, name: name, post: post, timeout: 600, progress: progress)
+        guard sent.status == 200 else {
+            throw sent.status < 500 && sent.status != 404 ? SiteError.refused(sent.why ?? "The site did not take the video.") : SiteError.trouble(sent.why ?? "status \(sent.status)")
+        }
+        return try decode(Uploaded.self, sent.data).path
+    }
+
+    private struct Uploaded: Decodable { var path: String }
+    private static let tooLarge = "It is larger than the site takes."
+
+    /// Asks [tool] for an address to send [file] to, and sends it there.
+    /// What the site answers, and why if it says.
+    private func put(_ file: URL, with tool: String, to path: String, contentType: String, name: String, post: String?, timeout: TimeInterval, progress: @escaping @Sendable (Double) -> Void) async throws -> (data: Data, status: Int, why: String?) {
+        struct Address: Decodable {
+            var uploadUrl: String
+            var maxBytes: Int?
+        }
+        struct Refusal: Decodable { var error: String }
         var arguments: [String: Argument] = ["fileName": .string(name)]
         if let post { arguments.merge(naming(post)) { $1 } }
-        let address: Address = try await call("upload_video", arguments)
-        guard let url = URL(string: address.uploadUrl), url.host() == site.host(), url.port == site.port, url.scheme == site.scheme else {
+        let address: Address = try await call(tool, arguments)
+        guard let url = URL(string: address.uploadUrl), url.host() == site.host(), url.port == site.port, url.scheme == site.scheme, url.path() == path else {
             throw SiteError.trouble("it gave an upload address that is not its own")
         }
+        // One too large is turned down before it is all sent, which can look
+        // like a lost connection, so it is not begun.
+        if let most = address.maxBytes, MediaIntake.bytes(file) > most { throw SiteError.tooLarge(Self.tooLarge) }
         // The address is signed, so it needs no token and is given none.
-        var request = URLRequest(url: url, timeoutInterval: 600)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (data, response) = try await send(request) { try await session.upload(for: $0, fromFile: file, delegate: Carrier(progress)) }
-        guard response.statusCode == 200 else {
-            struct Refusal: Decodable { var error: String }
-            let why = (try? JSONDecoder().decode(Refusal.self, from: data))?.error
-            throw response.statusCode < 500 && response.statusCode != 404 ? SiteError.refused(why ?? "The site did not take the video.") : SiteError.trouble(why ?? "status \(response.statusCode)")
-        }
-        return try decode(Uploaded.self, data).path
+        return (data, response.statusCode, (try? JSONDecoder().decode(Refusal.self, from: data))?.error)
     }
 
     public func videoStatus(_ path: String) async throws -> VideoStatus { try await call("video_status", ["path": .string(path)]) }
@@ -237,6 +256,7 @@ public struct MCPClient: SiteAPI {
         switch response.statusCode {
         case 200: break
         case 401: throw SiteError.signedOut
+        case 413: throw SiteError.tooLarge("The text is longer than the site takes at once. Shorten it, or split it in two.")
         case 503: throw SiteError.trouble("it is not taking requests from apps")
         default: throw SiteError.trouble("status \(response.statusCode)")
         }

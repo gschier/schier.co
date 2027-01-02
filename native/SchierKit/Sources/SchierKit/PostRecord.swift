@@ -164,6 +164,16 @@ public struct PostRecord: Codable, Hashable, Sendable, Identifiable {
         return used.filter { seen.insert($0).inserted }.compactMap { assets[$0] }.filter { $0.path == nil }
     }
 
+    /// What to call one of its photos or videos in a sentence, so that its
+    /// writer can find it: "photo 3 of 7 (“The roof”)", counted from the top.
+    public func name(of asset: UUID) -> String {
+        let noun = assets[asset]?.kind == .video ? "video" : "photo"
+        let all = document.media.filter { ($0.kind == .video) == (noun == "video") }
+        guard let n = all.firstIndex(where: { $0.asset == asset }) else { return details.image?.asset == asset ? "the featured photo" : "a \(noun) since taken out" }
+        let caption = all[n].caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (all.count > 1 ? "\(noun) \(n + 1) of \(all.count)" : "the \(noun)") + (caption.isEmpty ? "" : " (“\(caption.count > 40 ? caption.prefix(40) + "…" : caption)”)")
+    }
+
     /// Videos the site has and is still converting, or could not convert.
     public var unready: [MediaAsset] {
         document.media.compactMap { $0.asset.flatMap { assets[$0] } }.filter { $0.kind == .video && $0.path != nil && $0.video?.status != .ready }

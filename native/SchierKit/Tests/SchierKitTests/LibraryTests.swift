@@ -193,8 +193,25 @@ actor FakeSite: SiteAPI {
     func preview(_ markdown: String) throws -> RenderedPreview { try called("preview") { RenderedPreview(html: "<p>\(markdown)</p>", summary: "") } }
     func widgets() throws -> [CatalogueEntry] { try called("widgets") { catalogue } }
 
-    func uploadImage(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) throws -> String {
-        try called("image") {
+    /// Every photo sent, taken or not.
+    struct Sent: Sendable {
+        var name: String
+        var contentType: String
+        var bytes: Data
+    }
+    var images: [Sent] = []
+    /// What is wrong with a photo, given which it is of those sent.
+    private var wrong: @Sendable (Int, Sent) -> SiteError? = { _, _ in nil }
+    func judge(_ wrong: @escaping @Sendable (Int, Sent) -> SiteError?) { self.wrong = wrong }
+    /// Takes only those [takes] says are small enough.
+    func take(_ takes: @escaping @Sendable (Int, Sent) -> Bool) { judge { takes($0, $1) ? nil : .tooLarge("It is larger than the site takes.") } }
+
+    func uploadImage(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
+        let sent = Sent(name: name, contentType: contentType, bytes: try Data(contentsOf: file))
+        await hold("image")
+        return try called("image") {
+            images.append(sent)
+            if let error = wrong(images.count, sent) { throw error }
             progress(0.5)
             return "/media/images/a/\(calls.filter { $0 == "image" }.count).jpg"
         }

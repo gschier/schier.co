@@ -352,7 +352,7 @@ public final class Library {
     }
 
     private func note(_ error: Error) {
-        if let error = error as? SiteError { trouble = error }
+        if let error = error as? SiteError { trouble = error.cause }
     }
 
     /// Asks how the videos still being converted are doing.
@@ -386,12 +386,22 @@ public final class Library {
                 guard let record = self.records[id] else { return }
                 if let conflict = record.conflict { throw SiteError.refused(conflict == .deleted ? "It was deleted from the site. It is still here, to save as a new draft." : "It was saved somewhere else since you last had it here. Choose which version to keep.") }
                 if record.isPublished, record.isUnsaved { throw SiteError.refused("It was published somewhere else, so nothing was saved. Save again to show readers your changes.") }
-                if let failed = record.waiting.first(where: { $0.failure != nil }) { throw SiteError.refused("Your words were saved, but a \(failed.kind == .video ? "video" : "photo") was not. \(failed.failure ?? "")") }
+                if let why = Self.missing(record) { throw SiteError.refused(why) }
             }
             failures[id] = nil
             trouble = nil
             saves[id, default: 0] += 1
         } catch let error as SiteError { throw fail(id, error) }
+    }
+
+    /// Which photos and videos the site would not take, and why; nil for
+    /// none.
+    private static func missing(_ record: PostRecord) -> String? {
+        let failed = record.waiting.filter { $0.failure != nil }
+        guard let first = failed.first else { return nil }
+        if failed.count == 1 { return "Your words were saved, but \(record.name(of: first.id)) was not. \(first.failure!)" }
+        let shown = failed.prefix(3).map { let name = record.name(of: $0.id); return "\(name.prefix(1).uppercased() + name.dropFirst()): \($0.failure!)" }
+        return "Your words were saved, but \(failed.count) \(failed.contains { $0.kind == .video } ? "photos and videos" : "photos") were not.\n\(shown.joined(separator: "\n"))\(failed.count > 3 ? "\nAnd \(failed.count - 3) more." : "")"
     }
 
     /// Keeps why a save did not go through, to be shown until one does.
@@ -419,9 +429,19 @@ public final class Library {
         let color = record.fields.accent
         if record.link == nil { try await create(id) } else { try await look(id) }
         guard let record = records[id], record.conflict == nil, publicly || !record.isPublished else { return }
-        try await upload(id)
-        try await update(id)
+        try await upload(id, isPublic: publicly)
+        try await finish(id)
         try seeColor(id, color)
+    }
+
+    /// Saves the words once the photos are up, and says so if it is only
+    /// that which fails.
+    private func finish(_ id: UUID) async throws {
+        do { try await update(id) } catch let error as SiteError {
+            let isUp = records[id]?.document.media.contains { $0.asset.flatMap { records[id]?.assets[$0]?.path } != nil } == true
+            if !isUp || error == .signedOut { throw error }
+            throw SiteError.lastStep(error)
+        }
     }
 
     /// Stops at a [color] that was asked for and passed over: a site from
@@ -590,17 +610,21 @@ public final class Library {
         return sent.isSaved(in: post) || MarkdownReader.trimmedEnd(sent.content) == MarkdownReader.trimmedEnd(post.content) ? record : nil
     }
 
-    private func upload(_ id: UUID) async throws {
+    /// Sends what is not on the site yet, each written down as it gets there,
+    /// so that none is sent again. With [isPublic], one too large stops it,
+    /// before readers would see the post without.
+    private func upload(_ id: UUID, isPublic: Bool) async throws {
         for asset in records[id]?.waiting ?? [] {
+            guard let name = records[id]?.name(of: asset.id) else { return }
             let file = store.url(of: asset, in: id), post = records[id]?.link?.post.id
             let report: @Sendable (Double) -> Void = { [weak self] value in Task { @MainActor in self?.went(asset.id, value) } }
             progress[asset.id] = 0
             defer { progress[asset.id] = nil }
             do {
-                guard FileManager.default.fileExists(atPath: file.path) else { throw SiteError.refused("Its file is no longer on this device.") }
+                guard FileManager.default.fileExists(atPath: file.path) else { throw SiteError.refused("Its file is no longer on this device. Add it again.") }
                 let path: String
                 switch asset.kind {
-                case .image: path = try await api.uploadImage(file, contentType: asset.contentType, name: asset.file, post: post, progress: report)
+                case .image: path = try await send(asset, file, post: post, progress: report)
                 case .video: path = try await api.uploadVideo(file, contentType: asset.contentType, name: asset.file, post: post, progress: report)
                 }
                 note(id) {
@@ -610,10 +634,35 @@ public final class Library {
                 }
                 flush()
             } catch let error as SiteError {
-                note(id) { $0.assets[asset.id]?.failure = error.localizedDescription }
+                // The site knows it by the name of its file, or of a copy,
+                // which says nothing to its writer.
+                let file = NSRegularExpression.escapedPattern(for: (asset.file as NSString).deletingPathExtension) + "\\.\\w+"
+                let why = error.localizedDescription.replacingOccurrences(of: file, with: "The \(asset.kind == .video ? "video" : "photo")", options: .regularExpression)
+                note(id) { $0.assets[asset.id]?.failure = why }
+                switch error {
                 // One the site will not take does not hold up the rest.
-                if case .refused = error { continue }
-                throw error
+                case .refused: continue
+                case .tooLarge where !isPublic: continue
+                case .signedOut: throw error
+                default: throw SiteError.upload(name, error)
+                }
+            }
+        }
+    }
+
+    /// Sends a photo as it is, or if that is more than the site takes, a
+    /// smaller copy of it, and if that is too, a smaller one still: three
+    /// tries at most, and then it says so.
+    private func send(_ asset: MediaAsset, _ file: URL, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
+        var limit = MediaIntake.maxImageBytes, left = 3
+        while true {
+            let copy = try await UploadCopy.of(asset, file, under: limit)
+            defer { copy.discard() }
+            try Task.checkCancellation()
+            left -= 1
+            do { return try await api.uploadImage(copy.file, contentType: copy.contentType, name: copy.name, post: post, progress: progress) } catch SiteError.tooLarge {
+                guard left > 0 else { throw SiteError.tooLarge(UploadCopy.Trouble.stillTooLarge.words) }
+                limit = min(copy.bytes / 2, left == 2 ? 8 * 1024 * 1024 : 2 * 1024 * 1024)
             }
         }
     }
@@ -700,9 +749,9 @@ public final class Library {
         try await alone(id) {
             try await self.look(id)
             guard self.records[id]?.conflict == nil else { return }
-            try await self.upload(id)
+            try await self.upload(id, isPublic: true)
             let color = self.records[id]?.fields.accent
-            try await self.update(id)
+            try await self.finish(id)
             try self.seeColor(id, color)
         }
         if records[id]?.conflict != nil { throw SiteError.refused("It changed on the site again just now.") }
@@ -809,7 +858,7 @@ public final class Library {
             try await self.commit(id, publicly: true)
             guard let record = self.records[id], let link = record.link else { return }
             if record.conflict != nil { throw SiteError.refused("It changed on the site. Choose which version to keep first.") }
-            if let failed = record.waiting.first { throw SiteError.refused("A \(failed.kind == .video ? "video" : "photo") could not be uploaded. \(failed.failure ?? "")") }
+            if let failed = record.waiting.first { throw SiteError.upload(record.name(of: failed.id), .refused(failed.failure ?? "")) }
             if record.isChanged { throw SiteError.refused("It changed while it was being saved. Try again.") }
             self.failures[id] = nil
             self.saves[id, default: 0] += 1
@@ -906,8 +955,8 @@ public final class Library {
         } catch let error as SiteError {
             switch error {
             // It never left, or was turned down.
-            case .offline, .refused, .signedOut: note(id) { $0.newsletterAsked = nil }
-            case .unanswered, .trouble: break
+            case .offline, .refused, .signedOut, .tooLarge: note(id) { $0.newsletterAsked = nil }
+            case .unanswered, .trouble, .upload, .lastStep: break
             }
             flush()
             throw error

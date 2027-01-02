@@ -115,6 +115,14 @@ CONTRACT=/tmp/fuzz.json node --test test/native.test.ts
   saved in between. What was asked is written down before asking
   (`PostRecord.attempt`), so when no answer comes the next look finds out
   whether it happened. Refreshing looks and never saves.
+- **Uploading** (`Library.upload`, `MCPClient.put`) is one file at a time, each
+  PUT by itself to an address `upload_image` or `upload_video` signs for it,
+  since `/mcp` answers 413 to a call over 4 MB. Each path is written down as it
+  comes, so a save tried again sends only what is missing. A photo goes as it
+  is unless the site says it is too large; then a smaller copy of it goes
+  (`UploadCopy.swift`), three tries at most, and its own file is never changed.
+  One that still will not go is named by its place in the post, and holds up
+  the rest only when readers would see the post without it.
 - **Going back** (`Versions.swift`) is two things kept apart. Copies on this
   device (`Snapshot`, in each post's `snapshots/`) are taken while writing
   and before something is lost or replaced, thinned with age, and hold on to

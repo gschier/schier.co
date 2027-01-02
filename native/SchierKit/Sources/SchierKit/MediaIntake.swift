@@ -25,7 +25,7 @@ public struct MediaIntake: Sendable {
         public init(_ why: String) { errorDescription = why }
     }
 
-    /// The most the site takes, with room for how it is sent.
+    /// The most of a photo sent, a little under the 25 MB the site takes.
     static let maxImageBytes = 24 * 1024 * 1024
     static let maxVideoBytes = 500 * 1024 * 1024
     /// The longest side the site keeps.
@@ -52,26 +52,22 @@ public struct MediaIntake: Sendable {
         // Orientations 5 to 8 lie on their side.
         let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         let size = turned ? (height, width) : (width, height)
-        let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let known: [UTType] = [.jpeg, .png, .gif, .webP, .heic, .heif, .tiff]
 
-        if known.contains(where: { type.conforms(to: $0) }), bytes <= maxImageBytes {
+        if known.contains(where: { type.conforms(to: $0) }), bytes(file) <= maxImageBytes {
             return made(file, .image, type, size)
         }
         guard !type.conforms(to: .gif) else { throw Refusal("That GIF is too large: the site takes up to 25 MB.") }
-        // Too large, or raw: a JPEG as large as the site would keep, with
-        // when it was taken.
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: min(maxPixels, max(width, height))]
-        let small = scratch.appending(path: "\(UUID().uuidString).jpg")
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary), let out = CGImageDestinationCreateWithURL(small as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-            throw Refusal("That photo could not be read.")
-        }
-        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
-        let taken = [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifOffsetTimeOriginal].reduce(into: [CFString: Any]()) { $0[$1] = exif?[$1] }
-        CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.9, kCGImagePropertyExifDictionary: taken] as CFDictionary)
-        guard CGImageDestinationFinalize(out) else { throw Refusal("That photo could not be read.") }
-        return made(small, .image, .jpeg, (image.width, image.height))
+        // Too large, or raw: a copy as large as the site would keep.
+        do {
+            let small = try UploadCopy.smaller(file, under: maxImageBytes, scratch: scratch)
+            return made(small.file, .image, small.type, (small.width, small.height))
+        } catch UploadCopy.Trouble.moves {
+            throw Refusal("That animation is too large, or not of a kind the site takes: it takes GIF and WebP, up to 25 MB.")
+        } catch is UploadCopy.Trouble { throw Refusal("That photo could not be read.") }
     }
+
+    static func bytes(_ file: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0 }
 
     private static func video(_ file: URL, _ type: UTType) async throws -> MediaIntake {
         let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0

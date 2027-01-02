@@ -223,14 +223,41 @@ public enum SiteError: Error, Hashable, Sendable, LocalizedError {
     case refused(String)
     /// The site is in trouble, or answered something unexpected.
     case trouble(String)
+    /// It is more than the site takes at once (a 413), so it took none of
+    /// it; what, and what to do about it.
+    case tooLarge(String)
+    /// A photo or video did not get to the site, which stopped the save:
+    /// which one (PostRecord.name(of:)), and why.
+    indirect case upload(String, SiteError)
+    /// Photos are on the site, and the save of the words after them did not
+    /// go through.
+    indirect case lastStep(SiteError)
 
     public var errorDescription: String? {
         switch self {
         case .signedOut: "Sign in to the site first."
         case .offline: "The site cannot be reached right now."
         case .unanswered: "The connection was lost before the site answered."
-        case .refused(let why): why
-        case .trouble(let why): "The site had a problem: \(why)"
+        case .refused(let why), .tooLarge(let why): why
+        case .trouble(let why): "The site had a problem: \(why)\(why.hasSuffix(".") ? "" : ".")"
+        case .upload(let name, let why): "\(name.prefix(1).uppercased() + name.dropFirst()) was not uploaded. \(why.localizedDescription)\(why.passes ? " Try again to go on from there: what is already uploaded is not sent again." : "")"
+        case .lastStep(let why): "The photos already uploaded are on the site, but the words were not saved with them. \(why.localizedDescription)\(why.passes ? " Try again to finish: those photos are not sent again." : "")"
+        }
+    }
+
+    /// Whether asking again, with nothing changed, may be all it takes.
+    private var passes: Bool {
+        switch self {
+        case .offline, .unanswered, .trouble: true
+        case .signedOut, .refused, .tooLarge, .upload, .lastStep: false
+        }
+    }
+
+    /// What went wrong, without where in a save it did.
+    var cause: SiteError {
+        switch self {
+        case .upload(_, let why), .lastStep(let why): why.cause
+        default: self
         }
     }
 }
@@ -263,7 +290,8 @@ public protocol SiteAPI: Sendable {
     func preview(_ markdown: String) async throws -> RenderedPreview
     func widgets() async throws -> [CatalogueEntry]
     /// Uploads an image and gives its path, telling [progress] how much has
-    /// gone, from 0 to 1.
+    /// gone, from 0 to 1. Throws SiteError.tooLarge for one a smaller copy
+    /// of may be taken.
     func uploadImage(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String
     func uploadVideo(_ file: URL, contentType: String, name: String, post: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> String
     func videoStatus(_ path: String) async throws -> VideoStatus

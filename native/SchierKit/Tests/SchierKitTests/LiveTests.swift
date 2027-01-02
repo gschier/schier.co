@@ -1,5 +1,7 @@
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import SchierKit
 
 // The whole of it against the site itself, run by scripts/local-site.mjs on
@@ -260,6 +262,42 @@ private let address = ProcessInfo.processInfo.environment["SITE"].flatMap(URL.in
         #expect(try await page() == 404)
         try await library.deleteEverywhere(id)
         #expect(try await library.api.post(about.id).links == [])
+    }
+
+    /// Photos as heavy as a phone's, each past what /mcp takes in one call or
+    /// past what the site takes at all, in a project saved and looked at.
+    @Test func aProjectOfSevenHeavyPhotosIsSaved() async throws {
+        let library = try await library()
+        let id = library.newPost(isProject: true)
+        let noisy = Pictures.drawn(4400, 3300, grain: 128), plain = Pictures.drawn(4032, 3024, grain: 24)
+        let files = [
+            try Pictures.file(.heic, [Pictures.drawn(1200, 900)]), try Pictures.file(.jpeg, [plain]), try Pictures.file(.jpeg, [plain], orientation: 6), try Pictures.file(.jpeg, [noisy], quality: 1),
+            try Pictures.file(.heic, [plain], quality: 0.9), try Pictures.file(.png, [Pictures.drawn(1500, 1500, clear: true)]), try Pictures.file(.jpeg, [Pictures.drawn(800, 600)]),
+        ]
+        #expect(files.filter { MediaIntake.bytes($0) > 3_145_728 }.count >= 5 && MediaIntake.bytes(files[3]) > 25 * 1024 * 1024)
+        let assets = try files.map { file in
+            // As they are, as in a draft kept by an app that had no limit.
+            let type = UTType(filenameExtension: file.pathExtension)!, asset = UUID()
+            return try library.add(MediaIntake(file: file, asset: MediaAsset(id: asset, kind: .image, file: "\(asset.uuidString).\(file.pathExtension)", contentType: type.preferredMIMEType!, width: 4, height: 3)), to: id)
+        }
+        library.edit(id) {
+            $0.document = PostDocument(title: "Seven photos", blocks: [.gallery(assets.prefix(4).map { MediaBlock(kind: .image, asset: $0.id) })] + assets.dropFirst(4).map { .media(MediaBlock(kind: .image, asset: $0.id)) })
+            $0.details.project = ProjectFacts(started: "2026")
+            $0.details.image = .init(asset: assets[3].id)
+        }
+        try await library.save(id)
+        let record = try #require(library.records[id]), paths = assets.compactMap { record.assets[$0.id]?.path }
+        #expect(record.standing == .saved && Set(paths).count == 7)
+        #expect(record.link?.post.image == paths[3] && record.link?.post.content == record.markdown)
+        #expect(paths.map { ($0 as NSString).pathExtension } == ["jpg", "jpeg", "jpeg", "jpg", "jpg", "png", "jpeg"])
+        for (n, path) in paths.enumerated() {
+            let (data, _) = try await URLSession.shared.data(from: site.appending(path: path))
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil)), size = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+            let (w, h) = (size[kCGImagePropertyPixelWidth] as! Int, size[kCGImagePropertyPixelHeight] as! Int)
+            #expect(n == 2 ? h > w : w >= h, "photo \(n + 1) is the right way up")
+            #expect(n == 6 ? w == 800 : max(w, h) >= 1200)
+        }
+        try await library.deleteEverywhere(id)
     }
 
     /// A color by itself, through the real API: chosen, taken off, left out,
