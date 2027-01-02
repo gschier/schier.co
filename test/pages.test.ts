@@ -288,6 +288,44 @@ describe('the subscription form', () => {
 
 // ---------------------------------------------------------------------------
 
+describe('a post in a list', () => {
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i + 1}`).join(' ')
+  const opening = `${words(24)}…`
+
+  /// listed-1 with [fields] over it, in the short lists and in the blog's.
+  async function both(fields: { summary: string; content: string }) {
+    const { cards, previews } = await app.load<typeof import('../src/server/views.ts')>('/src/server/views.ts')
+    const one = { ...(await row('listed-1')), image: 'https://example.com/photo.jpg', ...fields }
+    return { card: (await cards([one]))[0]!, preview: (await previews([one]))[0]! }
+  }
+
+  test('says the same of it in every list: its summary in full, else its first words', async () => {
+    const long = words(100)
+    for (const [name, summary, content, expected] of [
+      ['a summary of its own', 'Written by hand.', 'The opening paragraph.', 'Written by hand.'],
+      ['a summary longer than any opening', long, 'The opening paragraph.', long],
+      ['no summary', '', 'The opening paragraph.\n\nAnd a second.', 'The opening paragraph.'],
+      ['a blank summary', ' \n\t ', 'The opening paragraph.\n\nAnd a second.', 'The opening paragraph.'],
+      ['no summary and a long opening', '', long, opening],
+      ['a blank summary and a long opening', '  ', long, opening],
+    ] as const) {
+      const { card, preview } = await both({ summary, content })
+      assert.equal(card.summary, expected, `${name}, in a short list`)
+      assert.equal(preview.summary, expected, `${name}, in the blog's lists`)
+    }
+  })
+
+  test("has its tags in the blog's lists only, and the rest the same in both", async () => {
+    const { card, preview } = await both({ summary: 'Written by hand.', content: 'The opening paragraph.' })
+    assert.equal('tags' in card, false)
+    assert.deepEqual(preview.tags, ['tagx', 'programming'])
+    assert.equal(card.thumb, 'https://example.com/photo.jpg')
+    assert.deepEqual(preview, { ...card, tags: preview.tags })
+  })
+})
+
+// ---------------------------------------------------------------------------
+
 describe('the pages, from a dev server', () => {
   let server: ChildProcess | undefined
   let base = ''

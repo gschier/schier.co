@@ -91,7 +91,11 @@ export function meta(post: BlogPost, now = Date.now()): MetaView {
 }
 
 /// About two lines of words.
-const CARD_WORDS = 24
+const PREVIEW_WORDS = 24
+
+/// What a list says of a post, the same in every list: its summary in full,
+/// else the first words of its content.
+const listSummary = (post: Pick<BlogPost, 'summary' | 'content'>) => post.summary.trim() || summarize(post.content, PREVIEW_WORDS)
 
 /// The width a small square picture is asked for at: enough for 96px on the
 /// sharpest screens.
@@ -113,19 +117,18 @@ export async function thumbs(images: string[]): Promise<Map<string, string>> {
   )
 }
 
-/// [posts] in a list, each with its featured image if it has one, and what
-/// [more] says of it.
-async function listed(posts: BlogPost[], more: (post: BlogPost) => Pick<ListedView, 'summary' | 'tags'>): Promise<ListedView[]> {
+/// Posts in a short list (home, a post's recommended ones, a project's, the
+/// 404 page), each with its featured image if it has one.
+export async function cards(posts: BlogPost[]): Promise<ListedView[]> {
   const images = await thumbs(posts.map((post) => post.image))
-  return posts.map((post) => ({ slug: post.slug, title: post.title, meta: meta(post), thumb: images.get(post.image), ...more(post) }))
+  return posts.map((post) => ({ slug: post.slug, title: post.title, meta: meta(post), thumb: images.get(post.image), summary: listSummary(post) }))
 }
 
-/// Posts in a short list (home, a post's recommended ones, a project's, the
-/// 404 page).
-export const cards = (posts: BlogPost[]) => listed(posts, (post) => ({ summary: post.summary || summarize(post.content, CARD_WORDS) }))
-
-/// Posts in the blog's own lists, with more of their openings and their tags.
-export const previews = (posts: BlogPost[]) => listed(posts, (post) => ({ summary: truncateChars(summarize(post.content), 340), tags: post.tags }))
+/// Posts in the blog's own lists: the same, with their tags.
+export async function previews(posts: BlogPost[]): Promise<ListedView[]> {
+  const list = await cards(posts)
+  return list.map((view, i) => ({ ...view, tags: posts[i]!.tags }))
+}
 
 /// The width a social card's image is asked for at: near the 1200 that
 /// Open Graph cards want.
